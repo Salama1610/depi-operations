@@ -8352,6 +8352,9 @@ See you there!`,
                     {moves.length ? (
                       <>
                         {choice("status", t("Move the account to"), moves.map((m) => ({ value: m, label: m === "Available" && ["Blocked", "Access Issue", "Funding Block"].includes(modal!.status) ? t("Available (unblock)") : t(m) })))}
+                        {form.status === "Retired" && (
+                          <p className="footnote">{t("A retired account is taken off its coordinators and its students; their services are left free for another account. Its past orders stay in the history.")}</p>
+                        )}
                         {field("reason", t("Reason"))}
                       </>
                     ) : (

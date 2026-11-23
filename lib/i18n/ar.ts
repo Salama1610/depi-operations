@@ -2690,6 +2690,8 @@ export const ar: Record<string, string> = {
   "This order is finished. To buy this service again choose Buy or In progress: that starts a new order with its own price.": "هذا الطلب منتهٍ. لشراء هذه الخدمة مرة أخرى اختر «شراء» أو «قيد التنفيذ»: يبدأ ذلك طلبًا جديدًا بسعره الخاص.",
   "Take the POH back": "سحب إثبات الشراء",
   "Puts this order back to Done, with its price; the POH is taken off it": "يعيد هذا الطلب إلى «تم» مع سعره، ويُزال عنه إثبات الشراء",
+  // Retiring an account (17 Nov 2026).
+  "A retired account is taken off its coordinators and its students; their services are left free for another account. Its past orders stay in the history.": "يُرفع الحساب المتقاعد عن منسقيه وطلابه، وتبقى خدماتهم حرة لحساب آخر. وتبقى طلباته السابقة في السجل.",
   // Repeat purchases (17 Nov 2026).
   "Preview repeat purchases": "معاينة الشراء المتكرر",
   "Use the places left for repeat purchases": "استخدام الأماكن المتبقية للشراء المتكرر",

@@ -2347,6 +2347,34 @@ export async function POST(req: Request) {
             id,
           ),
         );
+        // A retired account is off the system (17 November 2026, the owner: "when I
+        // retire an account I need to remove it from the coordinators' assignment"):
+        // it leaves its coordinators and its students, so it is no longer on their lists
+        // and their services are free for another account; a service another account also
+        // buys goes to that one. Its past orders stay in the history.
+        if (x.status === "Retired") {
+          const people: any[] = await all(
+            `SELECT p.student_id,s.name,g.coordinator FROM (SELECT student_id FROM accounts WHERE id=? AND student_id IS NOT NULL UNION SELECT student_id FROM service_links WHERE account_id=?) p
+             JOIN students s ON s.id=p.student_id JOIN groups g ON g.id=s.group_id`,
+            id,
+            id,
+          );
+          jobs.push(
+            stmt("UPDATE service_links SET account_id=NULL WHERE account_id=?", id),
+            stmt("UPDATE accounts SET coordinator_id=NULL,coordinator_2_id=NULL,student_id=NULL,service_link_id=NULL,linked_at=NULL,linked_by=NULL WHERE id=?", id),
+          );
+          for (const p of people) {
+            jobs.push(promoteRepeatStmt(p.student_id));
+            if (p.coordinator)
+              jobs.push(
+                stmt(
+                  "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,?,?,?,?,?)",
+                  uid("NTF"), p.coordinator, `Client account ${a.label} was retired and taken off ${p.name}'s service: it will be given another account`, "student", p.student_id, "Information", `account-retired:${id}:${p.student_id}`, t, null,
+                ),
+              );
+          }
+          auditValue = { ...auditValue, released_students: people.map((p) => p.student_id), had_coordinators: [a.coordinator_id, a.coordinator_2_id].filter(Boolean) };
+        }
         auditPrevious = a;
         break;
       }

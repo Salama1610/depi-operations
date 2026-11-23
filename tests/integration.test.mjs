@@ -5179,6 +5179,55 @@ test("the One gig per row table keeps each row's account id: its status, price a
   assert.ok(/\.\.\.r, rowKey: r\.id \+ ":" \+ r\.student_id/.test(source));
 });
 
+test("retiring an account takes it off its coordinators and its students, and leaves its history (17 Nov 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const owner = { id: "owner", email: "owner@example.com" };
+  current = owner;
+  const g = await dbRow("SELECT g.id,g.coordinator,u.email FROM groups g JOIN users u ON u.id=g.coordinator WHERE g.status='Active' AND g.id NOT LIKE 'DEMO-%' AND u.roles NOT LIKE '%Team Supervisor%' AND u.roles NOT LIKE '%Project Operations%' AND EXISTS (SELECT 1 FROM students s WHERE s.group_id=g.id AND s.lifecycle='Active' AND NOT EXISTS (SELECT 1 FROM service_links l WHERE l.student_id=s.id)) ORDER BY g.id LIMIT 1");
+  const s = await dbRow("SELECT id FROM students WHERE group_id=? AND lifecycle='Active' AND NOT EXISTS (SELECT 1 FROM service_links l WHERE l.student_id=students.id) ORDER BY id LIMIT 1", g.id);
+  const at = new Date().toISOString();
+  await check("account", { id: "ACC-RET2-1", label: "ret2-1@example.org", platform: "Kafeel", credits: 10 });
+  await check("account", { id: "ACC-RET2-2", label: "ret2-2@example.org", platform: "Kafeel", credits: 10 });
+  await dbExec(
+    "INSERT INTO service_links(id,student_id,slot,url,normalized_url,platform,auto_status,auto_result,auto_checked_at,qc_status,qc_comment,qc_actor,qc_at,revision,account_id,submitted_at,updated_at) VALUES('SLK-RET2-1',?,1,'https://kafiil.com/services/ret2','kafiil.com/services/ret2','Kafiil','Valid','{}',?,'Locked',NULL,'staff-quality',?,1,'ACC-RET2-1',?,?)",
+    s.id, at, at, at, at,
+  );
+  // The first account is the service's, with its coordinator and an order; a second account buys the same service again.
+  await dbExec("UPDATE accounts SET student_id=?,service_link_id='SLK-RET2-1',coordinator_id=?,linked_at=? WHERE id='ACC-RET2-1'", s.id, g.coordinator, at);
+  await dbExec("UPDATE accounts SET student_id=?,service_link_id='SLK-RET2-1',coordinator_id=?,linked_at=? WHERE id='ACC-RET2-2'", s.id, g.coordinator, at);
+  await dbExec("INSERT INTO account_orders(id,account_id,student_id,coordinator,status,created_at,updated_at) VALUES('ORD-RET2-1','ACC-RET2-1',?,?,'Done',?,?)", s.id, g.coordinator, at, at);
+  const seenBy = async (login) => {
+    current = login;
+    const ids = (await (await api.GET()).json()).accounts.map((a) => a.id);
+    current = owner;
+    return ids;
+  };
+  const coordinator = { id: "coordinator-login", email: g.email };
+  try {
+    assert.ok((await seenBy(coordinator)).includes("ACC-RET2-1"), "on the coordinator's list before");
+    await check("account_status", { id: "ACC-RET2-1", status: "Retired", reason: "The account does not work" });
+    const row = await dbRow("SELECT status,coordinator_id,coordinator_2_id,student_id,service_link_id FROM accounts WHERE id='ACC-RET2-1'");
+    assert.deepEqual([row.status, row.coordinator_id, row.coordinator_2_id, row.student_id, row.service_link_id], ["Retired", null, null, null, null]);
+    // The service goes to the account that also buys it; with none it would be free for another.
+    assert.equal((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-RET2-1'")).account_id, "ACC-RET2-2");
+    assert.ok(await dbRow("SELECT id FROM notifications WHERE recipient=? AND source=?", g.coordinator, "account-retired:ACC-RET2-1:" + s.id), "the coordinator is told");
+    // Its history stays.
+    assert.equal((await dbRow("SELECT count(*) n FROM account_orders WHERE account_id='ACC-RET2-1'")).n, 1);
+    const after = await seenBy(coordinator);
+    assert.ok(!after.includes("ACC-RET2-1"), "gone from the coordinator's list");
+    assert.ok(after.includes("ACC-RET2-2"), "the other account stays");
+    // With no other account the service is simply free.
+    await check("account_status", { id: "ACC-RET2-2", status: "Retired", reason: "The account does not work either" });
+    assert.equal((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-RET2-1'")).account_id, null);
+  } finally {
+    await dbExec("UPDATE service_links SET account_id=NULL WHERE id='SLK-RET2-1'");
+    await dbExec("DELETE FROM account_orders WHERE account_id LIKE 'ACC-RET2-%'");
+    await dbExec("UPDATE accounts SET student_id=NULL,service_link_id=NULL,coordinator_id=NULL,status='Retired' WHERE id LIKE 'ACC-RET2-%'");
+    await dbExec("DELETE FROM service_links WHERE id='SLK-RET2-1'");
+    current = owner;
+  }
+});
+
 test("the quality team checks each held session's attendance register, which Coach and Project Operations read", async () => {
   await dbExec("DELETE FROM rate_limits");
   current = { id: "owner", email: "owner@example.com" };
