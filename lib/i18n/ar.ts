@@ -2692,6 +2692,8 @@ export const ar: Record<string, string> = {
   "Puts this order back to Done, with its price; the POH is taken off it": "يعيد هذا الطلب إلى «تم» مع سعره، ويُزال عنه إثبات الشراء",
   // Retiring an account (17 Nov 2026).
   "A retired account is taken off its coordinators and its students; their services are left free for another account. Its past orders stay in the history.": "يُرفع الحساب المتقاعد عن منسقيه وطلابه، وتبقى خدماتهم حرة لحساب آخر. وتبقى طلباته السابقة في السجل.",
+  // Sign-in (25 Nov 2026).
+  "Sign-in is busy. Wait a minute and try again.": "تسجيل الدخول مزدحم الآن. انتظر دقيقة ثم حاول مرة أخرى.",
   // Repeat purchases (17 Nov 2026).
   "Preview repeat purchases": "معاينة الشراء المتكرر",
   "Use the places left for repeat purchases": "استخدام الأماكن المتبقية للشراء المتكرر",

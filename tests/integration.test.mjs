@@ -44,7 +44,9 @@ const supabaseAuthMock = {
       namespace: "auth-mock",
     }));
     build.onLoad({ filter: /.*/, namespace: "auth-mock" }, () => ({
-      contents: "export const getSupabaseUser=async()=>globalThis.__testSupabaseUser()",
+      // The sign-in route's client too, answered by a test's own function (globalThis.__testSignIn).
+      contents:
+        "export const getSupabaseUser=async()=>globalThis.__testSupabaseUser();export const isSupabaseConfigured=()=>true;export const createSupabaseServerClient=async()=>({auth:{signInWithPassword:async(a)=>globalThis.__testSignIn(a)}})",
       loader: "js",
     }));
   },
@@ -5225,6 +5227,45 @@ test("retiring an account takes it off its coordinators and its students, and le
     await dbExec("UPDATE accounts SET student_id=NULL,service_link_id=NULL,coordinator_id=NULL,status='Retired' WHERE id LIKE 'ACC-RET2-%'");
     await dbExec("DELETE FROM service_links WHERE id='SLK-RET2-1'");
     current = owner;
+  }
+});
+
+test("a sign-in counts against a person only for a wrong password, never for a busy service or a shared address (25 Nov 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const login = await route("auth/login");
+  const send = async (email, password, address) => {
+    const r = await login.POST(new Request("https://test.local/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json", "x-real-ip": address }, body: JSON.stringify({ email, password }) }));
+    return { status: r.status, ...(await r.json()) };
+  };
+  const wrong = { data: { user: null }, error: { status: 400, code: "invalid_credentials", message: "Invalid login credentials" } };
+  const ok = { data: { user: { id: "u1" } }, error: null };
+  const busy = { data: { user: null }, error: { status: 429, code: "over_request_rate_limit", message: "Request rate limit reached" } };
+  const down = { data: { user: null }, error: { status: 0, message: "fetch failed" } };
+  globalThis.__testSignIn = async ({ password }) => (password === "right" ? ok : password === "busy" ? busy : password === "down" ? down : wrong);
+  try {
+    // Ten wrong passwords for one account from one address lock it there, and only there.
+    for (let i = 0; i < 10; i++) assert.equal((await send("a@example.org", "nope", "10.0.0.1")).status, 401);
+    const locked = await send("a@example.org", "right", "10.0.0.1");
+    assert.equal(locked.status, 429);
+    assert.match(locked.error, /Too many sign-in attempts/);
+    assert.equal((await send("a@example.org", "right", "10.0.0.2")).ok, true, "from another address it signs in");
+    // A busy or failing sign-in service is not a wrong password: sixteen of its refusals leave the account unlocked, and say so.
+    for (const password of ["busy", "down"])
+      for (let i = 0; i < 8; i++) {
+        const r = await send("b@example.org", password, "10.0.0.3");
+        assert.match(r.error, /busy/);
+        assert.ok([429, 503].includes(r.status));
+      }
+    assert.equal((await send("b@example.org", "right", "10.0.0.3")).ok, true, "never locked by the service's refusals");
+    // Successful sign-ins from one address, a hub or a carrier, were limited at 120 in 15 minutes: they are not.
+    for (let i = 0; i < 130; i++) assert.equal((await send("hub" + i + "@example.org", "right", "10.0.0.4")).ok, true);
+    // Wrong passwords from one address, for many accounts, do lock the address, loosely.
+    for (let i = 0; i < 300; i++) await send("guess" + i + "@example.org", "nope", "10.0.0.5");
+    assert.equal((await send("someone-new@example.org", "right", "10.0.0.5")).status, 429);
+    assert.equal((await send("someone-new@example.org", "right", "10.0.0.6")).ok, true);
+  } finally {
+    delete globalThis.__testSignIn;
+    await dbExec("DELETE FROM rate_limits");
   }
 });
 
