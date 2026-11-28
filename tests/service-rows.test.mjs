@@ -1,6 +1,8 @@
 // Whose service rows each person follows in Service operations (16 Nov 2026).
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { buysServices, serviceGroups } from "../lib/domain/service-links.ts";
 import { filterServiceRows, followsServiceRow, rowCoordinator, seesEveryServiceRow } from "../lib/domain/service-rows.ts";
 
 const groups = new Map([
@@ -71,4 +73,25 @@ test("the state tiles count what the other filters leave, whichever state is cho
   assert.deepEqual(ids(base), ["ACC-1", "ACC-3"], "the state is left out");
   assert.deepEqual(["Buy", "Done", "No order yet"].map((state) => base.filter((r) => r.state === state).length), [1, 0, 1]);
   assert.deepEqual(ids(filterServiceRows(filterRows, chosen, groupOf)), [], "and on the list the state applies");
+});
+
+// The service-group mark beside a group's number (28 Nov 2026).
+test("the mark follows the agreed list of 14 service groups, in any case, and no other group", () => {
+  assert.equal(serviceGroups.length, 14);
+  for (const id of serviceGroups) {
+    assert.equal(buysServices(id), true, id);
+    assert.equal(buysServices(id.toLowerCase()), true, id + " in lower case");
+  }
+  for (const id of ["ONL5_DRT2_G1", "G101", "", null, undefined]) assert.equal(buysServices(id), serviceGroups.includes(String(id ?? "").toUpperCase()));
+});
+
+test("staff screens show the mark beside a group's number, and the student's page never loads it", () => {
+  const read = (file) => fs.readFileSync(file, "utf8");
+  // The student reads app/student/page.tsx and the opportunities list: neither may bring the mark in.
+  for (const file of ["app/student/page.tsx", "app/opportunities.tsx", "app/login/login-form.tsx"]) assert.ok(!/group-tag/.test(read(file)), file + " must not show it");
+  for (const file of [
+    "app/operations.tsx", "app/today.tsx", "app/program-flow.tsx", "app/weekly-progress.tsx", "app/portal-view.tsx", "app/feedback-view.tsx", "app/feedback-review.tsx",
+    "app/attendance-check.tsx", "app/quality-reports.tsx", "app/portal-coach-students.tsx", "app/coach-progress.tsx", "app/portal-gap.tsx", "app/coach-gigs.tsx", "app/portal-coaches.tsx",
+  ])
+    assert.ok(/<GroupId |groupLabel\(/.test(read(file)), file + " shows the mark");
 });

@@ -16,6 +16,7 @@ import { QcThread } from "@/components/qc-thread";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
+import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -116,7 +117,7 @@ export function CoachGigs() {
       <div className="filter-row">
         <label className="field">
           {t("Group")}
-          <SearchableSelect label={t("Group")} value={group} onChange={setGroup} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g, label: g }))]} />
+          <SearchableSelect label={t("Group")} value={group} onChange={setGroup} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g, label: groupLabel(g, t) }))]} />
         </label>
         <label className="field">
           {t("Showing")}
@@ -162,7 +163,7 @@ export function CoachGigs() {
               <div className="coach-gigs-student">
                 <strong>{g.student.name || g.student.portal_name || "—"}</strong>
                 <small>
-                  <bdi>{g.student.id}</bdi> · <bdi>{g.student.group_id}</bdi>
+                  <bdi>{g.student.id}</bdi> · <GroupId id={g.student.group_id} />
                 </small>
                 {g.student.portal_id && (
                   <span className="coach-gigs-guid">

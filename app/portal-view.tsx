@@ -17,6 +17,7 @@ import { readSheet, toWorkbook } from "@/lib/spreadsheet";
 import { mappingProblems, portalMappingFor, nationalIdColumn, type PortalSheet } from "@/lib/domain/portal-sheets";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 type Draft = { sheet: PortalSheet; fileName: string; headers: string[]; rows: Row[]; mapping: Record<string, string>; nidColumn: string | null };
@@ -479,7 +480,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
                       <tr key={g.group_id}>
                         <td>
                           <button type="button" className="text-link" title={t("Show this group's students")} onClick={() => { setQuery(g.group_id); setShown(100); }}>
-                            <bdi>{g.group_id}</bdi>
+                            <GroupId id={g.group_id} />
                           </button>
                         </td>
                         <td>{g.coordinator_name || "—"}</td>
@@ -506,7 +507,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
                         <strong>{s.name}</strong>
                         <small className="table-subline"><bdi dir="ltr">{s.id}{s.email ? " · " + s.email : ""}{s.phone ? " · " + s.phone : ""}</bdi></small>
                       </td>
-                      <td><bdi>{s.group_id}</bdi></td>
+                      <td><GroupId id={s.group_id} /></td>
                       <td>{s.track}<small className="table-subline">{s.provider}</small></td>
                       <td>{s.coordinator_name || "—"}</td>
                     </tr>
@@ -656,7 +657,7 @@ function PortalRow({
           {s.student_id ? (
             <span>
               {s.app_name}
-              <small className="table-subline">{s.group_id} · {s.coordinator_name}</small>
+              <small className="table-subline"><GroupId id={s.group_id} /> · {s.coordinator_name}</small>
               {Number(s.linked_by_hand) === 1 && (
                 <small className="table-subline">{t("Linked by hand by {v0}", { v0: s.linked_by_name || "—" })}</small>
               )}

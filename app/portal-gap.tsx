@@ -12,6 +12,7 @@ import { toWorkbook } from "@/lib/spreadsheet";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 type Place = "not_in_queue" | "no_coach" | "with_qc" | "coach_tab" | "portal_first" | "moved_on" | "disagree";
@@ -285,7 +286,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
                       </td>
                       <td><bdi dir="ltr">{g.group_id || "—"}</bdi></td>
                       <td>{g.coach_name || g.coach_id || "—"}</td>
-                      <td><bdi dir="ltr">{g.id}</bdi></td>
+                      <td><GroupId id={g.id} /></td>
                       <td>{g.status ? t(g.status) : "—"}</td>
                       <td>{coachStatusOf(g) ? t(coachStatusOf(g)) : "—"}</td>
                       <td>{g.qc ? t(g.qc) : "—"}</td>

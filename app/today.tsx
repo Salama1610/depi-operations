@@ -10,6 +10,7 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { safeHref } from "@/lib/safe-href";
 import { AlertTriangle, CalendarDays, Check, Clock3, ExternalLink, MessageCircle, UserCog } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -147,7 +148,7 @@ function CoordinatorToday({ ctx }: { ctx: TodayContext }) {
               return (
                 <article key={s.id} className="today-row">
                   <div>
-                    <strong>{time(s.starts_at)} · {s.group_id}</strong>
+                    <strong>{time(s.starts_at)} · <GroupId id={s.group_id} /></strong>
                     <small>{s.title} · {ctx.owner(s.coach_id)} · {t("Week {v0}", { v0: s.week })}</small>
                   </div>
                   <div className="today-actions">
@@ -179,7 +180,7 @@ function CoordinatorToday({ ctx }: { ctx: TodayContext }) {
                 <article key={s.id} className="today-row">
                   <button className="text-link" onClick={() => ctx.openStudent(s.id)}>
                     <strong>{s.name}</strong>
-                    <small>{s.group_id} · {s.last_contact ? t("last contact {v0}", { v0: ctx.fmt(s.last_contact) }) : t("never contacted")}</small>
+                    <small><GroupId id={s.group_id} /> · {s.last_contact ? t("last contact {v0}", { v0: ctx.fmt(s.last_contact) }) : t("never contacted")}</small>
                   </button>
                   <div className="today-actions">
                     {wa && <a className="small-btn wa-btn" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
@@ -421,7 +422,7 @@ function CoachOperationsToday({ ctx }: { ctx: TodayContext }) {
             {late.map((s) => (
               <article key={s.id} className="today-row">
                 <div>
-                  <strong>{time(s.starts_at)} · {s.group_id}</strong>
+                  <strong>{time(s.starts_at)} · <GroupId id={s.group_id} /></strong>
                   <small>{ctx.owner(s.coach_id)} · {s.coach_confirmed_at ? t("coach confirmed") : t("coach not confirmed")} · {s.coordinator_confirmed_at ? t("coordinator confirmed") : t("coordinator not confirmed")}</small>
                 </div>
                 <button className="small-btn" onClick={() => ctx.open("session_coach", { ...s, mode: "existing", coach_id: "" })}>{t("Change coach")}</button>

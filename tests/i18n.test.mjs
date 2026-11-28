@@ -42,6 +42,7 @@ const pages = [
   "app/dashboard.tsx",
   "app/feedback-review.tsx",
   "app/coach-gigs.tsx",
+  "app/group-tag.tsx",
   "app/coach-availability.tsx",
   "app/opportunities.tsx",
   "app/student/page.tsx",

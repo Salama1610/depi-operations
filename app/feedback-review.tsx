@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { levelOf, scoreOf } from "@/lib/domain/feedback";
 import { FeedbackScore, StudentFeedback, downloadCsv } from "./feedback-view";
+import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -360,7 +361,7 @@ export function FeedbackReview() {
           value=""
           placeholder={f.groups.length ? t("Add a group") : t("All groups")}
           onChange={(v) => v && !f.groups.includes(v) && set("groups", [...f.groups, v])}
-          options={uniq(sessions.filter((s) => f.track === "All" || s.track === f.track).map((s) => s.group_id)).map((v) => ({ value: v, label: v }))}
+          options={uniq(sessions.filter((s) => f.track === "All" || s.track === f.track).map((s) => s.group_id)).map((v) => ({ value: v, label: groupLabel(v, t) }))}
         />
         {!data.coach && <SearchableSelect label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), [...coaches].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />}
         <SearchableSelect label={t("Week")} value={f.week} onChange={(v) => set("week", v)} options={opt(t("Every week"), uniq(sessions.map((s) => String(s.week))).sort((a, b) => Number(a) - Number(b)).map((v) => ({ value: v, label: t("Week {v0}", { v0: v }) })))} />
@@ -446,7 +447,7 @@ export function FeedbackReview() {
                       <tr key={s.id}>
                         <td>
                           <strong>{s.title || t("Session")}</strong>
-                          <small className="table-subline"><bdi>{s.group_id}</bdi></small>
+                          <small className="table-subline"><GroupId id={s.group_id} /></small>
                         </td>
                         <td>{t("Week {v0}", { v0: s.week })}</td>
                         <td>{when(s.starts_at)}</td>
@@ -568,7 +569,7 @@ export function FeedbackReview() {
               <DialogHeader>
                 <DialogTitle>{opened.title || t("Session")}</DialogTitle>
                 <DialogDescription>
-                  <bdi>{opened.group_id}</bdi> · {t("Week {v0}", { v0: opened.week })} · {when(opened.starts_at)} · {t("Coach")}{" "}
+                  <GroupId id={opened.group_id} /> · {t("Week {v0}", { v0: opened.week })} · {when(opened.starts_at)} · {t("Coach")}{" "}
                   {opened.coach_name || "—"}
                 </DialogDescription>
               </DialogHeader>

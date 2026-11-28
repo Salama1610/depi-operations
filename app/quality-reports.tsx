@@ -9,6 +9,7 @@ import { Check, RefreshCw, RotateCcw, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 const audienceLabel: Record<string, string> = {
@@ -181,7 +182,7 @@ export function QualityReports() {
             <article key={r.id} className={"fr-panel qr-item" + (r.status === "Open" ? " is-open" : "")}>
               <header>
                 <div>
-                  <strong><bdi>{r.group_id}</bdi></strong>
+                  <strong><GroupId id={r.group_id} /></strong>
                   <small className="table-subline">{[r.track, r.provider, r.coordinator_name && t("Coordinator: {v0}", { v0: r.coordinator_name }), r.coach_name && !/unassigned/i.test(r.coach_name) && t("Coach: {v0}", { v0: r.coach_name })].filter(Boolean).join(" · ")}</small>
                 </div>
                 <span className={"cue " + (r.status === "Open" ? "is-warn" : "is-ok")}>{t(r.status)}</span>

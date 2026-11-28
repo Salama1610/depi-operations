@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchableSelect } from "@/components/searchable-select";
 import { levelOf, openFlags, scoreOf, sessionSummaries, totals, trendByWeek, weeklyBlocks } from "@/lib/domain/feedback";
+import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -240,7 +241,7 @@ export function StudentFeedback({ sessions, responses, name = "feedback-by-stude
                                     <tr key={r.id}>
                                       <td>
                                         <strong>{x.title || t("Session")}</strong>
-                                        <small className="table-subline"><bdi>{x.group_id}</bdi>{x.week !== undefined && x.week !== null ? <> · {t("Week {v0}", { v0: x.week })}</> : null}</small>
+                                        <small className="table-subline"><GroupId id={x.group_id} />{x.week !== undefined && x.week !== null ? <> · {t("Week {v0}", { v0: x.week })}</> : null}</small>
                                       </td>
                                       <td><bdi>{when(x.starts_at || r.created_at)}</bdi></td>
                                       <td><bdi dir="ltr">{r.satisfaction}</bdi></td>
@@ -496,7 +497,7 @@ function HandleDialog({ target, responses, onClose, onDone }: { target: Row | nu
             {/* Each part isolated, so codes and names keep their order on an Arabic page. */}
             {target ? (
               <>
-                <bdi>{target.group_id}</bdi> · <bdi>{t("Week {v0}", { v0: target.week })}</bdi> · <bdi>{target.coach_name || t("No coach")}</bdi> · <bdi>{day(target.starts_at)}</bdi>
+                <GroupId id={target.group_id} /> · <bdi>{t("Week {v0}", { v0: target.week })}</bdi> · <bdi>{target.coach_name || t("No coach")}</bdi> · <bdi>{day(target.starts_at)}</bdi>
               </>
             ) : null}
           </DialogDescription>
@@ -607,7 +608,7 @@ export function FeedbackView() {
   const handles = Boolean(data?.handles);
   const detail = (s: Row) => ({ ...s, ...sessionById.get(s.session_id) });
 
-  const groupOptions = [{ value: "All", label: t("Every group") }, ...[...new Set(sessions.map((s) => s.group_id))].sort().map((g) => ({ value: g, label: g }))];
+  const groupOptions = [{ value: "All", label: t("Every group") }, ...[...new Set(sessions.map((s) => s.group_id))].sort().map((g) => ({ value: g, label: groupLabel(g, t) }))];
   const coachOptions = [{ value: "All", label: t("Every coach") }, ...[...coachNames.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }))];
   const listed = rows.filter(
     (r) => (!only.low || (scoreOf([r as any]) ?? 5) < 3) && (!only.comments || String(r.comments || r.liked || "").trim()),
@@ -628,7 +629,7 @@ export function FeedbackView() {
     const done = handled.get(s.session_id);
     return (
       <TableRow key={s.session_id}>
-        <TableCell><span>{day(s.starts_at)}<small className="table-subline">{s.group_id} · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
+        <TableCell><span>{day(s.starts_at)}<small className="table-subline"><GroupId id={s.group_id} /> · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
         <TableCell>{coachName(s.coach_id)}</TableCell>
         <TableCell>{s.responses}</TableCell>
         <TableCell><FeedbackScore score={s.score} /></TableCell>
@@ -784,7 +785,7 @@ export function FeedbackView() {
                         const s = sessionById.get(r.session_id) || {};
                         return (
                           <TableRow key={r.id}>
-                            <TableCell><span>{s.starts_at ? day(s.starts_at) : "—"}<small className="table-subline">{s.group_id} · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
+                            <TableCell><span>{s.starts_at ? day(s.starts_at) : "—"}<small className="table-subline"><GroupId id={s.group_id} /> · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
                             <TableCell>{coachName(s.coach_id)}</TableCell>
                             <TableCell>{r.student_name || r.student_id}</TableCell>
                             <TableCell><span className="feedback-ratings" title={t("Satisfaction · clarity · usefulness")}><FeedbackScore score={scoreOf([r as any])} /> <small>{r.satisfaction} · {r.clarity} · {r.usefulness}</small></span></TableCell>

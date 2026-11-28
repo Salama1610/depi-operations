@@ -10,6 +10,7 @@ import { RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n/context";
 import { readSheet } from "@/lib/spreadsheet";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -90,12 +91,12 @@ export function PortalCoaches() {
           <small>{t("{v0} with the same coach as here", { v0: summary.same_coach })}</small>
           {summary.different_coach.map((d: Row) => (
             <small key={d.group}>
-              <bdi>{d.group}</bdi>: {t("portal coach {v0}, here {v1}", { v0: d.portal, v1: d.ours || "—" })}
+              <GroupId id={d.group} />: {t("portal coach {v0}, here {v1}", { v0: d.portal, v1: d.ours || "—" })}
             </small>
           ))}
           {summary.without_account.map((d: Row) => (
             <small key={d.group} className="credit-out">
-              <bdi>{d.group}</bdi>: {t("{v0} has no coach account here, so the group stays with its coach here", { v0: d.coach })}
+              <GroupId id={d.group} />: {t("{v0} has no coach account here, so the group stays with its coach here", { v0: d.coach })}
             </small>
           ))}
           {summary.unknown_groups.length > 0 && <small className="credit-out">{t("Not one of our groups: {v0}", { v0: summary.unknown_groups.join(", ") })}</small>}

@@ -9,6 +9,7 @@ import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { slowAfterDays } from "@/lib/domain/portal-coach-students";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -169,7 +170,7 @@ export function PortalCoachStudents() {
               <tbody>
                 {groups.map((g) => (
                   <tr key={g.group_id}>
-                    <td><strong><bdi dir="ltr">{g.group_id}</bdi></strong></td>
+                    <td><strong><GroupId id={g.group_id} /></strong></td>
                     <td>{coachName(g)}</td>
                     <td><bdi dir="ltr">{g.assigned}</bdi></td>
                     <td><bdi dir="ltr">{g.graduated}</bdi></td>

@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -535,7 +536,7 @@ export function ProgramFlow() {
                   <div className="info-box" key={s.id}>
                     <strong>{s.title}</strong>
                     <span>
-                      {s.group_id} · {s.coach_name || t("Coach not assigned")} ·{" "}
+                      <GroupId id={s.group_id} /> · {s.coach_name || t("Coach not assigned")} ·{" "}
                       {new Date(s.starts_at).toLocaleString()}
                     </span>
                     <Badge value={s.status} />
@@ -604,7 +605,7 @@ export function ProgramFlow() {
                         <strong>{a.title}</strong>
                         <small className="block">{a.type}</small>
                       </TableCell>
-                      <TableCell>{a.group_id}</TableCell>
+                      <TableCell><GroupId id={a.group_id} /></TableCell>
                       <TableCell>
                         {a.pass_score} / {a.max_score}
                       </TableCell>

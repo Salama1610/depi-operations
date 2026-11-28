@@ -150,6 +150,7 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { sumPortalFigures } from "@/lib/domain/portal-figures";
 import { groupsHeldBy, studentTotals, studentsOfGroups } from "@/lib/domain/assigned-students";
 import { submissionComplete } from "@/lib/domain/service-links";
+import { GroupId, groupLabel } from "./group-tag";
 
 /** Runs a job now, or once more after the run in progress: many asks while one runs become a single further run. */
 function coalesced() {
@@ -2030,7 +2031,7 @@ See you there!`,
           })
           .sort((a, b) => a.group.localeCompare(b.group)),
         [
-          { key: "group", label: "Group", render: (r) => <strong><bdi>{r.group}</bdi></strong> },
+          { key: "group", label: "Group", render: (r) => <strong><GroupId id={r.group} /></strong> },
           { key: "students", label: "Students" },
           { key: "contacted", label: "Contacted this week" },
           { key: "sessions", label: "Sessions held this week" },
@@ -2073,7 +2074,7 @@ See you there!`,
           list,
           [
             { key: "starts_at", label: "Time", render: (s) => <span><strong>{time(s.starts_at)}</strong><small className="table-subline">{fmt(s.starts_at)}</small></span> },
-            { key: "group_id", label: "Group", render: (s) => <span>{s.group_id}<small className="table-subline">{t("Week {v0}", { v0: s.week })}</small></span> },
+            { key: "group_id", label: "Group", render: (s) => <span><GroupId id={s.group_id} /><small className="table-subline">{t("Week {v0}", { v0: s.week })}</small></span> },
             // Coordinator and coach in one narrow column, so the actions stay on screen.
             {
               key: "people",
@@ -2618,7 +2619,7 @@ See you there!`,
                       </small>
                     </span>
                     <span>
-                      <strong>{s.group_id} {t("· Delivery clinic")}</strong>
+                      <strong><GroupId id={s.group_id} /> {t("· Delivery clinic")}</strong>
                       <small>
                         {new Date(s.starts_at).toLocaleTimeString("en", {
                           hour: "numeric", hour12: true,
@@ -2791,7 +2792,7 @@ See you there!`,
                 <Badge value={g.trajectory} />
               </div>
               <small>
-                {g.id} · {g.provider}
+                <GroupId id={g.id} /> · {g.provider}
               </small>
               <h2>{g.name}</h2>
               {jobProfile && (
@@ -2981,7 +2982,7 @@ See you there!`,
     const coachesSeen = Array.from(new Set(sessions.map((x) => x.coach_id).filter(Boolean))) as string[];
     const insightFilterRow = (
       <div className="filter-row">
-        <Pick label={t("Group")} value={insightFilters.group} onChange={(group) => setInsightFilters({ ...insightFilters, group })} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g.id, label: g.id }))]} />
+        <Pick label={t("Group")} value={insightFilters.group} onChange={(group) => setInsightFilters({ ...insightFilters, group })} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g.id, label: groupLabel(g.id, t) }))]} />
         <Pick label={t("Coach")} value={insightFilters.coach} onChange={(coach) => setInsightFilters({ ...insightFilters, coach })} options={[{ value: "All", label: t("Every coach") }, ...coachesSeen.map((id) => ({ value: id, label: owner(id) }))]} />
         <label className="field date-filter">{t("From")}<input type="date" value={insightFilters.from} onChange={(e) => setInsightFilters({ ...insightFilters, from: e.target.value })} /></label>
         <label className="field date-filter">{t("To")}<input type="date" value={insightFilters.to} onChange={(e) => setInsightFilters({ ...insightFilters, to: e.target.value })} /></label>
@@ -3230,7 +3231,7 @@ See you there!`,
                 <strong>{sessionName(r.title)}</strong>
               ),
           },
-          { key: "group_id", label: t("Group") },
+          { key: "group_id", label: t("Group"), render: (r: Row) => <GroupId id={r.group_id} /> },
           // Supervisors and the leaders follow up with the coordinator directly.
           ...(can(user.roles, ["Team Supervisor", "Project Operations", "Coach Operations", "Operations Systems / Admin", "Higher Board"])
             ? [
@@ -3494,7 +3495,7 @@ See you there!`,
                   pageRows,
                   [
                     { key: "starts_at", label: t("Date"), render: (x) => <span>{fmt(x.starts_at)}<small className="table-subline">{t("Week {v0}", { v0: x.week })}</small></span> },
-                    { key: "group_id", label: t("Group") },
+                    { key: "group_id", label: t("Group"), render: (r: Row) => <GroupId id={r.group_id} /> },
                     { key: "coach_id", label: t("Coach"), render: (x) => owner(x.coach_id) },
                     { key: "present", label: t("Attended"), render: (x) => <Cue tone="ok">{x.register.present}</Cue> },
                     { key: "absent", label: t("Absent"), render: (x) => <Cue tone={x.register.absent ? "bad" : "info"}>{x.register.absent}</Cue> },
@@ -3511,7 +3512,7 @@ See you there!`,
               ? paginate(studentAttendance, (pageRows) => generic(
                   pageRows,
                   [
-                    { key: "name", label: t("Student"), render: (r) => <span><strong>{r.name}</strong><small className="table-subline">{r.group_id}</small></span> },
+                    { key: "name", label: t("Student"), render: (r) => <span><strong>{r.name}</strong><small className="table-subline"><GroupId id={r.group_id} /></small></span> },
                     { key: "present", label: t("Attended"), render: (r) => <Cue tone="ok">{`${r.present}/${r.held}`}</Cue> },
                     { key: "absent", label: t("Absent"), render: (r) => <Cue tone={r.absent >= 2 ? "bad" : r.absent ? "warn" : "info"} title={r.absent >= 2 ? t("{v0} absences", { v0: r.absent }) : undefined}>{r.absent}</Cue> },
                     { key: "rate", label: t("Rate"), render: (r) => { const pct = pctOf(r.present, r.present + r.absent); return <Cue tone={rateTone(pct)}>{pct === null ? "—" : pct + "%"}</Cue>; } },
@@ -3536,7 +3537,7 @@ See you there!`,
                 shown.length
                   ? paginate(shown, (pageRows) => generic(pageRows, [
                       { key: "starts_at", label: t("Date"), render: (n) => <span>{fmt(n.starts_at)}<small className="table-subline">{t("Week {v0}", { v0: n.week })}</small></span> },
-                      { key: "group_id", label: t("Group") },
+                      { key: "group_id", label: t("Group"), render: (r: Row) => <GroupId id={r.group_id} /> },
                       { key: "coach_id", label: t("Coach"), render: (n) => owner(n.coach_id) },
                       { key: "author_name", label: t("Written by") },
                       { key: "comments", label: t("Comment"), render: (n) => <span className="session-note" dir="auto">{n.comments}</span> },
@@ -4091,7 +4092,7 @@ See you there!`,
                   label={t("Group")}
                   value={svcFilters.group}
                   onChange={(group) => setSvcFilters({ ...svcFilters, group })}
-                  options={[{ value: "All", label: t("All groups") }, ...[...new Set(serviceRows.map((r) => r.student_group).filter(Boolean))].sort().map((g) => ({ value: String(g), label: String(g) }))]}
+                  options={[{ value: "All", label: t("All groups") }, ...[...new Set(serviceRows.map((r) => r.student_group).filter(Boolean))].sort().map((g) => ({ value: String(g), label: groupLabel(g, t) }))]}
                 />
                 <Pick
                   label={t("Marketplace")}
@@ -4196,7 +4197,7 @@ See you there!`,
                                 <button type="button" className="text-link" onClick={() => setSelected(students.find((x) => x.id === r.student_id) || null)}>
                                   <strong>{r.student_name || name(r.student_id)}</strong>
                                 </button>
-                                <small className="table-subline"><bdi>{r.student_id}</bdi> · <bdi>{r.student_group}</bdi></small>
+                                <small className="table-subline"><bdi>{r.student_id}</bdi> · <GroupId id={r.student_group} /></small>
                                 {gigTracker(r.portal)}
                               </span>
                             ),
@@ -4255,7 +4256,7 @@ See you there!`,
                             </td>
                             <td><bdi dir="ltr">{s.phone || "—"}</bdi></td>
                             <td><bdi dir="ltr">{s.email || "—"}</bdi></td>
-                            <td><bdi>{s.group || "—"}</bdi></td>
+                            <td>{s.group ? <GroupId id={s.group} /> : "—"}</td>
                             <td>{s.provider || "—"}</td>
                             <td>{serviceLinksCell(s.kafeel)}</td>
                             <td>{accountsCell(s.kafeel)}</td>
@@ -4350,7 +4351,7 @@ See you there!`,
                             return (
                               <span>
                                 {pupil ? <button type="button" className="text-link" onClick={() => setSelected(pupil)}><strong>{o.student_name || pupil.name}</strong></button> : <strong>{o.student_name || o.student_id}</strong>}
-                                <small className="table-subline"><bdi>{o.student_id}</bdi> · <bdi>{o.group_id}</bdi></small>
+                                <small className="table-subline"><bdi>{o.student_id}</bdi> · <GroupId id={o.group_id} /></small>
                               </span>
                             );
                           },
@@ -4680,7 +4681,7 @@ See you there!`,
                           return (
                             <span className="account-key">
                               <strong><Lock size={13} /> {r.student_name || name(r.student_id)}</strong>
-                              {r.student_group && <small className="table-subline"><bdi>{r.student_id} · {r.student_group}</bdi></small>}
+                              {r.student_group && <small className="table-subline"><bdi>{r.student_id}</bdi> · <GroupId id={r.student_group} /></small>}
                               {gigTracker(r.portal)}
                               {r.student_coordinator_name && (
                                 <small className="table-subline">{t("Student's coordinator: {v0}", { v0: r.student_coordinator_name })}</small>
@@ -5157,7 +5158,7 @@ See you there!`,
             pageRows,
             [
               { key: "student_name", label: t("Student"), render: (r) => <span><strong>{r.student_name}</strong><small className="table-subline">{r.student_id}</small></span> },
-              { key: "group_id", label: t("Group"), render: (r) => <span>{r.group_id}<small className="table-subline">{r.track}</small></span> },
+              { key: "group_id", label: t("Group"), render: (r) => <span><GroupId id={r.group_id} /><small className="table-subline">{r.track}</small></span> },
               { key: "coordinator", label: t("Coordinator"), render: (r) => owner(r.coordinator) },
               { key: "follow_up", label: t("Follow-up"), render: (r) => <Badge value={r.follow_up} /> },
               { key: "links_submitted", label: t("Approved"), render: (r) => <span>{r.links_locked}/3<small className="table-subline">{r.submitted_at ? t("{v0} submitted {v1}", { v0: r.links_submitted, v1: fmt(r.submitted_at) }) : t("never submitted")}</small></span> },
@@ -5744,7 +5745,7 @@ See you there!`,
                   generic(
                     [...yat.filter((g) => !stored.has(`coach:${g.id}`)), ...yat.filter((g) => stored.has(`coach:${g.id}`))].map((g) => ({ id: `coach:${g.id}`, group_id: g.id, coach: g.coach })),
                     [
-                      { key: "group_id", label: t("Group") },
+                      { key: "group_id", label: t("Group"), render: (r: Row) => <GroupId id={r.group_id} /> },
                       { key: "coach", label: t("Coach"), render: (r) => owner(r.coach) },
                       { key: "state", label: t("Login"), render: (r) => state(r.id) },
                     ],
@@ -6221,7 +6222,7 @@ See you there!`,
                 <div>
                   <h2>{selectedStudent.name} <GraduationDots graduation={selectedStudent.graduation} /></h2>
                   <p>
-                    {selectedStudent.id} · {selectedStudent.group_id} ·{" "}
+                    {selectedStudent.id} · <GroupId id={selectedStudent.group_id} /> ·{" "}
                     {selectedStudent.track}
                   </p>
                   {selectedStudent.national_id && (
@@ -7051,7 +7052,7 @@ See you there!`,
                         .filter((g) => g.status === "Active")
                         .map((g) => ({
                           value: g.id,
-                          label: `${g.id} · ${g.name}`,
+                          label: `${groupLabel(g.id, t)} · ${g.name}`,
                         })),
                     )}
                     {choice(
@@ -7120,7 +7121,7 @@ See you there!`,
                 return (
                   <>
                     <div className="info-box">
-                      <strong>{modal!.title}</strong> · {modal!.group_id} · {fmt(modal!.starts_at)}
+                      <strong>{modal!.title}</strong> · <GroupId id={modal!.group_id} /> · {fmt(modal!.starts_at)}
                     </div>
                     {field("reason", t("Why you can't attend"))}
                   </>
@@ -7129,7 +7130,7 @@ See you there!`,
                 return (
                   <>
                     <div className="info-box">
-                      <strong>{modal!.title}</strong> · {modal!.group_id} · {fmt(modal!.starts_at)}
+                      <strong>{modal!.title}</strong> · <GroupId id={modal!.group_id} /> · {fmt(modal!.starts_at)}
                     </div>
                     <label className="field">
                       {t("Your feedback")}
@@ -7157,7 +7158,7 @@ See you there!`,
                           const anchor = students.find((x) => x.group_id === groupId && x.lifecycle === "Active");
                           setForm({ ...form, group_id: groupId, student_id: anchor?.id || "" });
                         }}
-                        options={mine.map((g) => ({ value: g.id, label: `${g.id} · ${students.filter((x) => x.group_id === g.id && x.lifecycle === "Active").length} ${t("students")}` }))}
+                        options={mine.map((g) => ({ value: g.id, label: `${groupLabel(g.id, t)} · ${students.filter((x) => x.group_id === g.id && x.lifecycle === "Active").length} ${t("students")}` }))}
                       />
                     </label>
                     <div className="form-grid">
@@ -7191,7 +7192,7 @@ See you there!`,
                   <>
                     <div className="info-box">
                       <strong>{modal!.title}</strong>
-                      <small>{modal!.group_id} · {fmt(modal!.starts_at)} · {t("now")}: {owner(modal!.coach_id)}</small>
+                      <small><GroupId id={modal!.group_id} /> · {fmt(modal!.starts_at)} · {t("now")}: {owner(modal!.coach_id)}</small>
                     </div>
                     <p className="footnote">
                       {alreadyHeld
@@ -7233,7 +7234,7 @@ See you there!`,
                   <>
                     <div className="info-box">
                       <strong>{modal!.title}</strong>
-                      <small>{modal!.group_id} · {fmt(modal!.starts_at)}</small>
+                      <small><GroupId id={modal!.group_id} /> · {fmt(modal!.starts_at)}</small>
                     </div>
                     {roster.length === 0 ? (
                       <Empty title={t("No active students in this group")} />
@@ -8212,7 +8213,7 @@ See you there!`,
                         value={form.key_student || ""}
                         placeholder={t("No student")}
                         onChange={(v) => setForm({ ...form, key_student: v || "", service_link_id: "", coordinator_id: v ? students.find((s) => s.id === v)?.coordinator || form.coordinator_id : form.coordinator_id })}
-                        options={[{ value: "", label: t("No student") }, ...pool.map((s) => ({ value: s.id, label: `${s.name} · ${s.id} · ${s.group_id}` }))]}
+                        options={[{ value: "", label: t("No student") }, ...pool.map((s) => ({ value: s.id, label: `${s.name} · ${s.id} · ${groupLabel(s.group_id, t)}` }))]}
                       />
                     </label>
                     {form.key_student && (
@@ -8256,7 +8257,7 @@ See you there!`,
                         value={form[key] || ""}
                         placeholder={t("No student")}
                         onChange={(v) => setForm({ ...form, [key]: v || "", [serviceKey]: "" })}
-                        options={[{ value: "", label: t("No student") }, ...pool.map((s) => ({ value: s.id, label: `${s.name} · ${s.id} · ${s.group_id}${servicesOf(s.id).length ? "" : " · " + t("no approved service yet")}` }))]}
+                        options={[{ value: "", label: t("No student") }, ...pool.map((s) => ({ value: s.id, label: `${s.name} · ${s.id} · ${groupLabel(s.group_id, t)}${servicesOf(s.id).length ? "" : " · " + t("no approved service yet")}` }))]}
                       />
                     </label>
                     {form[key] && (

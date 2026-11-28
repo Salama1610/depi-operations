@@ -14,6 +14,7 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { QcThread } from "@/components/qc-thread";
 import { GraduationDots } from "./today";
 import { safeHref } from "@/lib/safe-href";
+import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -127,7 +128,7 @@ export function CoachProgress() {
       <div className="filter-row">
         <label className="field">
           {t("Group")}
-          <SearchableSelect label={t("Group")} value={group} onChange={setGroup} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g, label: g }))]} />
+          <SearchableSelect label={t("Group")} value={group} onChange={setGroup} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g, label: groupLabel(g, t) }))]} />
         </label>
         <label className="field">
           {t("Student")}
@@ -166,7 +167,7 @@ export function CoachProgress() {
               <summary>
                 <span className="coach-progress-name">
                   <strong>{s.name}</strong>
-                  <small>{s.group_id}</small>
+                  <small><GroupId id={s.group_id} /></small>
                   {/* The student's phone, tap to call (a student may have two, split by "/"). */}
                   {String(s.phone || "")
                     .split("/")

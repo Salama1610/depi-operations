@@ -8,6 +8,7 @@ import { can } from "@/lib/domain/rules";
 import { sessionEnded } from "@/lib/domain/session-time";
 import { rememberDates } from "@/lib/workspace-index";
 import { SearchableSelect } from "@/components/searchable-select";
+import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 
@@ -448,7 +449,7 @@ function SessionWeek({
             <TableRow key={s.id}>
               <TableCell>{label(s.session_day)}</TableCell>
               <TableCell>{clock(s.starts_at)}</TableCell>
-              <TableCell>{s.group_id}</TableCell>
+              <TableCell><GroupId id={s.group_id} /></TableCell>
               <TableCell>
                 {s.title}
                 <small className="table-subline">{t("{v0} minutes", { v0: s.duration_minutes })}</small>
@@ -524,7 +525,7 @@ function StudentWeek({
                   </button>
                   <small className="table-subline">{s.id}</small>
                 </TableCell>
-                <TableCell>{s.group_id}</TableCell>
+                <TableCell><GroupId id={s.group_id} /></TableCell>
                 <TableCell>
                   {contactedBy.has(s.id) ? (
                     <span className="badge green">{contactedBy.get(s.id)}</span>
