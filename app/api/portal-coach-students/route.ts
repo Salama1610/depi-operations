@@ -1,7 +1,7 @@
 import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit, refuseDemo } from "@/lib/server";
 import { coachStudentCounts, coachStudentRoles, rankCoaches } from "@/lib/domain/portal-coach-students";
-import { portalWaitsForCoachSql } from "@/lib/domain/portal-figures";
+import { graduatesByTrack, portalWaitsForCoachSql } from "@/lib/domain/portal-figures";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export async function GET() {
     const [students, portal, waits] = await Promise.all([
       // Graduates whose record we have closed stay among the coach's students.
       all(
-        `SELECT s.id,s.group_id,g.coach coach_id,c.name coach_name
+        `SELECT s.id,s.group_id,g.coach coach_id,c.name coach_name,g.track
          FROM students s JOIN groups g ON g.id=s.group_id LEFT JOIN users c ON c.id=g.coach
          WHERE s.lifecycle IN ('Active','Graduate Closed') AND COALESCE(g.delivery_model,'Regular')<>'Industry' AND g.id NOT LIKE 'DEMO-%'`,
       ),
@@ -45,7 +45,11 @@ export async function GET() {
           )
         : Promise.resolve([]),
     ]);
-    const counts = coachStudentCounts(students, portal);
+    // Management & ERP students are graduates (3 December 2026), on the portal sheet or not.
+    const counts = coachStudentCounts(students, [
+      ...portal,
+      ...(students as any[]).filter((s) => graduatesByTrack(s.track)).map((s) => ({ student_id: s.id, final_status: "Graduated" })),
+    ]);
     return Response.json({ sheet: true, ...counts, ranking: rankCoaches(counts.coaches, waits) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e: any) {
     return failure(e, "portal-coach-students");

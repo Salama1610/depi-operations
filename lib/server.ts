@@ -4,7 +4,7 @@ import { database } from "./data/database";
 import { objectStore } from "./data/storage";
 import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
-import { portalFiguresByStudent, portalGraduation } from "./domain/portal-figures";
+import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
 import { proofKeySql } from "./domain/portal-review";
 import {
   ensure,
@@ -990,7 +990,11 @@ export async function loadData(u: any, { lite = false }: { lite?: boolean } = {}
     "student_id",
   );
   const studentsByGroup = bucket(students, "group_id");
-  const portalFigures = portalFiguresByStudent(portalStudentRows, portalGigRows);
+  // Management & ERP students are graduates (3 December 2026), on the portal sheet or not.
+  const portalFigures = withTrackGraduates(
+    portalFiguresByStudent(portalStudentRows, portalGigRows),
+    students.map((s: any) => ({ id: s.id, track: groupMap.get(s.group_id)?.track ?? s.track })),
+  );
   // Each account's students with their gigs on the portal (13 November 2026):
   // the coordinator sees how far the student is before buying another
   // service, and the account keepers see when three are approved and the

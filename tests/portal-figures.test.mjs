@@ -77,3 +77,25 @@ test("our verdicts among the waiting gigs are counted apart from our verdicts on
   const sum = sumPortalFigures([f, f]);
   assert.deepEqual([sum.coach, sum.waiting_qc_approved, sum.waiting_qc_rejected], [8, 2, 2]);
 });
+
+test("Management & ERP students are graduates, on the portal sheet or not (3 Dec 2026)", async () => {
+  const { withTrackGraduates, portalFiguresByStudent, graduatesByTrack } = await import("../lib/domain/portal-figures.ts");
+  const figures = portalFiguresByStudent(
+    [
+      { student_id: "ERP-1", final_status: "Not Started" },
+      { student_id: "DA-1", final_status: "Started" },
+    ],
+    [],
+  );
+  withTrackGraduates(figures, [
+    { id: "ERP-1", track: "Management & ERP" },
+    { id: "ERP-2", track: " management & erp " },
+    { id: "DA-1", track: "Data Analytics" },
+  ]);
+  assert.equal(figures.get("ERP-1").graduated, true, "on the sheet as not started");
+  assert.equal(figures.get("ERP-1").final_status, "Not Started", "the portal's own status is kept");
+  assert.equal(figures.get("ERP-2").graduated, true, "not on the sheet at all");
+  assert.equal(figures.get("ERP-2").gigs, 0);
+  assert.equal(figures.get("DA-1").graduated, false);
+  assert.equal(graduatesByTrack("Software Development"), false);
+});

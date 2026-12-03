@@ -1,6 +1,6 @@
 import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit, refuseDemo } from "@/lib/server";
-import { portalFiguresByStudent } from "@/lib/domain/portal-figures";
+import { portalFiguresByStudent, withTrackGraduates } from "@/lib/domain/portal-figures";
 import { proofKeySql } from "@/lib/domain/portal-review";
 
 export const dynamic = "force-dynamic";
@@ -123,7 +123,13 @@ export async function GET() {
         support,
         orders,
         // Each linked student's portal figures, for the per-member table and the graduation tiles.
-        portal: [...portalFiguresByStudent(portalStudents, portalGigs)].map(([student_id, f]) => ({ student_id, ...f })),
+        // Management & ERP students count as graduates (3 December 2026).
+        portal: [
+          ...withTrackGraduates(
+            portalFiguresByStudent(portalStudents, portalGigs),
+            (students as any[]).map((s) => ({ id: s.id, track: (groups as any[]).find((g) => g.id === s.group_id)?.track })),
+          ),
+        ].map(([student_id, f]) => ({ student_id, ...f })),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -1,7 +1,7 @@
 import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit } from "@/lib/server";
 import { policy } from "@/lib/domain/rules";
-import { portalGigStage, portalGraduation } from "@/lib/domain/portal-figures";
+import { graduatesByTrack, portalGigStage, portalGraduation } from "@/lib/domain/portal-figures";
 import { sameSide } from "@/lib/demo";
 import { proofKey, proofKeySql, waitsForCoach } from "@/lib/domain/portal-review";
 import { reviewNotes } from "@/lib/portal-review-notes";
@@ -31,7 +31,7 @@ export async function GET() {
     permit(u, ["Coach"]);
     await rateLimit("coach-progress:" + u.id, 60, 60);
     const students = await all(
-      `SELECT s.id,s.name,s.group_id,s.phone FROM students s JOIN groups g ON g.id=s.group_id
+      `SELECT s.id,s.name,s.group_id,s.phone,g.track FROM students s JOIN groups g ON g.id=s.group_id
        WHERE s.lifecycle='Active' AND COALESCE(g.delivery_model,'Regular')<>'Industry' AND ${sameSide(u, "g.id")}
          AND (g.coach=? OR EXISTS (SELECT 1 FROM group_coaches gc WHERE gc.group_id=g.id AND gc.user_id=? AND gc.status='Active' AND gc.coach_type IN ('Outcome Coach','Support Coach')))
        ORDER BY s.group_id,s.name`,
@@ -120,7 +120,8 @@ export async function GET() {
         attendance: attendance
           .filter((a: any) => a.student_id === s.id)
           .map((a: any) => ({ at: a.starts_at, week: a.week, present: a.status !== "Absent" })),
-        graduation: portalGraduation({ graduated: /^graduated$/i.test(String(portal?.final_status || "").trim()), approved: approvedOnPortal.length }),
+        // Management & ERP students are graduates (3 December 2026).
+        graduation: portalGraduation({ graduated: graduatesByTrack(s.track) || /^graduated$/i.test(String(portal?.final_status || "").trim()), approved: approvedOnPortal.length }),
         counted: approvedOnPortal.length,
         total_usd: Math.round(approvedOnPortal.reduce((sum: number, g: any) => sum + (Number(g.price) || 0), 0) * 100) / 100,
         // The gig's own status follows the client-account workflow, so it stays

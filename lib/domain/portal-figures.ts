@@ -65,6 +65,31 @@ export type PortalFigures = {
   waiting_qc_rejected: number;
 };
 
+/**
+ * Tracks whose students count as graduates whatever the portal says (3 December
+ * 2026, the owner: the Management & ERP track). Most of its students are not
+ * on the portal sheet at all, so the rule reads our group's track.
+ */
+export const graduateTracks = ["Management & ERP"];
+export const graduatesByTrack = (track: unknown) => graduateTracks.some((t) => t.toLowerCase() === String(track ?? "").trim().toLowerCase());
+
+/** Marks each student of a graduate track as graduated, adding figures for one the portal sheet does not have. */
+export function withTrackGraduates(figures: Map<string, PortalFigures>, students: { id?: unknown; track?: unknown }[]) {
+  for (const s of students) {
+    if (!s.id || !graduatesByTrack(s.track)) continue;
+    const id = String(s.id);
+    const seen = figures.get(id);
+    figures.set(id, {
+      gigs: 0, approved: 0, rejected: 0, coach: 0, auditor: 0, qc_approved: 0, qc_rejected: 0, waiting_qc_approved: 0, waiting_qc_rejected: 0,
+      final_status: null,
+      ...seen,
+      graduated: true,
+      graduate_type: seen?.graduate_type || "Management & ERP track",
+    });
+  }
+  return figures;
+}
+
 /** How far a final status has come, to pick one when a student has two portal records. */
 const progress = (finalStatus: unknown) => ({ graduated: 2, started: 1 })[decided(finalStatus) as "graduated" | "started"] ?? 0;
 
