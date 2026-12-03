@@ -23,7 +23,7 @@ const placeLabels: Record<Place, string> = {
   no_coach: "Checked, but no coach sees it",
   with_qc: "With our QC, no verdict yet",
   coach_tab: "In the coach's Gigs tab",
-  portal_first: "Action on the portal before our QC",
+  portal_first: "Coach approved before our QC's verdict",
   moved_on: "Gone from the latest sheet, still open with our QC",
   disagree: "Our QC and the coach disagree",
 };
@@ -34,9 +34,9 @@ const whyLabels: Record<string, string> = {
   not_active: "Student not active with us",
   industry: "Depi Industry group",
   no_coach: "No coach with an account for this group",
-  decided_on_portal: "The portal moved on before our QC gave a verdict",
-  before_verdict: "The portal acted before our QC's verdict",
-  never_queued: "The portal acted before it reached our QC",
+  decided_on_portal: "The coach approved it while it waited with our QC",
+  before_verdict: "The coach approved it before our QC's verdict",
+  never_queued: "The coach approved it before it reached our QC",
   not_in_sheet: "No longer in the latest sheet",
   coach_first: "The coach decided first, before our QC's verdict",
   unclear: "The sheet cannot show who came first: it only has the day the gig last changed",
@@ -113,7 +113,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
           "With our QC": c.with_qc,
           "Not in our system": c.not_in_queue,
           "Against our QC": c.against_qc,
-          "Action on the portal before our QC": c.portal_first,
+          "Coach approved before our QC's verdict": c.portal_first,
           "Oldest since": c.oldest ? String(c.oldest).slice(0, 10) : "",
         })),
       },
@@ -198,7 +198,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
                   <th>{t("With our QC")}</th>
                   <th>{t("Not in our system")}</th>
                   <th>{t("Against our QC")}</th>
-                  <th>{t("Action on the portal before our QC")}</th>
+                  <th>{t("Coach approved before our QC's verdict")}</th>
                   <th>{t("Oldest since")}</th>
                 </tr>
               </thead>

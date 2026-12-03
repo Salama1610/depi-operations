@@ -3264,4 +3264,9 @@ export const ar: Record<string, string> = {
   "Choose the price paid before marking the order Done or uploading the POH.": "اختر السعر المدفوع قبل تحديد الطلب كمكتمل أو رفع إثبات الشراء.",
   "Both students are saved together, each with the service the account buys, and each student's group coordinator works them on the account. Two students of the same job profile never share an account. Leave the second empty to take the second student off, or both empty to free the account.": "يُحفظ الطالبان معًا، كلٌّ مع الخدمة التي يشتريها الحساب، ويتابع كلَّ طالب منسقُ مجموعته على الحساب. لا يشترك طالبان من نفس المسار الوظيفي في حساب واحد. اترك الثاني فارغًا لإزالة الطالب الثاني، أو الاثنين فارغين لتحرير الحساب.",
   "Both coordinators are saved together; choose No coordinator to take one off. A student's own group coordinator still works them, whoever is written here.": "يُحفظ المنسقان معًا؛ اختر بدون منسق لإزالة أحدهما. يظل منسق مجموعة الطالب هو من يتابعه، أيًّا كان المكتوب هنا.",
+  // Coach approved before our QC's verdict (3 Dec 2026).
+  "Coach approved before our QC's verdict": "اعتمدها الكوتش قبل قرار جودتنا",
+  "The coach approved it while it waited with our QC": "اعتمدها الكوتش وهي تنتظر عند جودتنا",
+  "The coach approved it before our QC's verdict": "اعتمدها الكوتش قبل قرار جودتنا",
+  "The coach approved it before it reached our QC": "اعتمدها الكوتش قبل أن تصل إلى جودتنا",
 };

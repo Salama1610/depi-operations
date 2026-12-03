@@ -1,7 +1,7 @@
 // The gap between the portal's gigs waiting for the coach and our system.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { portalCoachGap } from "../lib/domain/portal-gap.ts";
+import { coachApprovedFirst, portalCoachGap } from "../lib/domain/portal-gap.ts";
 import { proofKey, settledProofs, waitsForCoach } from "../lib/domain/portal-review.ts";
 
 const ours = { student_id: "S1", lifecycle: "Active", delivery_model: "Regular", group_id: "G1", coach_id: "C1", coach_name: "Coach One", coach_active: 1 };
@@ -81,10 +81,9 @@ test("a review still open is in the gap only when its proof no longer waits on t
     [open("still"), open("gone", { status: "Approved", provider_status: "Approved" }), open("left", { in_sheet: null, status: null, provider_status: null })],
   );
   assert.deepEqual(placeOf(gap, "still"), ["with_qc", null]);
-  assert.deepEqual(placeOf(gap, "gone"), ["portal_first", "decided_on_portal"]);
+  assert.equal(placeOf(gap, "gone"), undefined, "decided on the portal: the coach-approved count reads it (coachApprovedFirst)");
   assert.deepEqual(placeOf(gap, "left"), ["moved_on", "not_in_sheet"]);
   assert.equal(gap.places.moved_on.gigs, 1);
-  assert.equal(gap.places.portal_first.gigs, 1);
   assert.equal(gap.waiting.gigs, 1, "the other direction does not change the portal's count");
 });
 
@@ -164,55 +163,38 @@ test("a coach's decision against our verdict is counted only when the sheet does
   assert.equal(gap.coaches.find((c) => c.coach_id === "C1").against_qc, 3, "not the one the coach decided first");
 });
 
-test("action on the portal before our QC: still open with us, our verdict after, or never reached us", () => {
-  const acted = { status: "Approved", provider_status: "Approved" };
-  const gap = portalCoachGap(
-    [],
-    [{ ...gig("open", acted), proof_key: "/open", qc: "Pending", in_sheet: "open" }],
-    [],
-    [
-      gig("verdict-after", { ...acted, qc: "Approved", qc_at: "2026-11-05T09:00:00Z", updated_on: "2026-11-03" }),
-      gig("verdict-same-day", { ...acted, qc: "Approved", qc_at: "2026-11-05T09:00:00Z", updated_on: "2026-11-05" }),
-      gig("verdict-first", { ...acted, qc: "Rejected", qc_at: "2026-11-02T09:00:00Z", updated_on: "2026-11-04" }),
-      gig("still-waiting", { qc: "Approved", qc_at: "2026-11-05T09:00:00Z", updated_on: "2026-11-01" }),
-    ],
-    [gig("never", { status: "Rejected", provider_status: "Pending", coach_id: "C2", coach_name: "Coach Two" }), gig("never-waiting")],
-  );
-  assert.deepEqual(placeOf(gap, "open"), ["portal_first", "decided_on_portal"]);
-  assert.deepEqual(placeOf(gap, "verdict-after"), ["portal_first", "before_verdict"]);
-  assert.equal(placeOf(gap, "verdict-same-day"), undefined, "the same day cannot show who came first");
-  assert.equal(placeOf(gap, "verdict-first"), undefined, "our QC decided before the portal changed it");
-  assert.equal(placeOf(gap, "still-waiting"), undefined, "the portal has not acted on it");
-  assert.deepEqual(placeOf(gap, "never"), ["portal_first", "never_queued"]);
-  assert.equal(placeOf(gap, "never-waiting"), undefined);
+test("coach approved before our QC's verdict: no verdict of ours before the coach approved (3 Dec 2026)", () => {
+  const approved = (id, fields = {}) => gig(id, { status: "Pending", provider_status: "Approved", updated_on: "2026-11-20", ...fields });
+  const review = (proof, gigId, status, at) => ({ proof_key: proof, portal_gig_id: gigId, status, reviewed_at: at });
+  const sheet = [
+    approved("none"),
+    approved("open"),
+    approved("after"),
+    approved("before"),
+    approved("same-day"),
+    approved("old-proof"),
+    approved("old-proof-late"),
+    gig("rejected-by-portal", { status: "Rejected", provider_status: "Pending", updated_on: "2026-11-20" }),
+    gig("waiting", { updated_on: "2026-11-20" }),
+  ];
+  const reviews = [
+    review("/open", "open", "Pending", null),
+    review("/after", "after", "Approved", "2026-11-22T10:00:00Z"),
+    review("/before", "before", "Rejected", "2026-11-18T10:00:00Z"),
+    review("/same-day", "same-day", "Approved", "2026-11-20T15:00:00Z"),
+    // The student replaced the proof after our verdict: the gig ID still ties our verdict to it.
+    review("/an-earlier-proof", "old-proof", "Approved", "2026-11-19T09:00:00Z"),
+    review("/another-earlier-proof", "old-proof-late", "Rejected", "2026-11-25T09:00:00Z"),
+  ];
+  const lines = coachApprovedFirst(sheet, reviews);
+  const why = Object.fromEntries(lines.map((l) => [l.id, l.why]));
+  assert.deepEqual(why, { none: "never_queued", open: "decided_on_portal", after: "before_verdict", "old-proof-late": "before_verdict" });
+  assert.equal(lines.find((l) => l.id === "after").qc, "Approved");
+  // Through the panel: the same, with the counts by kind and by coach.
+  const gap = portalCoachGap([], [], [], sheet, reviews);
   assert.deepEqual(
     [gap.places.portal_first.gigs, gap.portal_first.open_with_qc.gigs, gap.portal_first.before_verdict.gigs, gap.portal_first.never_queued.gigs],
-    [3, 1, 1, 1],
+    [4, 1, 2, 1],
   );
-  assert.deepEqual(gap.coaches.map((c) => [c.coach_id, c.portal_first]).sort(), [["C1", 2], ["C2", 1]]);
-  assert.equal(gap.waiting.gigs, 0, "none of them counts as waiting for the coach");
-});
-
-// A gig whose proof was replaced is counted once (28 Nov 2026, 30 gigs were counted twice).
-test("a review of a replaced proof is superseded: its gig is counted once, by its current proof", () => {
-  const acted = { status: "Approved", provider_status: "Approved" };
-  const gap = portalCoachGap(
-    [],
-    [
-      // The review of the old proof: the gig is still in the sheet, under a new proof, and decided on the portal.
-      { ...gig("replaced", acted), proof_key: "/old-proof", qc: "Pending", in_sheet: "replaced", same_proof: 0 },
-      // A review of the proof the sheet still carries.
-      { ...gig("same", acted), proof_key: "/same", qc: "Pending", in_sheet: "same", same_proof: 1 },
-    ],
-    [],
-    [],
-    // The new proof of the replaced gig has no review yet: it never reached our QC.
-    [gig("replaced", acted)],
-  );
-  const ids = gap.gigs.filter((g) => g.place === "portal_first").map((g) => g.id).sort();
-  assert.deepEqual(ids, ["replaced", "same"], "each gig once");
-  assert.deepEqual(placeOf(gap, "replaced"), ["portal_first", "never_queued"]);
-  assert.deepEqual(placeOf(gap, "same"), ["portal_first", "decided_on_portal"]);
-  assert.deepEqual([gap.places.portal_first.gigs, gap.portal_first.open_with_qc.gigs, gap.portal_first.never_queued.gigs], [2, 1, 1]);
-  assert.equal(gap.coaches.find((c) => c.coach_id === "C1").portal_first, 2);
+  assert.equal(gap.coaches.find((c) => c.coach_id === "C1").portal_first, 4);
 });

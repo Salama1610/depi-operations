@@ -124,34 +124,62 @@ export type GapLine = ReturnType<typeof line>;
 
 const tally = (list: GapLine[]) => ({ gigs: list.length, students: new Set(list.map((g) => g.portal_student_id)).size });
 
-/** The portal acted on the gig (16 November 2026): it no longer waits for the coach. */
-const portalActed = (g: SheetGig) => portalGigStage(g) !== "coach";
+/** A review of ours, as the coach-approved count reads it. */
+export type ReviewRow = { proof_key?: unknown; portal_gig_id?: unknown; status?: unknown; reviewed_at?: unknown };
+
+/**
+ * The gigs the coach approved on the portal sheet with no verdict of our
+ * quality team in our system before that approval (3 December 2026). Our
+ * verdict on the gig counts whichever proof it was given on: the gig's
+ * current proof, or an earlier one the student has since replaced (same gig
+ * ID). The sheet has only the day the gig last changed, so a verdict on that
+ * day or before it came first; one on a later day came after the coach.
+ * Each gig is one of: still open with our QC, our verdict came after, or
+ * never reached our QC (no review of ours at all).
+ */
+export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow[]) {
+  const byProof = new Map<string, ReviewRow[]>();
+  const byGig = new Map<string, ReviewRow[]>();
+  const add = (m: Map<string, ReviewRow[]>, k: unknown, r: ReviewRow) => {
+    const key = String(k ?? "");
+    if (key) m.set(key, [...(m.get(key) || []), r]);
+  };
+  for (const r of reviews) {
+    add(byProof, r.proof_key, r);
+    add(byGig, r.portal_gig_id, r);
+  }
+  const lines: GapLine[] = [];
+  for (const g of coachApproved) {
+    if (lower(coachStatusOf(g)) !== "approved") continue;
+    const ours = [...new Set([...(byProof.get(proofKey(g)) || []), ...(byGig.get(String(g.portal_gig_id ?? "")) || [])])];
+    const verdicts = ours.filter((r) => (r.status === "Approved" || r.status === "Rejected") && r.reviewed_at).sort((a, b) => String(a.reviewed_at).localeCompare(String(b.reviewed_at)));
+    const first = verdicts[0];
+    const changed = String(g.updated_on ?? "").slice(0, 10);
+    if (first) {
+      // A verdict on the day the gig last changed, or before it, came before the coach.
+      if (!changed || String(first.reviewed_at).slice(0, 10) <= changed) continue;
+      lines.push(line({ ...g, qc: first.status, qc_at: first.reviewed_at }, "portal_first", "before_verdict"));
+    } else if (ours.some((r) => r.status === "Pending")) lines.push(line({ ...g, qc: "Pending" }, "portal_first", "decided_on_portal"));
+    else lines.push(line(g, "portal_first", "never_queued"));
+  }
+  return lines;
+}
 
 /**
  * The gap, from the gigs sheet's rows, the reviews our quality team has open,
- * the gigs both it and the coach decided, and, for "action on the portal
- * before our QC" (16 November 2026): the gigs our QC gave a verdict on that
- * the portal has acted on (`reviewed`, with qc_at and updated_on), and the
- * gigs the portal acted on that never had a review of ours (`unreviewed`).
+ * the gigs both it and the coach decided, and, for "coach approved before our
+ * QC" (3 December 2026), the sheet's coach-approved gigs and every review of ours.
  */
-export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], decided: SheetGig[] = [], reviewed: SheetGig[] = [], unreviewed: SheetGig[] = []) {
+export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], decided: SheetGig[] = [], coachApproved: SheetGig[] = [], reviews: ReviewRow[] = []) {
   const waiting = sheet.filter((g) => portalGigStage(g) === "coach");
   const stillWaiting = new Set(waiting.map((g) => proofKey(g)));
   const onPortal = waiting.map((g) => {
     const { place, why } = placeOf(g);
     return line(g, place, why);
   });
-  const movedOn = openReviews
-    // A review of a proof the gig no longer has is superseded (28 November 2026): the gig's
-    // current proof is counted on its own, as checked or as never queued, so the gig is not
-    // counted a second time as "decided on the portal" (30 gigs were, on 3 December).
-    .filter((r) => !stillWaiting.has(String(r.proof_key ?? "")) && !(r.in_sheet && Number(r.same_proof ?? 1) === 0))
-    .map((r) => (r.in_sheet ? line(r, "portal_first", "decided_on_portal") : line(r, "moved_on", "not_in_sheet")));
-  // Our verdict came on a later day than the portal's last change, so the portal acted first.
-  const beforeVerdict = reviewed.filter((g) => portalActed(g) && coachWentFirst(g)).map((g) => line(g, "portal_first", "before_verdict"));
-  const neverQueued = unreviewed.filter(portalActed).map((g) => line(g, "portal_first", "never_queued"));
-  const portalFirst = [...movedOn.filter((g) => g.place === "portal_first"), ...beforeVerdict, ...neverQueued];
-  const leftSheet = movedOn.filter((g) => g.place === "moved_on");
+  // A review still open whose gig is gone from the latest sheet.
+  const leftSheet = openReviews.filter((r) => !stillWaiting.has(String(r.proof_key ?? "")) && !r.in_sheet).map((r) => line(r, "moved_on", "not_in_sheet"));
+  const portalFirst = coachApprovedFirst(coachApproved, reviews);
   const against = decided.filter(disagrees).map((g) => line(g, "disagree", coachWentFirst(g) ? "coach_first" : "unclear"));
 
   const coaches = new Map<string, { coach_id: string | null; coach_name: string | null; waiting: number; qc_approved: number; qc_rejected: number; with_qc: number; not_in_queue: number; against_qc: number; portal_first: number; oldest: string | null }>();
@@ -181,8 +209,8 @@ export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], dec
     places: { not_in_queue: of("not_in_queue"), no_coach: of("no_coach"), with_qc: of("with_qc"), coach_tab: of("coach_tab"), portal_first: tally(portalFirst), moved_on: tally(leftSheet), disagree: tally(against) },
     portal_first: {
       open_with_qc: tally(portalFirst.filter((g) => g.why === "decided_on_portal")),
-      before_verdict: tally(beforeVerdict),
-      never_queued: tally(neverQueued),
+      before_verdict: tally(portalFirst.filter((g) => g.why === "before_verdict")),
+      never_queued: tally(portalFirst.filter((g) => g.why === "never_queued")),
     },
     // The coaches with the most our quality team has already checked come first: those wait only for the coach.
     coaches: [...coaches.values()].sort((a, b) => b.qc_approved + b.qc_rejected - (a.qc_approved + a.qc_rejected) || b.waiting - a.waiting),
