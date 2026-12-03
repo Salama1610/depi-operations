@@ -198,3 +198,34 @@ test("coach approved before our QC's verdict: no verdict of ours before the coac
   );
   assert.equal(gap.coaches.find((c) => c.coach_id === "C1").portal_first, 4);
 });
+
+test("coach approved before our QC: one gig per proof, audited verdicts, resubmissions by link, look-alikes marked (3 Dec 2026)", () => {
+  const approved = (id, fields = {}) => gig(id, { status: "Pending", provider_status: "Approved", updated_on: "2026-11-20", url: "https://kafiil.com/s/" + id, ...fields });
+  const sheet = [
+    // The same proof file on two gig rows: one gig.
+    approved("twin-a", { proof_url: "https://proof.example.org/shared" }),
+    approved("twin-b", { proof_url: "https://proof.example.org/shared" }),
+    // Our verdict was erased by a new proof; the audit log still has it, before the coach.
+    approved("reopened"),
+    // A resubmission: the earlier attempt on the same link was rejected and reviewed by us.
+    gig("try-1", { status: "Rejected", provider_status: "Rejected", url: "https://kafiil.com/s/same", created_on: "2026-11-10", updated_on: "2026-11-12" }),
+    approved("try-2", { url: "https://kafiil.com/s/same", created_on: "2026-11-14" }),
+    // Another student on that link is not a resubmission of theirs.
+    approved("other-student", { url: "https://kafiil.com/s/same", created_on: "2026-11-14", portal_student_id: "P9" }),
+    // Look-alikes: same student, link and day, each with its own proof.
+    approved("alike-1", { url: "https://outlier.ai/task", created_on: "2026-11-15" }),
+    approved("alike-2", { url: "https://outlier.ai/task", created_on: "2026-11-15" }),
+  ];
+  const reviews = [
+    { proof_key: "/reopened", portal_gig_id: "reopened", status: "Pending", reviewed_at: null },
+    { proof_key: "/try-1", portal_gig_id: "try-1", status: "Rejected", reviewed_at: "2026-11-11T10:00:00Z" },
+  ];
+  const audited = [{ portal_gig_id: "reopened", status: "Approved", reviewed_at: "2026-11-18T10:00:00Z" }];
+  const lines = coachApprovedFirst(sheet, reviews, audited, sheet);
+  const ids = lines.map((l) => l.id).sort();
+  assert.deepEqual(ids, ["alike-1", "alike-2", "other-student", "twin-a"], "one twin, no reopened, no resubmission");
+  assert.deepEqual(lines.filter((l) => l.look_alike).map((l) => [l.id, l.look_alike]).sort(), [["alike-1", 2], ["alike-2", 2]]);
+  const gap = portalCoachGap([], [], [], sheet, reviews, audited, sheet);
+  assert.equal(gap.portal_first.look_alike.gigs, 2);
+  assert.equal(gap.places.portal_first.gigs, 4);
+});

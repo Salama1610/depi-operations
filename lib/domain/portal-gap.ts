@@ -119,6 +119,8 @@ const line = (g: SheetGig, place: GapPlace, why: GapWhy | null) => ({
   portal_changed: text(g.updated_on),
   place,
   why,
+  /** How many gigs in the same list share this one's student, link, day and title (3 December 2026); 0 when none. */
+  look_alike: 0,
 });
 export type GapLine = ReturnType<typeof line>;
 
@@ -126,6 +128,8 @@ const tally = (list: GapLine[]) => ({ gigs: list.length, students: new Set(list.
 
 /** A review of ours, as the coach-approved count reads it. */
 export type ReviewRow = { proof_key?: unknown; portal_gig_id?: unknown; status?: unknown; reviewed_at?: unknown };
+/** A verdict of ours from the audit log, by gig ID: it stays when a new proof reopens the review (3 December 2026). */
+export type AuditedVerdict = { portal_gig_id?: unknown; status?: unknown; reviewed_at?: unknown };
 
 /**
  * The gigs the coach approved on the portal sheet with no verdict of our
@@ -137,7 +141,7 @@ export type ReviewRow = { proof_key?: unknown; portal_gig_id?: unknown; status?:
  * Each gig is one of: still open with our QC, our verdict came after, or
  * never reached our QC (no review of ours at all).
  */
-export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow[]) {
+export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow[], audited: AuditedVerdict[] = [], allGigs: SheetGig[] = []) {
   const byProof = new Map<string, ReviewRow[]>();
   const byGig = new Map<string, ReviewRow[]>();
   const add = (m: Map<string, ReviewRow[]>, k: unknown, r: ReviewRow) => {
@@ -148,10 +152,37 @@ export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow
     add(byProof, r.proof_key, r);
     add(byGig, r.portal_gig_id, r);
   }
-  const lines: GapLine[] = [];
+  // A verdict the review no longer shows (a new proof reopened it) still came first.
+  for (const v of audited) add(byGig, v.portal_gig_id, { ...v, proof_key: null });
+  // One gig per proof: the same proof file on several gig rows is one gig, counted
+  // on the row our review is on, else the earliest (3 December 2026).
+  const perProof = new Map<string, SheetGig>();
   for (const g of coachApproved) {
     if (lower(coachStatusOf(g)) !== "approved") continue;
-    const ours = [...new Set([...(byProof.get(proofKey(g)) || []), ...(byGig.get(String(g.portal_gig_id ?? "")) || [])])];
+    const key = proofKey(g);
+    const kept = perProof.get(key);
+    const reviewed = (x: SheetGig) => (byGig.get(String(x.portal_gig_id ?? "")) || []).length > 0;
+    if (!kept || (!reviewed(kept) && (reviewed(g) || String(g.created_on ?? "") < String(kept.created_on ?? "")))) perProof.set(key, g);
+  }
+  // A resubmission (3 December 2026): the same student entered the same link again
+  // after an earlier attempt was rejected. Our verdict on that earlier attempt is our
+  // verdict on the gig. Only the same student: one link is shared by many students,
+  // and a student's other approved gigs on one service are separate gigs.
+  const attempts = new Map<string, SheetGig[]>();
+  for (const x of allGigs) {
+    const key = String(x.portal_student_id ?? "") + "|" + lower(x.url);
+    if (lower(x.url)) attempts.set(key, [...(attempts.get(key) || []), x]);
+  }
+  const rejected = (x: SheetGig) => lower(coachStatusOf(x)) === "rejected" || lower(x.status) === "rejected";
+  const earlierAttempts = (g: SheetGig) =>
+    (attempts.get(String(g.portal_student_id ?? "") + "|" + lower(g.url)) || []).filter(
+      (x) => x.portal_gig_id !== g.portal_gig_id && rejected(x) && String(x.created_on ?? "") <= String(g.created_on ?? ""),
+    );
+  const lines: GapLine[] = [];
+  for (const g of perProof.values()) {
+    const ownReviews = [...(byProof.get(proofKey(g)) || []), ...(byGig.get(String(g.portal_gig_id ?? "")) || [])];
+    const viaAttempts = earlierAttempts(g).flatMap((x) => [...(byProof.get(proofKey(x)) || []), ...(byGig.get(String(x.portal_gig_id ?? "")) || [])]);
+    const ours = [...new Set([...ownReviews, ...viaAttempts.filter((r) => r.status === "Approved" || r.status === "Rejected")])];
     const verdicts = ours.filter((r) => (r.status === "Approved" || r.status === "Rejected") && r.reviewed_at).sort((a, b) => String(a.reviewed_at).localeCompare(String(b.reviewed_at)));
     const first = verdicts[0];
     const changed = String(g.updated_on ?? "").slice(0, 10);
@@ -162,6 +193,14 @@ export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow
     } else if (ours.some((r) => r.status === "Pending")) lines.push(line({ ...g, qc: "Pending" }, "portal_first", "decided_on_portal"));
     else lines.push(line(g, "portal_first", "never_queued"));
   }
+  // Look-alikes: the same student, link, day and title as another gig in the list. Each
+  // has its own proof, so each is counted; the mark lets the quality team check them.
+  const similar = new Map<string, GapLine[]>();
+  for (const l of lines) {
+    const key = [l.portal_student_id, lower(l.url), String(l.date ?? "").slice(0, 10), lower(l.title)].join("|");
+    if (lower(l.url) && l.date) similar.set(key, [...(similar.get(key) || []), l]);
+  }
+  for (const list of similar.values()) if (list.length > 1) for (const l of list) l.look_alike = list.length;
   return lines;
 }
 
@@ -170,7 +209,7 @@ export function coachApprovedFirst(coachApproved: SheetGig[], reviews: ReviewRow
  * the gigs both it and the coach decided, and, for "coach approved before our
  * QC" (3 December 2026), the sheet's coach-approved gigs and every review of ours.
  */
-export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], decided: SheetGig[] = [], coachApproved: SheetGig[] = [], reviews: ReviewRow[] = []) {
+export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], decided: SheetGig[] = [], coachApproved: SheetGig[] = [], reviews: ReviewRow[] = [], audited: AuditedVerdict[] = [], allGigs: SheetGig[] = []) {
   const waiting = sheet.filter((g) => portalGigStage(g) === "coach");
   const stillWaiting = new Set(waiting.map((g) => proofKey(g)));
   const onPortal = waiting.map((g) => {
@@ -179,7 +218,7 @@ export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], dec
   });
   // A review still open whose gig is gone from the latest sheet.
   const leftSheet = openReviews.filter((r) => !stillWaiting.has(String(r.proof_key ?? "")) && !r.in_sheet).map((r) => line(r, "moved_on", "not_in_sheet"));
-  const portalFirst = coachApprovedFirst(coachApproved, reviews);
+  const portalFirst = coachApprovedFirst(coachApproved, reviews, audited, allGigs);
   const against = decided.filter(disagrees).map((g) => line(g, "disagree", coachWentFirst(g) ? "coach_first" : "unclear"));
 
   const coaches = new Map<string, { coach_id: string | null; coach_name: string | null; waiting: number; qc_approved: number; qc_rejected: number; with_qc: number; not_in_queue: number; against_qc: number; portal_first: number; oldest: string | null }>();
@@ -211,6 +250,7 @@ export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], dec
       open_with_qc: tally(portalFirst.filter((g) => g.why === "decided_on_portal")),
       before_verdict: tally(portalFirst.filter((g) => g.why === "before_verdict")),
       never_queued: tally(portalFirst.filter((g) => g.why === "never_queued")),
+      look_alike: tally(portalFirst.filter((g) => g.look_alike > 0)),
     },
     // The coaches with the most our quality team has already checked come first: those wait only for the coach.
     coaches: [...coaches.values()].sort((a, b) => b.qc_approved + b.qc_rejected - (a.qc_approved + a.qc_rejected) || b.waiting - a.waiting),

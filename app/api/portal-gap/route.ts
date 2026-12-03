@@ -32,7 +32,7 @@ export async function GET() {
     if (!gigsBatch) return Response.json({ sheet: false }, { headers: { "Cache-Control": "no-store" } });
     // Whoever does not see revoked students does not see them here either, as in Portal gigs QC.
     const hidden = revokesStudents(u) ? "" : " AND COALESCE(s.lifecycle,'')<>'Revoked'";
-    const [sheet, openReviews, decided, coachApproved, reviews] = await Promise.all([
+    const [sheet, openReviews, decided, coachApproved, reviews, audited, allGigs] = await Promise.all([
       all(
         `SELECT z.portal_gig_id,z.portal_student_id,z.student_name,z.title,z.url,z.proof_url,z.created_on,z.status,z.trainer_status,z.provider_status,r.status qc,${ourColumns("p.student_id")}
          FROM portal_gigs z
@@ -77,8 +77,16 @@ export async function GET() {
         gigsBatch,
       ),
       all("SELECT proof_key,portal_gig_id,status,reviewed_at FROM portal_gig_reviews"),
+      // Every verdict our quality team gave, from the audit log: a new proof resets the
+      // review, but the verdict before it still came first (3 December 2026).
+      all(
+        `SELECT entity_id portal_gig_id,created_at reviewed_at,CASE WHEN action='Portal gig approved by quality' THEN 'Approved' ELSE 'Rejected' END status
+         FROM audit_events WHERE action IN ('Portal gig approved by quality','Portal gig rejected by quality')`,
+      ),
+      // Every gig's student, link and statuses: an earlier rejected attempt of a resubmitted gig.
+      all("SELECT portal_gig_id,portal_student_id,url,proof_url,created_on,status,trainer_status,provider_status FROM portal_gigs WHERE batch_id=?", gigsBatch),
     ]);
-    return Response.json({ sheet: true, ...portalCoachGap(sheet, openReviews, decided, coachApproved, reviews) }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ sheet: true, ...portalCoachGap(sheet, openReviews, decided, coachApproved, reviews, audited, allGigs) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e: any) {
     return failure(e, "portal-gap");
   }

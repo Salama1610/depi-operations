@@ -3269,4 +3269,6 @@ export const ar: Record<string, string> = {
   "The coach approved it while it waited with our QC": "اعتمدها الكوتش وهي تنتظر عند جودتنا",
   "The coach approved it before our QC's verdict": "اعتمدها الكوتش قبل قرار جودتنا",
   "The coach approved it before it reached our QC": "اعتمدها الكوتش قبل أن تصل إلى جودتنا",
+  "Looks like another gig": "تشبه جيج آخر",
+  "Looks like {v0} gigs: same student, link, day and title": "تشبه {v0} جيجز: نفس الطالب والرابط واليوم والعنوان",
 };

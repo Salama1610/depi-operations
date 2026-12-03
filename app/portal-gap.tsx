@@ -59,7 +59,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Place | null>(null);
   const [coach, setCoach] = useState("All");
-  const [firstWhy, setFirstWhy] = useState<"All" | FirstWhy>("All");
+  const [firstWhy, setFirstWhy] = useState<"All" | FirstWhy | "look_alike">("All");
   const [shown, setShown] = useState(50);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
 
   const gigs: Row[] = data?.gigs || [];
   const list = gigs.filter(
-    (g) => g.place === place && (coach === "All" || (g.coach_id || noCoach) === coach) && (place !== "portal_first" || firstWhy === "All" || g.why === firstWhy),
+    (g) => g.place === place && (coach === "All" || (g.coach_id || noCoach) === coach) && (place !== "portal_first" || firstWhy === "All" || (firstWhy === "look_alike" ? g.look_alike > 0 : g.why === firstWhy)),
   );
   const checked = gigs.filter((g) => g.place === "coach_tab");
 
@@ -122,6 +122,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
         rows: gigs.map((g) => ({
           Where: t(placeLabels[g.place as Place]),
           Why: g.why ? t(whyLabels[g.why]) : "",
+          "Looks like another gig (same student, link, day and title)": g.look_alike ? g.look_alike : "",
           "Gig ID": g.id || "",
           "Portal ID": g.portal_student_id || "",
           "Our student ID": g.student_id || "",
@@ -244,12 +245,13 @@ export function PortalGap({ open = false }: { open?: boolean }) {
                   label={t("Which")}
                   value={firstWhy}
                   onChange={(value) => {
-                    setFirstWhy(value as "All" | FirstWhy);
+                    setFirstWhy(value as "All" | FirstWhy | "look_alike");
                     setShown(50);
                   }}
                   options={[
                     { value: "All", label: t("All of them") },
                     ...firstWhys.map((w) => ({ value: w, label: t(firstWhyLabels[w]) + " (" + (data.portal_first[w === "decided_on_portal" ? "open_with_qc" : w].gigs) + ")" })),
+                    { value: "look_alike", label: t("Looks like another gig") + " (" + (data.portal_first.look_alike?.gigs ?? 0) + ")" },
                   ]}
                 />
               </label>
@@ -291,7 +293,10 @@ export function PortalGap({ open = false }: { open?: boolean }) {
                       <td>{coachStatusOf(g) ? t(coachStatusOf(g)) : "—"}</td>
                       <td>{g.qc ? t(g.qc) : "—"}</td>
                       <td>{day(g.date)}</td>
-                      <td>{g.why ? t(whyLabels[g.why]) : "—"}</td>
+                      <td>
+                        {g.why ? t(whyLabels[g.why]) : "—"}
+                        {g.look_alike > 0 && <small className="table-subline">{t("Looks like {v0} gigs: same student, link, day and title", { v0: g.look_alike })}</small>}
+                      </td>
                       <td>
                         {g.url && <a className="text-link" href={safeHref(g.url)} target="_blank" rel="noreferrer">{t("Gig")} <ExternalLink size={12} /></a>}
                         {g.proof_url && <a className="text-link" href={proofHref(g.proof_url)} target="_blank" rel="noreferrer"> {t("Proof")} <ExternalLink size={12} /></a>}
