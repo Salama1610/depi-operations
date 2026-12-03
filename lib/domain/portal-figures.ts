@@ -52,9 +52,17 @@ export type PortalFigures = {
   coach: number;
   /** Approved by the coach, waiting for the auditor. */
   auditor: number;
-  /** Our quality team's verdicts on the student's gigs. */
+  /** Our quality team's verdicts on the student's gigs, whatever stage the portal has them at. */
   qc_approved: number;
   qc_rejected: number;
+  /**
+   * Our verdicts among the gigs still waiting for the coach only (28 November 2026):
+   * the numbers to put beside "waiting for the coach". The two above count every
+   * gig, most of them long decided on the portal, and read next to a handful of
+   * waiting gigs they were many times larger than the number they sat under.
+   */
+  waiting_qc_approved: number;
+  waiting_qc_rejected: number;
 };
 
 /** How far a final status has come, to pick one when a student has two portal records. */
@@ -86,15 +94,20 @@ export function portalFiguresByStudent(
       auditor: seen?.auditor ?? 0,
       qc_approved: seen?.qc_approved ?? 0,
       qc_rejected: seen?.qc_rejected ?? 0,
+      waiting_qc_approved: seen?.waiting_qc_approved ?? 0,
+      waiting_qc_rejected: seen?.waiting_qc_rejected ?? 0,
     });
   }
   for (const g of gigs) {
     const figures = out.get(String(g.student_id ?? ""));
     if (!figures) continue;
     figures.gigs++;
-    figures[portalGigStage(g)]++;
+    const stage = portalGigStage(g);
+    figures[stage]++;
     if (g.qc === "Approved") figures.qc_approved++;
     if (g.qc === "Rejected") figures.qc_rejected++;
+    if (stage === "coach" && g.qc === "Approved") figures.waiting_qc_approved++;
+    if (stage === "coach" && g.qc === "Rejected") figures.waiting_qc_rejected++;
   }
   return out;
 }
@@ -111,7 +124,7 @@ export function portalGraduation(f?: { graduated?: boolean; approved?: number } 
 
 /** The figures of a set of students added up, for a tile or a row of a table. */
 export function sumPortalFigures(list: (PortalFigures | null | undefined)[]) {
-  const total = { students: 0, graduated: 0, gigs: 0, approved: 0, rejected: 0, coach: 0, auditor: 0, qc_approved: 0, qc_rejected: 0 };
+  const total = { students: 0, graduated: 0, gigs: 0, approved: 0, rejected: 0, coach: 0, auditor: 0, qc_approved: 0, qc_rejected: 0, waiting_qc_approved: 0, waiting_qc_rejected: 0 };
   for (const f of list) {
     if (!f) continue;
     total.students++;
@@ -123,6 +136,8 @@ export function sumPortalFigures(list: (PortalFigures | null | undefined)[]) {
     total.auditor += f.auditor;
     total.qc_approved += f.qc_approved;
     total.qc_rejected += f.qc_rejected;
+    total.waiting_qc_approved += f.waiting_qc_approved;
+    total.waiting_qc_rejected += f.waiting_qc_rejected;
   }
   return total;
 }

@@ -44,6 +44,7 @@ export async function GET() {
       support,
       portalStudents,
       portalGigs,
+      orders,
     ] = await Promise.all([
       all(`SELECT id,name,roles,team,title,active FROM users WHERE ${real("id")} AND id NOT LIKE 'system-%'`),
       all(`SELECT g.id,g.track,g.provider,g.pathway,g.coordinator,g.supervisor,g.coach,g.status,g.start_date FROM groups g WHERE ${shownGroup}`),
@@ -85,6 +86,10 @@ export async function GET() {
          LEFT JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")}
          WHERE ${shownGroup}`,
       ),
+      // The services bought through client accounts (28 November 2026): an order Done or with its
+      // POH uploaded is a bought service. The Dashboard's "Paid services" counted the old recorded
+      // gigs instead, 11 test rows from October, while 460 services had been bought.
+      all(`SELECT o.student_id,o.account_id,o.status,o.amount,o.done_at,o.proof_at,o.updated_at FROM account_orders o ${viaStudent("o")} AND o.status IN ('Done','Proof Uploaded')`),
     ]);
     const parse = (v: any) => {
       try {
@@ -116,6 +121,7 @@ export async function GET() {
         requests,
         audit,
         support,
+        orders,
         // Each linked student's portal figures, for the per-member table and the graduation tiles.
         portal: [...portalFiguresByStudent(portalStudents, portalGigs)].map(([student_id, f]) => ({ student_id, ...f })),
       },

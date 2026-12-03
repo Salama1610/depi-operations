@@ -2324,7 +2324,7 @@ See you there!`,
             {tile(isQualityLead ? "Active students" : "Your students", active.length, t("Whose services or gigs are checked by our quality team"))}
             {tile("Service links waiting for review", total("links_pending"), t("{v0} sent back to the student", { v0: total("links_need_correction") }))}
             {tile("Students with services complete", done, t("{v0} of {v1} students", { v0: done, v1: submissions.length }))}
-            {tile("Gigs waiting for the coach", portal.coach, t("Our QC: {v0} approved · {v1} rejected", { v0: portal.qc_approved, v1: portal.qc_rejected }))}
+            {tile("Gigs waiting for the coach", portal.coach, t("Our QC: {v0} approved · {v1} rejected · {v2} not checked yet", { v0: portal.waiting_qc_approved, v1: portal.waiting_qc_rejected, v2: Math.max(0, portal.coach - portal.waiting_qc_approved - portal.waiting_qc_rejected) }))}
             {tile("Gigs waiting for the auditor", portal.auditor, t("Approved by the coach on the portal"))}
             {tile("Gigs approved on the portal", portal.approved, t("{v0} rejected", { v0: portal.rejected }))}
             {tile("Graduated", portal.graduated, t("{v0}% of these students, from the portal", { v0: active.length ? Math.round((100 * portal.graduated) / active.length) : 0 }))}

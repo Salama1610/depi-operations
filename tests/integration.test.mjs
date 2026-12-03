@@ -3552,6 +3552,9 @@ test("the dashboard is for administrators, without national IDs or demo records"
   for (const key of ["staff", "groups", "students", "sessions", "attendance", "contacts", "tasks", "cases", "links", "reviews", "feedback", "accounts", "audit"])
     assert.ok(Array.isArray(body[key]), key);
   assert.ok(body.students.length > 0);
+  // The services bought through client accounts (28 Nov 2026): the orders Done or with their POH, not the old recorded gigs.
+  assert.ok(Array.isArray(body.orders), "orders");
+  assert.ok(body.orders.every((o) => ["Done", "Proof Uploaded"].includes(o.status)), "only bought services");
   const text = JSON.stringify(body);
   assert.ok(!/national_id|"phone"|"secret"|"password"/.test(text), "no national IDs, phones or secrets");
   assert.ok(!body.groups.some((g) => g.id.startsWith("DEMO-")) && !body.staff.some((p) => p.id.startsWith("DEMO-")), "no demo records");

@@ -55,8 +55,12 @@ export type SheetGig = Ours & {
   qc?: unknown;
   qc_at?: unknown;
 };
-/** A review our quality team has open, with the sheet's row of its gig if there is one. */
-export type OpenReview = SheetGig & { proof_key?: unknown; in_sheet?: unknown };
+/**
+ * A review our quality team has open, with the sheet's row of its gig if there is
+ * one. `same_proof` is 0 when that row now carries another proof than the
+ * review's: the student replaced it, so the review is superseded.
+ */
+export type OpenReview = SheetGig & { proof_key?: unknown; in_sheet?: unknown; same_proof?: unknown };
 
 const text = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
 
@@ -138,7 +142,10 @@ export function portalCoachGap(sheet: SheetGig[], openReviews: OpenReview[], dec
     return line(g, place, why);
   });
   const movedOn = openReviews
-    .filter((r) => !stillWaiting.has(String(r.proof_key ?? "")))
+    // A review of a proof the gig no longer has is superseded (28 November 2026): the gig's
+    // current proof is counted on its own, as checked or as never queued, so the gig is not
+    // counted a second time as "decided on the portal" (30 gigs were, on 3 December).
+    .filter((r) => !stillWaiting.has(String(r.proof_key ?? "")) && !(r.in_sheet && Number(r.same_proof ?? 1) === 0))
     .map((r) => (r.in_sheet ? line(r, "portal_first", "decided_on_portal") : line(r, "moved_on", "not_in_sheet")));
   // Our verdict came on a later day than the portal's last change, so the portal acted first.
   const beforeVerdict = reviewed.filter((g) => portalActed(g) && coachWentFirst(g)).map((g) => line(g, "portal_first", "before_verdict"));

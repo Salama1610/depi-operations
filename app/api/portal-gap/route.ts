@@ -45,7 +45,7 @@ export async function GET() {
       ),
       all(
         `SELECT r.portal_gig_id,r.proof_key,r.portal_student_id,r.student_name,r.title,r.url,r.status qc,
-                z.proof_url,z.created_on,z.status,z.trainer_status,z.provider_status,z.portal_gig_id in_sheet,${ourColumns("COALESCE(p.student_id,r.student_id)")}
+                z.proof_url,z.created_on,z.status,z.trainer_status,z.provider_status,z.portal_gig_id in_sheet,CASE WHEN z.proof_key=r.proof_key THEN 1 ELSE 0 END same_proof,${ourColumns("COALESCE(p.student_id,r.student_id)")}
          FROM portal_gig_reviews r
          LEFT JOIN portal_gigs z ON z.batch_id=? AND z.portal_gig_id=r.portal_gig_id
          LEFT JOIN portal_students p ON p.batch_id=? AND p.portal_id=r.portal_student_id

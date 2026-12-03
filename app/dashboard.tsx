@@ -214,8 +214,11 @@ export function Dashboard() {
   const cases: Row[] = (data?.cases || []).filter((c: Row) => !c.group_id || groupSet.has(c.group_id));
   const links = byStudent(data?.links);
   const reviews = byStudent(data?.reviews).filter((r) => inRange(r.reviewed_at));
-  const gigs = byStudent(data?.gigs);
-  const evidence = byStudent(data?.evidence);
+  // The services bought through client accounts in the window: an order Done or with its POH uploaded.
+  // "Paid services" used to count the old recorded gigs, which are no longer the record (28 November 2026).
+  const bought = byStudent(data?.orders).filter((o) => inRange(o.proof_at || o.done_at || o.updated_at));
+  const boughtWithPoh = bought.filter((o) => o.status === "Proof Uploaded").length;
+  const boughtPaid = bought.reduce((n, o) => n + Number(o.amount || 0), 0);
   const feedback = bySession(data?.feedback).filter((x) => inRange(x.created_at));
   const flags = bySession(data?.flags);
   const checks = bySession(data?.checks).filter((c) => inRange(c.done_at));
@@ -551,7 +554,7 @@ export function Dashboard() {
             <Kpi label={t("Students with 3 approved links")} value={num(completeStudents)} sub={t("{v0} have submitted", { v0: num(submittedStudents) })} />
             <Kpi label={t("Graduated")} value={num(portalNow.graduated)} sub={t("{v0} of active students, from the portal", { v0: rate(portalNow.graduated, active.length) })} />
             <Kpi label={t("Gigs approved on the portal")} value={num(portalNow.approved)} sub={t("{v0} with the coach · {v1} with the auditor", { v0: num(portalNow.coach), v1: num(portalNow.auditor) })} />
-            <Kpi label={t("Paid services")} value={num(gigs.length)} sub={t("{v0} proofs in review", { v0: num(evidence.filter((e) => !["Accepted", "Rejected", "Closed L3"].includes(e.status)).length) })} />
+            <Kpi label={t("Services bought")} value={num(bought.length)} sub={t("{v0} with the POH uploaded · {v1} done, POH still to upload", { v0: num(boughtWithPoh), v1: num(bought.length - boughtWithPoh) })} />
             <Kpi label={t("Average session rating")} value={avgFeedback === null ? "—" : num(avgFeedback, 1) + " / 5"} sub={t("{v0} responses", { v0: num(feedback.length) })} tone={avgFeedback === null ? undefined : avgFeedback >= 4 ? "good" : avgFeedback >= 3 ? "warn" : "bad"} />
             <Kpi label={t("Open red flags")} value={num(openFlags.length)} tone={openFlags.length ? "bad" : "good"} />
           </div>
@@ -786,7 +789,7 @@ export function Dashboard() {
             <Kpi label={t("Approved")} value={num(linkCounts.approved)} tone="good" />
             <Kpi label={t("Rejected, waiting on the student")} value={num(linkCounts.rejected)} tone={linkCounts.rejected ? "warn" : undefined} />
             <Kpi label={t("Students with 3 approved links")} value={num(completeStudents)} />
-            <Kpi label={t("Paid services")} value={num(gigs.length)} sub={t("{v0} accepted proofs", { v0: num(evidence.filter((e) => e.status === "Accepted").length) })} />
+            <Kpi label={t("Services bought")} value={num(bought.length)} sub={t("{v0} paid in all", { v0: "$" + num(boughtPaid) })} />
             <Kpi label={t("Client account requests")} value={num(requests.length)} sub={t("{v0} waiting", { v0: num(requests.filter((r) => r.status === "Submitted").length) })} />
           </div>
           <div className="dash-grid">

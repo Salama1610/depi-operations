@@ -2696,6 +2696,11 @@ export const ar: Record<string, string> = {
   "Sign-in is busy. Wait a minute and try again.": "تسجيل الدخول مزدحم الآن. انتظر دقيقة ثم حاول مرة أخرى.",
   // The service-group mark beside a group's number (28 Nov 2026).
   "A service group: its students' gigs are bought through client accounts": "مجموعة خدمات: تُشترى جيجات طلابها من خلال حسابات العملاء",
+  // The Quality tile counts our verdicts among the waiting gigs (28 Nov 2026).
+  "Our QC: {v0} approved · {v1} rejected · {v2} not checked yet": "فريق الجودة لدينا: {v0} معتمد · {v1} مرفوض · {v2} لم يُراجع بعد",
+  // The Dashboard counts the services bought through client accounts (28 Nov 2026).
+  "{v0} with the POH uploaded · {v1} done, POH still to upload": "{v0} مع إثبات الشراء · {v1} تم، وإثبات الشراء لم يُرفع بعد",
+  "{v0} paid in all": "{v0} المدفوع إجمالًا",
   // Repeat purchases (17 Nov 2026).
   "Preview repeat purchases": "معاينة الشراء المتكرر",
   "Use the places left for repeat purchases": "استخدام الأماكن المتبقية للشراء المتكرر",

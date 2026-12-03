@@ -56,3 +56,24 @@ test("each linked student's graduation and gigs, the further record winning when
   const total = sumPortalFigures([figures.get("S1"), figures.get("S2"), null]);
   assert.deepEqual([total.students, total.graduated, total.gigs, total.approved, total.coach, total.auditor, total.qc_approved, total.qc_rejected], [2, 1, 4, 2, 1, 1, 1, 1]);
 });
+
+// Our verdicts beside the gigs waiting for the coach count those gigs only (28 Nov 2026).
+test("our verdicts among the waiting gigs are counted apart from our verdicts on every gig", () => {
+  const students = [{ student_id: "S1", final_status: "Started" }];
+  const gigs = [
+    { student_id: "S1", status: "Pending", trainer_status: "Pending", qc: "Approved" }, // waiting, we approved
+    { student_id: "S1", status: "Edited", trainer_status: "Edited", qc: "Rejected" }, // waiting, we rejected
+    { student_id: "S1", status: "Pending", trainer_status: "Pending", qc: "Pending" }, // waiting, not checked yet
+    { student_id: "S1", status: "Pending", trainer_status: "Pending" }, // waiting, never queued
+    { student_id: "S1", status: "Approved", trainer_status: "Approved", qc: "Approved" }, // decided on the portal
+    { student_id: "S1", status: "Rejected", trainer_status: "Approved", qc: "Approved" }, // decided on the portal
+    { student_id: "S1", status: "Approved", trainer_status: "Approved", qc: "Rejected" }, // decided on the portal
+    { student_id: "S1", status: "Pending", trainer_status: "Approved", qc: "Approved" }, // with the auditor
+  ];
+  const f = portalFiguresByStudent(students, gigs).get("S1");
+  assert.equal(f.coach, 4);
+  assert.deepEqual([f.qc_approved, f.qc_rejected], [4, 2], "every gig our QC decided, whatever its stage");
+  assert.deepEqual([f.waiting_qc_approved, f.waiting_qc_rejected], [1, 1], "only among the four waiting for the coach");
+  const sum = sumPortalFigures([f, f]);
+  assert.deepEqual([sum.coach, sum.waiting_qc_approved, sum.waiting_qc_rejected], [8, 2, 2]);
+});

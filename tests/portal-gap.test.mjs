@@ -192,3 +192,27 @@ test("action on the portal before our QC: still open with us, our verdict after,
   assert.deepEqual(gap.coaches.map((c) => [c.coach_id, c.portal_first]).sort(), [["C1", 2], ["C2", 1]]);
   assert.equal(gap.waiting.gigs, 0, "none of them counts as waiting for the coach");
 });
+
+// A gig whose proof was replaced is counted once (28 Nov 2026, 30 gigs were counted twice).
+test("a review of a replaced proof is superseded: its gig is counted once, by its current proof", () => {
+  const acted = { status: "Approved", provider_status: "Approved" };
+  const gap = portalCoachGap(
+    [],
+    [
+      // The review of the old proof: the gig is still in the sheet, under a new proof, and decided on the portal.
+      { ...gig("replaced", acted), proof_key: "/old-proof", qc: "Pending", in_sheet: "replaced", same_proof: 0 },
+      // A review of the proof the sheet still carries.
+      { ...gig("same", acted), proof_key: "/same", qc: "Pending", in_sheet: "same", same_proof: 1 },
+    ],
+    [],
+    [],
+    // The new proof of the replaced gig has no review yet: it never reached our QC.
+    [gig("replaced", acted)],
+  );
+  const ids = gap.gigs.filter((g) => g.place === "portal_first").map((g) => g.id).sort();
+  assert.deepEqual(ids, ["replaced", "same"], "each gig once");
+  assert.deepEqual(placeOf(gap, "replaced"), ["portal_first", "never_queued"]);
+  assert.deepEqual(placeOf(gap, "same"), ["portal_first", "decided_on_portal"]);
+  assert.deepEqual([gap.places.portal_first.gigs, gap.portal_first.open_with_qc.gigs, gap.portal_first.never_queued.gigs], [2, 1, 1]);
+  assert.equal(gap.coaches.find((c) => c.coach_id === "C1").portal_first, 2);
+});
