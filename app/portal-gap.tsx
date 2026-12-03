@@ -46,7 +46,7 @@ const noCoach = "none";
 const firstShown: Place[] = ["not_in_queue", "no_coach", "disagree", "portal_first", "moved_on", "with_qc", "coach_tab"];
 const firstWhys: FirstWhy[] = ["decided_on_portal", "before_verdict", "never_queued"];
 const firstWhyLabels: Record<FirstWhy, string> = {
-  decided_on_portal: "Still open with our QC",
+  decided_on_portal: "In our queue, no verdict",
   before_verdict: "Our verdict came after",
   never_queued: "Never reached our QC",
 };
@@ -178,7 +178,7 @@ export function PortalGap({ open = false }: { open?: boolean }) {
             {tile("no_coach")}
             {tile(
               "portal_first",
-              t("{v0} still open with our QC · {v1} our verdict came after · {v2} never reached our QC", {
+              t("{v0} in our queue, no verdict · {v1} our verdict came after · {v2} never reached our QC", {
                 v0: data.portal_first.open_with_qc.gigs,
                 v1: data.portal_first.before_verdict.gigs,
                 v2: data.portal_first.never_queued.gigs,

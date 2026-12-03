@@ -4303,7 +4303,7 @@ test("the Quality Lead and Coach Operations read the gap between the portal's gi
   // Coordinators and coaches read a gig the portal moved past as not checked, not as waiting with QC.
   current = { id: "owner", email: "owner@example.com" };
   const student = (await (await portal.GET(new Request("https://test.local/api/portal?student=GAP-P1"))).json()).gigs;
-  assert.equal(student.find((g) => g.portal_gig_id === "GAP-1").qc_status, null);
+  assert.equal(student.find((g) => g.portal_gig_id === "GAP-1").qc_status, "Coach took action before QC", "the coach approved it before our verdict: not pending with us");
   assert.equal(student.find((g) => g.portal_gig_id === "GAP-3").qc_status, "Pending");
 
   // If a later sheet shows it waiting again, it is back on the list by itself.

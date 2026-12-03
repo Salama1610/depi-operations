@@ -3271,4 +3271,7 @@ export const ar: Record<string, string> = {
   "The coach approved it before it reached our QC": "اعتمدها الكوتش قبل أن تصل إلى جودتنا",
   "Looks like another gig": "تشبه جيج آخر",
   "Looks like {v0} gigs: same student, link, day and title": "تشبه {v0} جيجز: نفس الطالب والرابط واليوم والعنوان",
+  "Coach took action before QC": "اتخذ الكوتش إجراءً قبل الجودة",
+  "In our queue, no verdict": "في قائمتنا، بلا قرار",
+  "{v0} in our queue, no verdict · {v1} our verdict came after · {v2} never reached our QC": "{v0} في قائمتنا بلا قرار · {v1} قرارنا جاء بعدها · {v2} لم تصل إلى جودتنا",
 };

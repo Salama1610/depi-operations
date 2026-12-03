@@ -138,7 +138,15 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
         </div>
       ) : (
         <div className="pqc-verdict">
-          <span className={"cue " + tone}>{g.settled ? t("Decided on the portal before our QC") : g.status === "Pending" ? t("Waiting for review") : t(g.status)}</span>
+          <span className={"cue " + tone}>
+            {g.settled
+              ? String(coachStatusOf(g) || "").trim().toLowerCase() === "approved"
+                ? t("Coach took action before QC")
+                : t("Decided on the portal before our QC")
+              : g.status === "Pending"
+                ? t("Waiting for review")
+                : t(g.status)}
+          </span>
           {g.reviewed_by_name && <small>{g.reviewed_by_name}{g.reviewed_at ? " · " + new Date(g.reviewed_at).toLocaleDateString(tag) : ""}</small>}
           {g.comment && !(g.notes || []).length && <p className="wrap-text">{g.comment}</p>}
           {canDecide && g.status !== "Pending" && (

@@ -217,7 +217,9 @@ export function CoachGigs() {
               <div className="coach-gigs-verdict">
                 <span className={"cue " + (g.qc_status === "Approved" ? "is-ok" : g.qc_status === "Pending" ? "" : "is-bad")}>
                   {g.qc_status === "Pending"
-                    ? t("Waiting for our quality team")
+                    ? g.waiting
+                      ? t("Waiting for our quality team")
+                      : t("Coach took action before QC")
                     : g.waiting
                       ? g.qc_status === "Approved" ? t("Approve it on the portal") : t("Reject it on the portal")
                       : g.qc_status === "Approved" ? t("Approved by QC") : t("Rejected by QC")}

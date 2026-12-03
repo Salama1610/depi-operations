@@ -5,6 +5,7 @@ import { actor, all, auditStmt, db, now, rateLimit, refuseDemo, scopeSql, stmt, 
 import { can, ensure } from "@/lib/domain/rules";
 import { isNationalId, normalizeNationalId } from "@/lib/domain/sheet-mapping";
 import { proofKey, proofKeySql, waitsForCoach } from "@/lib/domain/portal-review";
+import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { portalGapRoles } from "@/lib/domain/portal-gap";
 import { coachStudentRoles } from "@/lib/domain/portal-coach-students";
 import { reviewNotes } from "@/lib/portal-review-notes";
@@ -89,8 +90,10 @@ export async function GET(req: Request) {
       const notes = await reviewNotes(rows.map((r: any) => proofKey(r)));
       for (const r of rows as any[]) {
         r.qc_notes = notes.get(proofKey(r)) || [];
-        // The portal moved past it before our verdict: not checked, and not waiting with our QC.
-        if (r.qc_status === "Pending" && !waitsForCoach(r)) r.qc_status = null;
+        // The portal moved past it before our verdict: not waiting with our QC. When the
+        // coach approved it, it reads "Coach took action before QC" (3 December 2026).
+        if (r.qc_status === "Pending" && !waitsForCoach(r))
+          r.qc_status = String(coachStatusOf(r) || "").trim().toLowerCase() === "approved" ? "Coach took action before QC" : null;
       }
       return Response.json({ gigs: rows });
     }
