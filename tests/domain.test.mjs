@@ -50,11 +50,9 @@ test('places left are counted by marketplace: two to a free account, one to a ha
   assert.equal(accountPlaces([],['Kafeel'])[0].places,0);
 });
 
-test("a merge is one coach teaching other groups together at the same time", () => {
+test("a merge is one coach on two different groups at once, at any time that day", () => {
   assert.equal(mergeKey("C1", "2026-12-01"), "MRG-C1-2026-12-01");
-  const nine = "2026-12-01T09:00:00.000Z";
-  assert.equal(mergeProblem({ group_id: "G1", starts_at: nine }, []), null, "nothing to merge with");
-  assert.equal(mergeProblem({ group_id: "G1", starts_at: nine }, [{ group_id: "G2", starts_at: "2026-12-01T09:00:00Z" }]), null, "the same moment, written two ways");
-  assert.match(mergeProblem({ group_id: "G1", starts_at: nine }, [{ group_id: "G2", starts_at: "2026-12-01T12:00:00.000Z" }]), /same start time/);
-  assert.match(mergeProblem({ group_id: "G1", starts_at: nine }, [{ group_id: "G1", starts_at: nine }]), /itself/);
+  assert.equal(mergeProblem({ group_id: "G1" }, []), null, "nothing to merge with");
+  assert.equal(mergeProblem({ group_id: "G1" }, [{ group_id: "G2" }, { group_id: "G3" }]), null);
+  assert.match(mergeProblem({ group_id: "G1" }, [{ group_id: "G2" }, { group_id: "G1" }]), /itself/);
 });

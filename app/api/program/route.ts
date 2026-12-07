@@ -1239,8 +1239,8 @@ export async function POST(req: Request) {
             t,
           );
           const moving = new Set(upcoming.map((s: any) => s.id));
-          // A merge (17 November 2026): the coach teaches this group together with
-          // another one at the same time. Without it a coach has one session a day.
+          // A merge (17 November 2026): the coach is on this group and another one
+          // at once. Without it a coach has one session a day.
           const merging = x.merge === true && !removing;
           const inMerge = new Map<string, string>(); // session id → its day
           for (const s of removing ? [] : upcoming) {
@@ -1254,7 +1254,7 @@ export async function POST(req: Request) {
             const together = upcoming.filter((o: any) => o.id !== s.id && o.session_day === s.session_day && o.group_id !== s.group_id);
             if (!outside.length && !together.length) continue;
             const peer = outside[0] || together[0];
-            ensure(merging, `${owner.name} already has a session on ${s.session_day} (${peer.group_id}). Tick Merge to have them teach both groups together at the same time.`);
+            ensure(merging, `${owner.name} already has a session on ${s.session_day} (${peer.group_id}). Tick Merge to put them on both groups.`);
             const problem = mergeProblem(s, [...outside, ...together]);
             ensure(!problem, problem || "");
             inMerge.set(s.id, s.session_day);

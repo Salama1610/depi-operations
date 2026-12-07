@@ -1248,6 +1248,14 @@ export default function Operations({ module: initialModule }: { module: string }
       </label>
     );
   }
+  // Coach Operations' option to put one coach on two groups at once, wherever a coach is chosen.
+  const mergeCheck = () =>
+    can(user.roles, ["Coach Operations", "Operations Systems / Admin"]) && (
+      <label className="check" key="merge">
+        <Checkbox checked={!!form.merge} onCheckedChange={(v) => setForm({ ...form, merge: v === true })} />
+        {t("Merge: allow this coach to be on two groups at the same time")}
+      </label>
+    );
   const studentPick = () =>
     choice(
       "student_id",
@@ -3263,13 +3271,17 @@ See you there!`,
             render: (r) => {
               const id = r.coach_id || groups.find((g) => g.id === r.group_id)?.coach;
               const reach = id && id !== user.id ? reachOf(id) : null;
-              const merged = r.merge_key ? sessions.filter((o) => o.merge_key === r.merge_key && o.id !== r.id).map((o) => o.group_id) : [];
+              const merged = r.merge_key
+                ? sessions
+                    .filter((o) => o.merge_key === r.merge_key && o.id !== r.id && o.status !== "Cancelled")
+                    .map((o) => (o.starts_at === r.starts_at ? o.group_id : `${o.group_id} (${cairoTime(o.starts_at, locale)})`))
+                : [];
               return (
                 <span>
                   {owner(r.coach_id || id)}
                   {r.merge_key && (
                     <small className="table-subline">
-                      <Cue tone="info" title={t("One coach teaching these groups together, at the same time")}>{t("Merge")}</Cue>
+                      <Cue tone="info" title={t("One coach is on these groups at once")}>{t("Merge")}</Cue>
                       {merged.length > 0 && <> {t("with {v0}", { v0: merged.join(", ") })}</>}
                     </small>
                   )}
@@ -7072,6 +7084,7 @@ See you there!`,
                       false,
                     )}
                     {field("starts_at", t("Start date & time"), "datetime-local")}
+                    {mergeCheck()}
                     {field("week", t("Journey week"), "number")}
                     {field(
                       "duration_minutes",
@@ -7104,6 +7117,7 @@ See you there!`,
                       false,
                     )}
                     {field("starts_at", t("New date & time"), "datetime-local")}
+                    {mergeCheck()}
                     {field("reason", t("Reason for rescheduling"))}
                     {(() => {
                       const later = sessions.filter(
@@ -7218,10 +7232,7 @@ See you there!`,
                     ) : (
                       choice("coach_id", t("Coach or coordinator"), coaches.map((c: Row) => ({ value: c.id, label: c.name + (isCoordinator(c) ? " · " + t("Coordinator") : c.title ? " · " + c.title : "") })))
                     )}
-                    <label className="check">
-                      <Checkbox checked={!!form.merge} onCheckedChange={(v) => setForm({ ...form, merge: v === true })} />
-                      {t("Merge: this coach teaches this session together with their other group, at the same time")}
-                    </label>
+                    {mergeCheck()}
                     {field("reason", t("Why this session needs another coach"))}
                   </>
                 );
@@ -7451,11 +7462,7 @@ See you there!`,
                         onChange={(e) => setForm({ ...form, from: e.target.value })}
                       />
                     </label>
-                    <label className="check">
-                      <Checkbox checked={!!form.merge} onCheckedChange={(v) => setForm({ ...form, merge: v === true })} />
-                      {t("Merge: this coach teaches this group together with another group, at the same time")}
-                    </label>
-                    {form.merge && <p className="footnote">{t("Use it when the coach already has a session on one of this group's days. Both sessions must start at the same time; each is labelled Merge on the schedule.")}</p>}
+                    {mergeCheck()}
                     {field("reason", t("Reason for the change"))}
                   </>
                 );

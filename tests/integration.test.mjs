@@ -5094,9 +5094,12 @@ test("Coach Operations merge one coach onto two groups at the same time, labelle
   try {
     // One session: a coach with a session that day is refused unless it is a merge.
     assert.match((await post("session_coach", { id: "SES-MRG-2", coach_id: "staff-coach", reason: "Cover the day" })).error, /already has a session that day.*Merge/);
-    // A merge is the same start time: this one is at noon, the coach teaches at nine.
-    assert.match((await post("session_coach", { id: "SES-MRG-3", coach_id: "staff-coach", reason: "Cover the day", merge: true })).error, /same start time/);
-    assert.equal((await dbRow("SELECT merge_key FROM sessions WHERE id='SES-MRG-1'")).merge_key, null);
+    // Open (7 Dec 2026): with Merge ticked the two may start at different times: noon and nine.
+    await check("session_coach", { id: "SES-MRG-3", coach_id: "staff-coach", reason: "Cover the day", merge: true });
+    assert.equal((await dbRow("SELECT merge_key FROM sessions WHERE id='SES-MRG-3'")).merge_key, key);
+    assert.equal((await dbRow("SELECT merge_key FROM sessions WHERE id='SES-MRG-1'")).merge_key, key);
+    await dbExec("UPDATE sessions SET coach_id=NULL,merge_key=NULL WHERE id='SES-MRG-3'");
+    await dbExec("UPDATE sessions SET merge_key=NULL WHERE id='SES-MRG-1'");
     await check("session_coach", { id: "SES-MRG-2", coach_id: "staff-coach", reason: "Teach both groups together", merge: true });
     const merged = await dbRows("SELECT id,coach_id,merge_key FROM sessions WHERE id IN ('SES-MRG-1','SES-MRG-2') ORDER BY id");
     assert.deepEqual(merged.map((m) => [m.coach_id, m.merge_key]), [["staff-coach", key], ["staff-coach", key]]);
@@ -5118,7 +5121,32 @@ test("Coach Operations merge one coach onto two groups at the same time, labelle
     // And the key goes when the group's coach changes again.
     await programCheck("bulk_group_owner", { ...body, owner: other, reason: "Back to their own coach" });
     assert.equal((await dbRow("SELECT merge_key FROM sessions WHERE id='SES-MRG-2'")).merge_key, null);
+
+    // Adding a session and rescheduling one take the same option (7 Dec 2026).
+    const used = new Set((await dbRows("SELECT week FROM sessions WHERE group_id=? AND status<>'Cancelled'", g3.id)).map((r) => Number(r.week)));
+    const week = [1, 2, 3, 4, 5, 6, 7, 8].find((w) => !used.has(w));
+    assert.ok(week, "a free week in the third group");
+    await dbExec(
+      "INSERT INTO group_coaches(id,group_id,user_id,coach_type,status,onboarding_status,checklist,assigned_by,assigned_at) VALUES('GC-MRG',?,?,'Backup Coach','Active','Complete','[]','owner',?) ON CONFLICT(group_id,user_id,coach_type) DO UPDATE SET status='Active',onboarding_status='Complete'",
+      g3.id, "staff-coach", new Date().toISOString(),
+    );
+    const add = { group_id: g3.id, coach_id: "staff-coach", title: "Merged on adding", week, duration_minutes: 180, starts_at: day + "T15:00:00.000Z" };
+    assert.match((await post("session", add)).error, /already has a group session on that day.*Merge/);
+    await check("session", { ...add, merge: true });
+    const added = await dbRow("SELECT id,merge_key FROM sessions WHERE group_id=? AND title='Merged on adding'", g3.id);
+    assert.equal(added.merge_key, key);
+    assert.equal((await dbRow("SELECT merge_key FROM sessions WHERE id='SES-MRG-1'")).merge_key, key);
+    const move = { id: added.id, starts_at: day + "T17:00:00.000Z", reason: "Two hours later" };
+    assert.match((await post("session_reschedule", move)).error, /already has a session.*tick Merge/);
+    await check("session_reschedule", { ...move, merge: true });
+    const moved = await dbRow("SELECT starts_at,merge_key,coach_id FROM sessions WHERE id=?", added.id);
+    assert.deepEqual([new Date(moved.starts_at).toISOString(), moved.merge_key, moved.coach_id], [move.starts_at, key, "staff-coach"]);
   } finally {
+    for (const row of await dbRows("SELECT id FROM sessions WHERE title='Merged on adding'")) {
+      await dbExec("DELETE FROM session_checks WHERE session_id=?", row.id);
+      await dbExec("DELETE FROM sessions WHERE id=?", row.id);
+    }
+    await dbExec("DELETE FROM group_coaches WHERE id='GC-MRG'");
     await dbExec("DELETE FROM attendance WHERE session_id LIKE 'SES-MRG-%'");
     await dbExec("DELETE FROM sessions WHERE id LIKE 'SES-MRG-%'");
     for (const g of [g1, g2, g3]) await dbExec("UPDATE groups SET coach=? WHERE id=?", g.coach, g.id);

@@ -397,7 +397,7 @@ async function validateSessionSlot(x: any, excludeId?: string) {
     !groupConflict,
     `This group already has an active session for Week ${week}. Reschedule the existing session instead.`,
   );
-  const coachConflict = x.coach_id && await stmt(
+  const coachConflict = x.coach_id && x.merge !== true && await stmt(
     `SELECT id FROM sessions WHERE coach_id=? AND session_day=? AND status<>'Cancelled'${excludeId ? " AND id<>?" : ""}`,
     x.coach_id,
     day,
@@ -405,7 +405,7 @@ async function validateSessionSlot(x: any, excludeId?: string) {
   ).first();
   ensure(
     !coachConflict,
-    "This coach already has a group session on that day.",
+    "This coach already has a group session on that day. Tick Merge to put them on both groups.",
   );
   return { startsAt, day, week, duration };
 }
@@ -1220,15 +1220,27 @@ export async function POST(req: Request) {
         // The schedule is the leaders' to set: Project Operations and Coach
         // Operations. Coordinators and coaches confirm and record attendance.
         permit(u, sessionLeaders);
+        // Putting a coach on two groups at once is Coach Operations' decision.
+        if (x.merge === true) permit(u, ["Coach Operations"]);
         const group = await sessionGroup(u, x.group_id);
         const session = await validateSessionSlot(x);
+        const peers: any[] = x.merge === true && x.coach_id
+          ? await all("SELECT id,group_id FROM sessions WHERE coach_id=? AND session_day=? AND status<>'Cancelled'", x.coach_id, session.day)
+          : [];
+        const problem = mergeProblem({ group_id: x.group_id }, peers);
+        ensure(!problem, problem || "");
+        const mergedKey = peers.length ? mergeKey(x.coach_id, session.day) : null;
+        if (mergedKey) {
+          auditValue = { ...auditValue, merged_with: peers.map((o) => o.group_id) };
+          jobs.push(stmt(`UPDATE sessions SET merge_key=? WHERE id IN (${peers.map(() => "?").join(",")})`, mergedKey, ...peers.map((o) => o.id)));
+        }
         jobs.push(
           ...(await sessionCase(
             { id, starts_at: session.startsAt, week: session.week },
             group, "Open", "Scheduled. Waiting for the coordinator and the coach to confirm.", u.id, t,
           )),
           stmt(
-            "INSERT INTO sessions(id,group_id,coach_id,title,starts_at,session_day,duration_minutes,status,week,updated_at,coordinator_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO sessions(id,group_id,coach_id,title,starts_at,session_day,duration_minutes,status,week,updated_at,coordinator_id,merge_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             id,
             x.group_id,
             x.coach_id || null,
@@ -1240,6 +1252,7 @@ export async function POST(req: Request) {
             session.week,
             t,
             group.coordinator,
+            mergedKey,
           ),
         );
         break;
@@ -1436,28 +1449,38 @@ export async function POST(req: Request) {
           const startsAt = new Date(Date.parse(m.starts_at) + shift).toISOString();
           return { row: m, startsAt, day: programDay(startsAt), coach: x.coach_id || m.coach_id };
         });
-        // No coach may end up with two sessions on one day.
+        // A coach has two sessions on one day only with Merge ticked.
+        const mergedKeys = new Map<string, string>(); // moving session id → its key
+        const joined = new Set<string>();
         for (const step of plan) {
           if (!step.coach) continue;
-          const clash: any = await stmt(
+          const clashes = (await all(
             "SELECT id,group_id FROM sessions WHERE coach_id=? AND session_day=? AND status<>'Cancelled'",
             step.coach,
             step.day,
-          ).first();
+          )).filter((c: any) => !movingIds.has(c.id)) as any[];
+          if (!clashes.length) continue;
           ensure(
-            !clash || movingIds.has(clash.id),
-            `Week ${step.row.week} would move to ${step.day}, when its coach already has a session (${clash?.group_id}). Choose another time.`,
+            x.merge === true,
+            `Week ${step.row.week} would move to ${step.day}, when its coach already has a session (${clashes[0].group_id}). Choose another time, or tick Merge to put them on both groups.`,
           );
+          const problem = mergeProblem({ group_id: current.group_id }, clashes);
+          ensure(!problem, problem || "");
+          const key = mergeKey(step.coach, step.day);
+          mergedKeys.set(step.row.id, key);
+          clashes.forEach((c) => joined.add(c.group_id));
+          jobs.push(stmt(`UPDATE sessions SET merge_key=? WHERE id IN (${clashes.map(() => "?").join(",")})`, key, ...clashes.map((c) => c.id)));
         }
         auditPrevious = current;
-        auditValue = { ...auditValue, moved: plan.map((p) => ({ id: p.row.id, from: p.row.starts_at, to: p.startsAt })) };
+        auditValue = { ...auditValue, moved: plan.map((p) => ({ id: p.row.id, from: p.row.starts_at, to: p.startsAt })), ...(joined.size ? { merged_with: [...joined] } : {}) };
         // Later sessions first when moving forward, earlier first when moving
         // back, so no two of the group's sessions share a coach and a day mid-way.
         const ordered = shift >= 0 ? [...plan].reverse() : plan;
         for (const step of ordered)
           jobs.push(
             stmt(
-              "UPDATE sessions SET merge_key=NULL,coach_id=?,starts_at=?,session_day=?,status='Scheduled',confirmed_at=NULL,coach_confirmed_at=NULL,coordinator_confirmed_at=NULL,coach_unavailable=NULL,coordinator_unavailable=NULL,cancel_reason=NULL,updated_at=? WHERE id=?",
+              "UPDATE sessions SET merge_key=?,coach_id=?,starts_at=?,session_day=?,status='Scheduled',confirmed_at=NULL,coach_confirmed_at=NULL,coordinator_confirmed_at=NULL,coach_unavailable=NULL,coordinator_unavailable=NULL,cancel_reason=NULL,updated_at=? WHERE id=?",
+              mergedKeys.get(step.row.id) || null,
               step.coach || null,
               step.startsAt,
               step.day,
@@ -1651,15 +1674,15 @@ export async function POST(req: Request) {
           ensure(coach && !String(coach.id).startsWith("system-"), "Choose an active member of staff.");
         }
         ensure(coachId !== session.coach_id, "This coach is already on the session.");
-        // A merge (17 November 2026): one coach teaching two groups together at the
-        // same time, labelled so. Without it a coach has one session a day.
+        // A merge (17 November 2026): one coach on two groups at once, labelled so.
+        // Without it a coach has one session a day.
         const already: any[] = await all(
           "SELECT id,group_id,starts_at FROM sessions WHERE coach_id=? AND session_day=? AND status<>'Cancelled' AND id<>?",
           coachId,
           session.session_day,
           id,
         );
-        ensure(!already.length || x.merge === true, `This coach already has a session that day (${already[0]?.group_id}). Tick Merge to have them teach both groups together at the same time.`);
+        ensure(!already.length || x.merge === true, `This coach already has a session that day (${already[0]?.group_id}). Tick Merge to put them on both groups.`);
         if (already.length) {
           const problem = mergeProblem(session, already);
           ensure(!problem, problem || "");
