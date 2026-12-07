@@ -12,7 +12,7 @@ import { Download, RefreshCw, X } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { useLiveReload } from "@/lib/use-live-reload";
 import { servicesComplete } from "@/lib/domain/service-links";
-import { sumPortalFigures } from "@/lib/domain/portal-figures";
+import { sumPortalFigures, graduateSplit } from "@/lib/domain/portal-figures";
 import { assignedStudents } from "@/lib/domain/assigned-students";
 import { sessionEnded } from "@/lib/domain/session-time";
 import { rememberDates } from "@/lib/workspace-index";
@@ -552,7 +552,7 @@ export function Dashboard() {
             <Kpi label={t("Open cases")} value={num(openCases.length)} />
             <Kpi label={t("Service links approved")} value={num(linkCounts.approved)} sub={t("{v0} waiting · {v1} rejected", { v0: num(linkCounts.pending), v1: num(linkCounts.rejected) })} />
             <Kpi label={t("Students with 3 approved links")} value={num(completeStudents)} sub={t("{v0} have submitted", { v0: num(submittedStudents) })} />
-            <Kpi label={t("Graduated")} value={num(portalNow.graduated)} sub={t("{v0} of active students, from the portal", { v0: rate(portalNow.graduated, active.length) })} />
+            <Kpi label={t("Graduated")} value={num(portalNow.graduated)} sub={[t("{v0} of active students, from the portal", { v0: rate(portalNow.graduated, active.length) }), graduateSplit(t, portalNow.graduated, portalNow.by_track)].filter(Boolean).join(" · ")} />
             <Kpi label={t("Gigs approved on the portal")} value={num(portalNow.approved)} sub={t("{v0} with the coach · {v1} with the auditor", { v0: num(portalNow.coach), v1: num(portalNow.auditor) })} />
             <Kpi label={t("Services bought")} value={num(bought.length)} sub={t("{v0} with the POH uploaded · {v1} done, POH still to upload", { v0: num(boughtWithPoh), v1: num(bought.length - boughtWithPoh) })} />
             <Kpi label={t("Average session rating")} value={avgFeedback === null ? "—" : num(avgFeedback, 1) + " / 5"} sub={t("{v0} responses", { v0: num(feedback.length) })} tone={avgFeedback === null ? undefined : avgFeedback >= 4 ? "good" : avgFeedback >= 3 ? "warn" : "bad"} />

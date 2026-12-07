@@ -98,4 +98,13 @@ test("Management & ERP students are graduates, on the portal sheet or not (3 Dec
   assert.equal(figures.get("ERP-2").gigs, 0);
   assert.equal(figures.get("DA-1").graduated, false);
   assert.equal(graduatesByTrack("Software Development"), false);
+  // The total says how many of its graduates are the sheet's own (7 Dec 2026).
+  const { sumPortalFigures, graduateSplit } = await import("../lib/domain/portal-figures.ts");
+  const sheet = portalFiguresByStudent([{ student_id: "ERP-3", final_status: "Graduated" }, { student_id: "DA-2", final_status: "Graduated" }], []);
+  withTrackGraduates(sheet, [{ id: "ERP-3", track: "Management & ERP" }]);
+  const total = sumPortalFigures([...figures.values(), ...sheet.values()]);
+  assert.deepEqual([total.graduated, total.by_track], [4, 2]);
+  const say = (key, values) => key.replace(/\{(\w+)\}/g, (_, v) => values[v]);
+  assert.equal(graduateSplit(say, total.graduated, total.by_track), "2 from the sheet + 2 Management & ERP");
+  assert.equal(graduateSplit(say, 3, 0), "");
 });

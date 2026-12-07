@@ -122,6 +122,7 @@ export async function GET() {
           .map((a: any) => ({ at: a.starts_at, week: a.week, present: a.status !== "Absent" })),
         // Management & ERP students are graduates (3 December 2026).
         graduation: portalGraduation({ graduated: graduatesByTrack(s.track) || /^graduated$/i.test(String(portal?.final_status || "").trim()), approved: approvedOnPortal.length }),
+        by_track: graduatesByTrack(s.track) && !/^graduated$/i.test(String(portal?.final_status || "").trim()),
         counted: approvedOnPortal.length,
         total_usd: Math.round(approvedOnPortal.reduce((sum: number, g: any) => sum + (Number(g.price) || 0), 0) * 100) / 100,
         // The gig's own status follows the client-account workflow, so it stays

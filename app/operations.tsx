@@ -147,7 +147,7 @@ import { buildWorkspaceIndex, rememberDates } from "@/lib/workspace-index";
 import { guessKeyColumn, guessMapping, normalizePhone } from "@/lib/domain/sheet-mapping";
 import { whatsappInvite } from "@/lib/domain/whatsapp";
 import { sessionEnded } from "@/lib/domain/session-time";
-import { sumPortalFigures } from "@/lib/domain/portal-figures";
+import { sumPortalFigures, graduateSplit } from "@/lib/domain/portal-figures";
 import { groupsHeldBy, studentTotals, studentsOfGroups } from "@/lib/domain/assigned-students";
 import { submissionComplete } from "@/lib/domain/service-links";
 import { GroupId, groupLabel } from "./group-tag";
@@ -844,6 +844,10 @@ export default function Operations({ module: initialModule }: { module: string }
   // graduation ledger above stays for reports and payouts.
   const portalGraduates = students.filter((s) => s.lifecycle === "Active" && s.portal?.graduated);
   const portalTotals = sumPortalFigures(students.filter((s) => s.lifecycle === "Active").map((s) => s.portal));
+  const portalSplit = graduateSplit(t, portalTotals.graduated, portalTotals.by_track);
+  // A graduate figure's small print, followed by where the graduates come from.
+  const withSplit = (detail: string, total: { graduated: number; by_track: number }) =>
+    [detail, graduateSplit(t, total.graduated, total.by_track)].filter(Boolean).join(" · ");
   const accepted = evidence.filter((e) => e.status === "Accepted");
   const reviews = evidence.filter((e) =>
     ["Coordinator L1", "Quality Review", "L3 Review"].includes(
@@ -2175,7 +2179,7 @@ See you there!`,
             {tile("Sessions this week", week.length, t("{v0} held so far", { v0: held.length }))}
             {tile("Waiting for your confirmation", week.filter((s) => s.status === "Scheduled" && !s.coach_confirmed_at && Date.parse(s.starts_at) > Date.now()).length, t("Confirm at least 27 hours before"))}
             {tile("Attendance this week", pct(attendanceOf(held)), withUnmarked(held, t("Students present at your sessions")))}
-            {tile("Your students", myStudents.length, t("{v0} graduated", { v0: myStudents.filter((s) => s.portal?.graduated).length }))}
+            {tile("Your students", myStudents.length, withSplit(t("{v0} graduated", { v0: myStudents.filter((s) => s.portal?.graduated).length }), sumPortalFigures(myStudents.map((s) => s.portal))))}
           </div>
           {panel(t("Today"), sessionList(today, "No session today"))}
           {panel(t("This week"), sessionList(week.sort((a, b) => a.starts_at.localeCompare(b.starts_at)), "No session this week", (s) => (
@@ -2264,7 +2268,7 @@ See you there!`,
             {readsFeedback ? tile("Feedback this week", score(feedbackIn(f.hd)), t("Average of the three ratings")) : null}
             {tile("Service links submitted", share(f.linksIn, f.sub.length), t("{v0} students with 3 approved", { v0: f.linksDone }))}
             {tile("Gigs approved on the portal", f.portal.approved, t("{v0} with the coach · {v1} with the auditor", { v0: f.portal.coach, v1: f.portal.auditor }))}
-            {tile("Graduated", f.portal.graduated, t("{v0}% of your students, from the portal", { v0: f.st.length ? Math.round((100 * f.portal.graduated) / f.st.length) : 0 }))}
+            {tile("Graduated", f.portal.graduated, withSplit(t("{v0}% of your students, from the portal", { v0: f.st.length ? Math.round((100 * f.portal.graduated) / f.st.length) : 0 }), f.portal))}
           </div>
           {user.team === "Service Team" && ordersRow()}
           {panel(t("Today's sessions"), sessionList(today.filter((s) => gids.has(s.group_id)), "No session today"))}
@@ -2299,7 +2303,7 @@ See you there!`,
             {readsFeedback ? tile("Feedback this week", score(feedbackIn(f.hd)), t("Average of the three ratings")) : null}
             {tile("Service links submitted", share(f.linksIn, f.sub.length), t("{v0} students with 3 approved", { v0: f.linksDone }))}
             {tile("Gigs approved on the portal", f.portal.approved, t("{v0} with the coach · {v1} with the auditor", { v0: f.portal.coach, v1: f.portal.auditor }))}
-            {tile("Graduated", f.portal.graduated, t("{v0}% of your students, from the portal", { v0: f.st.length ? Math.round((100 * f.portal.graduated) / f.st.length) : 0 }))}
+            {tile("Graduated", f.portal.graduated, withSplit(t("{v0}% of your students, from the portal", { v0: f.st.length ? Math.round((100 * f.portal.graduated) / f.st.length) : 0 }), f.portal))}
             {tile("Overdue actions", mineOverdue.length, t("{v0} due today", { v0: mineToday.length }))}
           </div>
           {panel(t("Today's sessions"), sessionList(today.filter((s) => gids.has(s.group_id)), "No session today"))}
@@ -2335,7 +2339,7 @@ See you there!`,
             {tile("Gigs waiting for the coach", portal.coach, t("Our QC: {v0} approved · {v1} rejected · {v2} not checked yet", { v0: portal.waiting_qc_approved, v1: portal.waiting_qc_rejected, v2: Math.max(0, portal.coach - portal.waiting_qc_approved - portal.waiting_qc_rejected) }))}
             {tile("Gigs waiting for the auditor", portal.auditor, t("Approved by the coach on the portal"))}
             {tile("Gigs approved on the portal", portal.approved, t("{v0} rejected", { v0: portal.rejected }))}
-            {tile("Graduated", portal.graduated, t("{v0}% of these students, from the portal", { v0: active.length ? Math.round((100 * portal.graduated) / active.length) : 0 }))}
+            {tile("Graduated", portal.graduated, withSplit(t("{v0}% of these students, from the portal", { v0: active.length ? Math.round((100 * portal.graduated) / active.length) : 0 }), portal))}
           </div>
           {panel(
             t("Your queues"),
@@ -2358,7 +2362,7 @@ See you there!`,
           {tile("Attendance this week", pct(attendanceOf(held)), withUnmarked(held, t("{v0} of {v1} sessions held", { v0: held.length, v1: week.length })))}
           {tile("Feedback this week", score(feedbackIn(held)), t("Average of the three ratings"))}
           {tile("Service links submitted", share(linksIn, submissions.length), t("{v0} students with 3 approved", { v0: linksDone }))}
-          {tile("Graduated", portalTotals.graduated, t("{v0} gigs approved · {v1} waiting on the portal", { v0: portalTotals.approved, v1: portalTotals.coach + portalTotals.auditor }))}
+          {tile("Graduated", portalTotals.graduated, withSplit(t("{v0} gigs approved · {v1} waiting on the portal", { v0: portalTotals.approved, v1: portalTotals.coach + portalTotals.auditor }), portalTotals))}
           {tile("Coach not confirmed (27 hours)", soon.length, t("Sessions starting soon"))}
           {tile("Urgent open cases", urgentCases.length, t("{v0} open in all", { v0: openCases.length }))}
         </div>
@@ -2433,7 +2437,7 @@ See you there!`,
       {
         label: t("Graduation progress"),
         value: portalGraduates.length,
-        detail: t("{v0}% achieved · 85% target", { v0: activeCount ? Math.round((portalGraduates.length / activeCount) * 100) : 0 }),
+        detail: withSplit(t("{v0}% achieved · 85% target", { v0: activeCount ? Math.round((portalGraduates.length / activeCount) * 100) : 0 }), portalTotals),
         icon: GraduationCap,
         q: "All",
         go: "portal",
@@ -2579,6 +2583,7 @@ See you there!`,
                   {t("graduated")}
                 </span>
               </div>
+              {portalSplit && <p className="footnote">{portalSplit}</p>}
               <Progress
                 value={
                   activeCount

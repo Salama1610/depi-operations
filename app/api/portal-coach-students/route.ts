@@ -50,7 +50,9 @@ export async function GET() {
       ...portal,
       ...(students as any[]).filter((s) => graduatesByTrack(s.track)).map((s) => ({ student_id: s.id, final_status: "Graduated" })),
     ]);
-    return Response.json({ sheet: true, ...counts, ranking: rankCoaches(counts.coaches, waits) }, { headers: { "Cache-Control": "no-store" } });
+    const onSheet = new Set((portal as any[]).filter((p) => /^graduated$/i.test(String(p.final_status || "").trim())).map((p) => String(p.student_id)));
+    const byTrack = (students as any[]).filter((s) => graduatesByTrack(s.track) && !onSheet.has(String(s.id))).length;
+    return Response.json({ sheet: true, ...counts, by_track: byTrack, ranking: rankCoaches(counts.coaches, waits) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e: any) {
     return failure(e, "portal-coach-students");
   }

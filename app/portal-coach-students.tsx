@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
+import { graduateSplit } from "@/lib/domain/portal-figures";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { slowAfterDays } from "@/lib/domain/portal-coach-students";
 import { GroupId } from "./group-tag";
@@ -90,6 +91,7 @@ export function PortalCoachStudents() {
         {data
           ? t("Coaches' students: {v0} assigned, {v1} started, {v2} not started, {v3} graduated", { v0: data.total.assigned, v1: data.total.started, v2: data.total.not_started, v3: data.total.graduated })
           : t("Coaches' students")}
+        {data && data.by_track > 0 && <small className="footnote"> ({graduateSplit(t, data.total.graduated, data.by_track)})</small>}
       </summary>
       {!data ? (
         <small>{t("Loading…")}</small>

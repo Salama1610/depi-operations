@@ -10,6 +10,7 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { safeHref } from "@/lib/safe-href";
 import { AlertTriangle, CalendarDays, Check, Clock3, ExternalLink, MessageCircle, UserCog } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
+import { graduateSplit } from "@/lib/domain/portal-figures";
 import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -109,6 +110,7 @@ export function coordinatorKpis(ctx: TodayContext, coordinatorId: string) {
     overdueReviews: waiting.filter((e) => Date.now() - Date.parse(e.stage_at) > 2 * DAY).length,
     students: theirs.length,
     graduated,
+    byTrack: theirs.filter((s) => s.portal?.by_track).length,
   };
 }
 
@@ -135,7 +137,7 @@ function CoordinatorToday({ ctx }: { ctx: TodayContext }) {
         <Kpi label={t("Same-day attendance")} value={k.sameDay} />
         <Kpi label={t("Reviews within 48 hours")} value={k.reviews48} />
         <Kpi label={t("Data accuracy")} value={k.accuracy} good={95} fair={85} />
-        <Kpi label={t("Graduation progress")} value={k.graduation} good={60} fair={30} note={t("{v0} of {v1}", { v0: k.graduated, v1: k.students })} />
+        <Kpi label={t("Graduation progress")} value={k.graduation} good={60} fair={30} note={[t("{v0} of {v1}", { v0: k.graduated, v1: k.students }), graduateSplit(t, k.graduated, k.byTrack)].filter(Boolean).join(" · ")} />
       </div>
 
       <section className="panel today-panel">

@@ -63,7 +63,17 @@ export type PortalFigures = {
    */
   waiting_qc_approved: number;
   waiting_qc_rejected: number;
+  /** Graduated by the track rule only: the portal sheet does not say so. */
+  by_track?: boolean;
 };
+
+/**
+ * Where a graduate total comes from (7 December 2026, so it can be checked
+ * against the uploaded sheet): "1,721 from the sheet + 175 Management & ERP",
+ * or "" when every graduate is the sheet's own.
+ */
+export const graduateSplit = (t: (key: string, values?: Record<string, string | number>) => string, graduated: number, byTrack: number) =>
+  byTrack > 0 ? t("{v0} from the sheet + {v1} Management & ERP", { v0: graduated - byTrack, v1: byTrack }) : "";
 
 /**
  * Tracks whose students count as graduates whatever the portal says (3 December
@@ -84,6 +94,7 @@ export function withTrackGraduates(figures: Map<string, PortalFigures>, students
       final_status: null,
       ...seen,
       graduated: true,
+      by_track: !seen?.graduated || seen.by_track === true,
       graduate_type: seen?.graduate_type || "Management & ERP track",
     });
   }
@@ -149,11 +160,12 @@ export function portalGraduation(f?: { graduated?: boolean; approved?: number } 
 
 /** The figures of a set of students added up, for a tile or a row of a table. */
 export function sumPortalFigures(list: (PortalFigures | null | undefined)[]) {
-  const total = { students: 0, graduated: 0, gigs: 0, approved: 0, rejected: 0, coach: 0, auditor: 0, qc_approved: 0, qc_rejected: 0, waiting_qc_approved: 0, waiting_qc_rejected: 0 };
+  const total = { students: 0, graduated: 0, by_track: 0, gigs: 0, approved: 0, rejected: 0, coach: 0, auditor: 0, qc_approved: 0, qc_rejected: 0, waiting_qc_approved: 0, waiting_qc_rejected: 0 };
   for (const f of list) {
     if (!f) continue;
     total.students++;
     if (f.graduated) total.graduated++;
+    if (f.by_track) total.by_track++;
     total.gigs += f.gigs;
     total.approved += f.approved;
     total.rejected += f.rejected;

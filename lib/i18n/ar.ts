@@ -2680,6 +2680,9 @@ export const ar: Record<string, string> = {
   "Not checked yet · {v0}": "لم تُراجع بعد · {v0}",
   "Waiting for our quality team": "بانتظار فريق الجودة لدينا",
   "These gigs are waiting for our quality team. They are listed so you can see what is coming; nothing is asked of you on the portal until they are checked.": "هذه الجيجات بانتظار فريق الجودة لدينا. تظهر هنا لتعرف ما هو قادم؛ ولا يُطلب منك شيء على البوابة حتى تتم مراجعتها.",
+  // Where a graduate total comes from (7 Dec 2026).
+  "{v0} from the sheet + {v1} Management & ERP": "{v0} من الشيت + {v1} من Management & ERP",
+  "+{v0} in Depi Industry rows, left out": "+{v0} في صفوف Depi Industry، غير محسوبين",
   // A merge: one coach on two groups at once (17 Nov, opened 7 Dec 2026).
   "Merge": "دمج",
   "Merge: allow this coach to be on two groups at the same time": "دمج: السماح للمدرّب بأن يكون مع مجموعتين في الوقت نفسه",

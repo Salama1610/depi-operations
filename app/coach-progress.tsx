@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useDir, useLocale, useT } from "@/lib/i18n/context";
+import { graduateSplit } from "@/lib/domain/portal-figures";
 import { portalGigStage } from "@/lib/domain/portal-figures";
 import { SearchableSelect } from "@/components/searchable-select";
 import { QcThread } from "@/components/qc-thread";
@@ -96,6 +97,7 @@ export function CoachProgress() {
     (s) => (group === "All" || s.group_id === group) && (!query.trim() || String(s.name).toLowerCase().includes(query.trim().toLowerCase())),
   );
   const graduated = shown.filter((s) => /Graduat/.test(s.graduation || "")).length;
+  const byTrack = shown.filter((s) => s.by_track).length;
   const from = shiftDay(fridayOf(cairoDay(Date.now())), week * 7);
   const to = shiftDay(from, 7);
   const inWeek = (at?: string) => !!at && cairoDay(at) >= from && cairoDay(at) < to;
@@ -152,7 +154,7 @@ export function CoachProgress() {
       </div>
       <div className="mini-stats">
         <span><strong>{shown.length}</strong>{t("Students")}</span>
-        <span><strong>{graduated}</strong>{t("Graduated")}</span>
+        <span><strong>{graduated}</strong>{t("Graduated")}{byTrack > 0 && <small>{graduateSplit(t, graduated, byTrack)}</small>}</span>
         <span><strong>{weekRows.filter((w) => w.attended === "yes").length}</strong>{t("Attended this week")}</span>
         <span><strong>{weekRows.filter((w) => w.attended === "no").length}</strong>{t("Missed this week")}</span>
         <span><strong>{weekRows.reduce((n, w) => n + w.approved, 0)}</strong>{t("Gigs accepted this week")}</span>

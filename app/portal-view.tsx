@@ -411,7 +411,11 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         <button type="button" className="mini-stat-btn" title={t("Show who is not on the portal yet")} onClick={() => { setFilters({ ...filters, link: "Missing" }); setShown(100); }}>
           <strong>{missing.length}</strong>{t("Not on the portal yet")}
         </button>
-        <span><strong>{students.filter((s) => s.final_status === "Graduated").length}</strong>{t("Graduated")}</span>
+        <span>
+          <strong>{students.filter((s) => s.final_status === "Graduated").length}</strong>
+          {t("Graduated")}
+          {industryRows.some((s) => s.final_status === "Graduated") && <small>{t("+{v0} in Depi Industry rows, left out", { v0: industryRows.filter((s) => s.final_status === "Graduated").length })}</small>}
+        </span>
         <span><strong>{gigTotals.approved}/{gigTotals.total}</strong>{t("Gigs approved")}</span>
         <span><strong>{gigTotals.pending}</strong>{t("Awaiting the auditor")}</span>
       </div>
