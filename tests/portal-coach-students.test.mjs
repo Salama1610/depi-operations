@@ -2,7 +2,7 @@
 // one count, so the counts add up to the students assigned.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coachStudentCounts, graduatesByPerson, portalStanding, rankCoaches } from "../lib/domain/portal-coach-students.ts";
+import { coachStudentCounts, graduateGroupRoles, graduateGroupScope, graduatesByPerson, portalStanding, rankCoaches } from "../lib/domain/portal-coach-students.ts";
 
 test("the portal's Final Status gives where a student stands", () => {
   assert.equal(portalStanding("Graduated"), "graduated");
@@ -152,4 +152,20 @@ test("each coordinator's and each coach's share of graduates, group by group (9 
   const total = (list) => list.reduce((n, p) => n + p.graduated, 0);
   assert.equal(total(byCoordinator), total(byCoach));
   assert.equal(total(byCoach), coachStudentCounts(students, portal).total.graduated);
+});
+
+test("each level reads its own groups' share of graduates (11 Dec 2026)", () => {
+  const level = (...roles) => graduateGroupScope(roles);
+  // Coach Operations, the administrators, Project Operations and the Higher Board read every coordinator and coach.
+  for (const role of ["Coach Operations", "Operations Systems / Admin", "Project Operations", "Higher Board"]) assert.equal(level(role).everyone, true, role);
+  assert.equal(level("Coach Operations").opens, "coach", "Coach Operations looks at coaches first");
+  assert.equal(level("Operations Systems / Admin").opens, "coordinator");
+  // A supervisor, a coordinator and a coach read only their own groups.
+  assert.deepEqual([level("Team Supervisor").everyone, level("Team Supervisor").supervisor, level("Team Supervisor").opens], [false, true, "coordinator"]);
+  assert.deepEqual([level("Operations Coordinator").everyone, level("Operations Coordinator").coordinator, level("Operations Coordinator").opens], [false, true, "coordinator"]);
+  assert.deepEqual([level("Coach").everyone, level("Coach").coachOnly, level("Coach").opens], [false, true, "coach"]);
+  // A coach who is also a coordinator keeps the coordinator's table.
+  assert.deepEqual([level("Coach", "Operations Coordinator").coachOnly, level("Coach", "Operations Coordinator").opens], [false, "coordinator"]);
+  // The quality team reads none of it.
+  for (const role of ["Quality Lead", "Quality Member", "Student"]) assert.ok(!graduateGroupRoles.includes(role), role);
 });

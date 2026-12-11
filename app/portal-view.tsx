@@ -13,6 +13,7 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { QcThread } from "@/components/qc-thread";
 import { PortalGap } from "./portal-gap";
 import { PortalCoachStudents } from "./portal-coach-students";
+import { GraduatesByGroup } from "./graduates-by-group";
 import { readSheet, toWorkbook } from "@/lib/spreadsheet";
 import { mappingProblems, portalMappingFor, nationalIdColumn, type PortalSheet } from "@/lib/domain/portal-sheets";
 import { safeHref } from "@/lib/safe-href";
@@ -308,6 +309,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       </p>
       <PortalDuplicates />
       {/* A new gigs sheet starts it afresh. */}
+      {data?.seesGraduateGroups && <GraduatesByGroup key={data?.active?.students?.batch_id || "none"} />}
       {data?.seesCoachGap && <PortalGap key={data?.active?.gigs?.batch_id || "none"} />}
       {data?.seesCoachStudents && <PortalCoachStudents key={data?.active?.students?.batch_id || "none"} />}
       {data?.canUpload && (

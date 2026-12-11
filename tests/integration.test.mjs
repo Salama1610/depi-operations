@@ -6147,23 +6147,58 @@ test("the Overview and the Dashboard take graduation and gigs from the portal sh
   assert.equal(standing.ranking.length, standing.coaches.filter((c) => c.coach_id && c.coach_id !== "system-unassigned-coach").length);
   assert.ok(standing.ranking.every((r) => r.not_moving === r.not_started + r.no_status && r.slow <= r.waiting));
   assert.ok(!JSON.stringify(standing).includes(pupil.email), "counts only");
-  // Each coordinator's and each coach's share of graduates, group by group: the same students, counted once.
-  for (const key of ["coordinators", "coaches"]) {
-    const people = standing.by_person[key];
-    assert.equal(people.reduce((n, p) => n + p.students, 0), standing.total.assigned, key + " hold every student once");
-    assert.equal(people.reduce((n, p) => n + p.graduated, 0), standing.total.graduated, key + " hold every graduate once");
-    assert.ok(people.every((p) => p.groups.reduce((n, g) => n + g.students, 0) === p.students && p.graduated_pct === (p.students ? Math.round((p.graduated / p.students) * 100) : 0)));
-    assert.ok(people.every((p) => p.groups.every((g) => g.graduated <= g.students && g.by_track <= g.graduated)));
-  }
-  const ofPupil = standing.by_person.coaches.find((p) => p.person_id === (pupilCoach || null)).groups.find((g) => g.group_id === pupil.group_id);
-  assert.ok(ofPupil && ofPupil.graduated >= 1 && ofPupil.students === pupilGroup.assigned, "the uploaded student's group under their coach");
-  assert.ok(standing.by_person.coordinators.some((p) => p.groups.some((g) => g.group_id === pupil.group_id)), "and under a coordinator");
-  assert.ok(!JSON.stringify(standing.by_person).includes(pupil.email), "counts only");
   const who = current;
   current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
   assert.ok((await (await coachStudents.GET()).json()).error, "not the Quality Lead");
   assert.equal((await (await portal.GET(new Request("https://test.local/api/portal"))).json()).seesCoachStudents, false);
   current = who;
+  // Each coordinator's and each coach's share of graduates, group by group, at the reader's own level (11 Dec 2026).
+  const levels = await route("graduate-groups");
+  const readAs = async (id) => {
+    const before = current;
+    current = { id, email: id + "@example.invalid" };
+    const body = await (await levels.GET()).json();
+    current = before;
+    return body;
+  };
+  const everyone = await (await levels.GET()).json();
+  assert.equal(everyone.error, undefined, everyone.error);
+  assert.deepEqual([everyone.own, everyone.coach_only], [false, false]);
+  for (const key of ["coordinators", "coaches"]) {
+    const people = everyone.by_person[key];
+    assert.equal(people.reduce((n, p) => n + p.students, 0), standing.total.assigned, key + " hold every student once");
+    assert.equal(people.reduce((n, p) => n + p.graduated, 0), standing.total.graduated, key + " hold every graduate once");
+    assert.ok(people.every((p) => p.groups.reduce((n, g) => n + g.students, 0) === p.students && p.graduated_pct === (p.students ? Math.round((p.graduated / p.students) * 100) : 0)));
+    assert.ok(people.every((p) => p.groups.every((g) => g.graduated <= g.students && g.by_track <= g.graduated)));
+  }
+  const ofPupil = everyone.by_person.coaches.find((p) => p.person_id === (pupilCoach || null)).groups.find((g) => g.group_id === pupil.group_id);
+  assert.ok(ofPupil && ofPupil.graduated >= 1 && ofPupil.students === pupilGroup.assigned, "the uploaded student's group under their coach");
+  assert.ok(everyone.by_person.coordinators.some((p) => p.groups.some((g) => g.group_id === pupil.group_id)), "and under a coordinator");
+  assert.ok(!JSON.stringify(everyone).includes(pupil.email), "counts only");
+  // Coach Operations reads every coach, and opens on them.
+  const ops = await readAs("staff-coach-ops");
+  assert.deepEqual([ops.own, ops.opens], [false, "coach"]);
+  assert.equal(ops.by_person.coaches.reduce((n, p) => n + p.students, 0), standing.total.assigned);
+  // A coordinator reads their own groups, as their own line, and no one else's.
+  const groupsOf = async (column, id) => (await dbRows(`SELECT id FROM groups WHERE ${column}=?`, id)).map((r) => r.id);
+  const sara = await readAs("staff-sara");
+  assert.deepEqual([sara.own, sara.coach_only, sara.opens], [true, false, "coordinator"]);
+  assert.deepEqual(sara.by_person.coordinators.map((p) => p.person_id), ["staff-sara"]);
+  const saraOwn = await groupsOf("coordinator", "staff-sara");
+  assert.ok(sara.by_person.coordinators[0].groups.length && sara.by_person.coordinators[0].groups.every((g) => saraOwn.includes(g.group_id)));
+  assert.ok(sara.by_person.coaches.every((p) => p.groups.every((g) => saraOwn.includes(g.group_id))), "and each coach's lines hold only those groups");
+  // A supervisor reads the groups they supervise, with their coordinators and coaches.
+  const nour = await readAs("staff-nour");
+  const nourOwn = await groupsOf("supervisor", "staff-nour");
+  assert.equal(nour.own, true);
+  assert.ok(nour.by_person.coordinators.length && nour.by_person.coordinators.every((p) => p.groups.every((g) => nourOwn.includes(g.group_id))));
+  // A coach reads one line, their own, with every group they coach, and no coordinators' table.
+  const mariam = await readAs("staff-coach");
+  assert.deepEqual([mariam.own, mariam.coach_only, mariam.opens], [true, true, "coach"]);
+  assert.deepEqual([mariam.by_person.coordinators.length, mariam.by_person.coaches.map((p) => p.person_id)], [0, ["staff-coach"]]);
+  assert.ok(mariam.by_person.coaches[0].groups.length && mariam.by_person.coaches[0].students < standing.total.assigned, "only their own students");
+  assert.ok((await readAs("staff-quality-lead")).error, "not the Quality Lead");
+  assert.equal((await readAs("staff-sara")).error, undefined);
   // The administrators' Dashboard reads the same figures.
   const board = await (await dashboard.GET()).json();
   assert.equal(board.error, undefined, board.error);

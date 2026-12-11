@@ -1,6 +1,6 @@
 import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit, refuseDemo } from "@/lib/server";
-import { coachStudentCounts, coachStudentRoles, graduatesByPerson, rankCoaches } from "@/lib/domain/portal-coach-students";
+import { coachStudentCounts, coachStudentRoles, rankCoaches } from "@/lib/domain/portal-coach-students";
 import { graduatesByTrack, portalWaitsForCoachSql } from "@/lib/domain/portal-figures";
 
 export const dynamic = "force-dynamic";
@@ -26,8 +26,8 @@ export async function GET() {
     const [students, portal, waits] = await Promise.all([
       // Graduates whose record we have closed stay among the coach's students.
       all(
-        `SELECT s.id,s.group_id,g.coach coach_id,c.name coach_name,g.coordinator coordinator_id,k.name coordinator_name,g.track
-         FROM students s JOIN groups g ON g.id=s.group_id LEFT JOIN users c ON c.id=g.coach LEFT JOIN users k ON k.id=g.coordinator
+        `SELECT s.id,s.group_id,g.coach coach_id,c.name coach_name,g.track
+         FROM students s JOIN groups g ON g.id=s.group_id LEFT JOIN users c ON c.id=g.coach
          WHERE s.lifecycle IN ('Active','Graduate Closed') AND COALESCE(g.delivery_model,'Regular')<>'Industry' AND g.id NOT LIKE 'DEMO-%'`,
       ),
       all("SELECT student_id,final_status FROM portal_students WHERE batch_id=? AND student_id IS NOT NULL", batchId),
@@ -53,10 +53,7 @@ export async function GET() {
     const counts = coachStudentCounts(students, graduating);
     const onSheet = new Set((portal as any[]).filter((p) => /^graduated$/i.test(String(p.final_status || "").trim())).map((p) => String(p.student_id)));
     const byTrack = (students as any[]).filter((s) => graduatesByTrack(s.track) && !onSheet.has(String(s.id))).length;
-    // Each coordinator's and each coach's share of graduates, group by group (9 December 2026).
-    const marked = (students as any[]).map((s) => ({ ...s, by_track: graduatesByTrack(s.track) && !onSheet.has(String(s.id)) }));
-    const by_person = { coordinators: graduatesByPerson(marked, graduating, "coordinator"), coaches: graduatesByPerson(marked, graduating, "coach") };
-    return Response.json({ sheet: true, ...counts, by_track: byTrack, by_person, ranking: rankCoaches(counts.coaches, waits) }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ sheet: true, ...counts, by_track: byTrack, ranking: rankCoaches(counts.coaches, waits) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e: any) {
     return failure(e, "portal-coach-students");
   }

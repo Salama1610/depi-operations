@@ -16,6 +16,7 @@ import { QcThread } from "@/components/qc-thread";
 import { GraduationDots } from "./today";
 import { safeHref } from "@/lib/safe-href";
 import { GroupId, groupLabel } from "./group-tag";
+import { GraduatesByGroup } from "./graduates-by-group";
 
 type Row = Record<string, any>;
 
@@ -160,6 +161,7 @@ export function CoachProgress() {
         <span><strong>{weekRows.reduce((n, w) => n + w.approved, 0)}</strong>{t("Gigs accepted this week")}</span>
         <span><strong>{weekRows.reduce((n, w) => n + w.rejected, 0)}</strong>{t("Gigs rejected this week")}</span>
       </div>
+      <GraduatesByGroup />
       {!shown.length ? (
         <section className="panel"><p className="footnote">{students.length ? t("No student matches this search.") : t("No students in your groups yet.")}</p></section>
       ) : (

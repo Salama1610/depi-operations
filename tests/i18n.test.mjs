@@ -39,6 +39,7 @@ const pages = [
   "app/portal-qc.tsx",
   "app/coach-progress.tsx",
   "app/portal-coach-students.tsx",
+  "app/graduates-by-group.tsx",
   "app/dashboard.tsx",
   "app/feedback-review.tsx",
   "app/coach-gigs.tsx",

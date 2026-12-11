@@ -7,7 +7,7 @@ import { isNationalId, normalizeNationalId } from "@/lib/domain/sheet-mapping";
 import { proofKey, proofKeySql, waitsForCoach } from "@/lib/domain/portal-review";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { portalGapRoles } from "@/lib/domain/portal-gap";
-import { coachStudentRoles } from "@/lib/domain/portal-coach-students";
+import { coachStudentRoles, graduateGroupRoles } from "@/lib/domain/portal-coach-students";
 import { reviewNotes } from "@/lib/portal-review-notes";
 import {
   claimKey,
@@ -236,6 +236,7 @@ export async function GET(req: Request) {
       canLink: linksByHand(u),
       seesCoachGap: can(u.roles, portalGapRoles),
       seesCoachStudents: can(u.roles, coachStudentRoles),
+      seesGraduateGroups: can(u.roles, graduateGroupRoles),
       fields: portalFields,
       mappings,
       active: seesUploads(u) ? { students, gigs } : { students: withoutUploadDetails(students), gigs: withoutUploadDetails(gigs) },

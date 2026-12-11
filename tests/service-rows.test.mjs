@@ -91,7 +91,7 @@ test("staff screens show the mark beside a group's number, and the student's pag
   for (const file of ["app/student/page.tsx", "app/opportunities.tsx", "app/login/login-form.tsx"]) assert.ok(!/group-tag/.test(read(file)), file + " must not show it");
   for (const file of [
     "app/operations.tsx", "app/today.tsx", "app/program-flow.tsx", "app/weekly-progress.tsx", "app/portal-view.tsx", "app/feedback-view.tsx", "app/feedback-review.tsx",
-    "app/attendance-check.tsx", "app/quality-reports.tsx", "app/portal-coach-students.tsx", "app/coach-progress.tsx", "app/portal-gap.tsx", "app/coach-gigs.tsx", "app/portal-coaches.tsx",
+    "app/attendance-check.tsx", "app/quality-reports.tsx", "app/portal-coach-students.tsx", "app/graduates-by-group.tsx", "app/coach-progress.tsx", "app/portal-gap.tsx", "app/coach-gigs.tsx", "app/portal-coaches.tsx",
   ])
     assert.ok(/<GroupId |groupLabel\(/.test(read(file)), file + " shows the mark");
 });

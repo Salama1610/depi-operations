@@ -2684,6 +2684,10 @@ export const ar: Record<string, string> = {
   "Graduates per person and group": "الخريجون لكل شخص ومجموعة",
   "By coordinator": "حسب المنسق",
   "Whose groups": "مجموعات من",
+  "Your own groups only.": "مجموعاتك فقط.",
+  "Unable to load the graduates per group.": "تعذر تحميل الخريجين لكل مجموعة.",
+  "Search by person or group": "ابحث بالشخص أو المجموعة",
+  "Download graduates per group (Excel)": "تنزيل الخريجين لكل مجموعة (Excel)",
   "Each person's students who have graduated, group by group, as a share of that group's students. A person's own line is all their groups together. Management & ERP students count as graduates.": "طلاب كل شخص الذين تخرجوا، مجموعةً مجموعة، كنسبة من طلاب المجموعة. سطر الشخص نفسه يجمع كل مجموعاته. طلاب Management & ERP يُحسبون خريجين.",
   "of them {v0} Management & ERP": "منهم {v0} من Management & ERP",
   // Where a graduate total comes from (7 Dec 2026).

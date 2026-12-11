@@ -5,7 +5,34 @@
 // Final Status. Every student is in
 // exactly one count, so the counts add up to the students assigned.
 
+import { can } from "./rules.ts";
+
 export const coachStudentRoles = ["Coach Operations", "Operations Systems / Admin"];
+
+/**
+ * Who reads each coordinator's and each coach's share of graduates, group by
+ * group, and how much of it (11 December 2026: "each available for their
+ * level"). Coach Operations and the administrators, Project Operations and the
+ * Higher Board read every coordinator and coach; a supervisor the groups they
+ * supervise; a coordinator their own groups; a coach their own groups.
+ */
+export const graduateGroupRoles = ["Operations Systems / Admin", "Coach Operations", "Project Operations", "Higher Board", "Team Supervisor", "Operations Coordinator", "Coach"];
+export function graduateGroupScope(roles: string[]) {
+  const everyone = can(roles, ["Operations Systems / Admin", "Coach Operations", "Project Operations", "Higher Board"]);
+  const supervisor = can(roles, ["Team Supervisor"]);
+  const coordinator = can(roles, ["Operations Coordinator"]);
+  const coach = can(roles, ["Coach"]);
+  return {
+    everyone,
+    supervisor: !everyone && supervisor,
+    coordinator: !everyone && coordinator,
+    coach: !everyone && coach,
+    /** Only a coach: their own line, the groups they coach, nobody else's. */
+    coachOnly: !everyone && coach && !coordinator && !supervisor,
+    /** Which table opens first: Coach Operations and coaches look at coaches, the rest at coordinators. */
+    opens: (can(roles, ["Coach Operations", "Coach"]) && !coordinator && !supervisor ? "coach" : "coordinator") as "coach" | "coordinator",
+  };
+}
 
 export type PortalStanding = "graduated" | "started" | "not_started" | "no_status";
 
