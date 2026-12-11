@@ -28,12 +28,8 @@ export type GroupStudentsRow = Counts & { group_id: string; coach_id: string | n
 
 const emptyCounts = (): Counts => ({ assigned: 0, started: 0, not_started: 0, graduated: 0, no_status: 0 });
 
-/** One row per coach, by name, with the students of a group without a coach last, and the totals. */
-export function coachStudentCounts(
-  students: { id: unknown; group_id: unknown; coach_id?: unknown; coach_name?: unknown }[],
-  portal: { student_id?: unknown; final_status?: unknown }[],
-) {
-  // A student with two portal records stands at the further one.
+/** Where each student stands: one with two portal records stands at the further one. */
+function standingMap(portal: { student_id?: unknown; final_status?: unknown }[]) {
   const standingOf = new Map<string, PortalStanding>();
   for (const p of portal) {
     const id = String(p.student_id ?? "");
@@ -42,6 +38,89 @@ export function coachStudentCounts(
     const seen = standingOf.get(id);
     if (!seen || standings.indexOf(standing) > standings.indexOf(seen)) standingOf.set(id, standing);
   }
+  return standingOf;
+}
+
+/** One group of one coordinator or coach: how many of its students have graduated (9 December 2026). */
+export type PersonGroupGraduates = {
+  group_id: string;
+  coach_name: string | null;
+  coordinator_name: string | null;
+  students: number;
+  graduated: number;
+  /** Of the graduated, those who count by their track (Management & ERP), not by the portal sheet. */
+  by_track: number;
+  graduated_pct: number;
+};
+/** One coordinator or coach: all their groups together, and each group. */
+export type PersonGraduates = {
+  person_id: string | null;
+  person_name: string | null;
+  students: number;
+  graduated: number;
+  by_track: number;
+  graduated_pct: number;
+  groups: PersonGroupGraduates[];
+};
+
+const share = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
+
+/**
+ * The share of graduates for each coordinator, or each coach, group by group
+ * (9 December 2026: "for each coordinator and coach, the percentage of
+ * students who are graduates per group"). The same students and the same
+ * standing as the coaches' table, so every number adds up to its total.
+ * People by name, a group with nobody last; a person's groups by group.
+ */
+export function graduatesByPerson(
+  students: {
+    id: unknown;
+    group_id: unknown;
+    coach_id?: unknown;
+    coach_name?: unknown;
+    coordinator_id?: unknown;
+    coordinator_name?: unknown;
+    /** Graduated by the track rule alone, not by the portal sheet. */
+    by_track?: boolean;
+  }[],
+  portal: { student_id?: unknown; final_status?: unknown }[],
+  who: "coach" | "coordinator",
+): PersonGraduates[] {
+  const standingOf = standingMap(portal);
+  type Acc = Omit<PersonGraduates, "groups" | "graduated_pct"> & { byGroup: Map<string, PersonGroupGraduates> };
+  const people = new Map<string, Acc>();
+  for (const s of students) {
+    const personId = (who === "coach" ? s.coach_id : s.coordinator_id) ? String(who === "coach" ? s.coach_id : s.coordinator_id) : null;
+    const personName = (who === "coach" ? s.coach_name : s.coordinator_name) ? String(who === "coach" ? s.coach_name : s.coordinator_name) : null;
+    const person = people.get(personId ?? "") || { person_id: personId, person_name: personName, students: 0, graduated: 0, by_track: 0, byGroup: new Map() };
+    people.set(personId ?? "", person);
+    const groupId = String(s.group_id);
+    const group =
+      person.byGroup.get(groupId) ||
+      { group_id: groupId, coach_name: s.coach_name ? String(s.coach_name) : null, coordinator_name: s.coordinator_name ? String(s.coordinator_name) : null, students: 0, graduated: 0, by_track: 0, graduated_pct: 0 };
+    person.byGroup.set(groupId, group);
+    const graduated = (standingOf.get(String(s.id)) ?? "no_status") === "graduated";
+    for (const row of [person, group]) {
+      row.students++;
+      if (graduated) row.graduated++;
+      if (graduated && s.by_track) row.by_track++;
+    }
+  }
+  return [...people.values()]
+    .map(({ byGroup, ...person }) => ({
+      ...person,
+      graduated_pct: share(person.graduated, person.students),
+      groups: [...byGroup.values()].map((g) => ({ ...g, graduated_pct: share(g.graduated, g.students) })).sort((a, b) => a.group_id.localeCompare(b.group_id)),
+    }))
+    .sort((a, b) => Number(!a.person_id) - Number(!b.person_id) || String(a.person_name ?? a.person_id).localeCompare(String(b.person_name ?? b.person_id)));
+}
+
+/** One row per coach, by name, with the students of a group without a coach last, and the totals. */
+export function coachStudentCounts(
+  students: { id: unknown; group_id: unknown; coach_id?: unknown; coach_name?: unknown }[],
+  portal: { student_id?: unknown; final_status?: unknown }[],
+) {
+  const standingOf = standingMap(portal);
   const rows = new Map<string, Counts & { coach_id: string | null; coach_name: string | null; groupIds: Set<string> }>();
   const byGroup = new Map<string, Counts & { group_id: string; coach_id: string | null; coach_name: string | null }>();
   const total = emptyCounts();

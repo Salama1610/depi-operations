@@ -2,7 +2,7 @@
 // one count, so the counts add up to the students assigned.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coachStudentCounts, portalStanding, rankCoaches } from "../lib/domain/portal-coach-students.ts";
+import { coachStudentCounts, graduatesByPerson, portalStanding, rankCoaches } from "../lib/domain/portal-coach-students.ts";
 
 test("the portal's Final Status gives where a student stands", () => {
   assert.equal(portalStanding("Graduated"), "graduated");
@@ -119,4 +119,37 @@ test("each coach's share of graduates across their groups (16 Nov 2026)", () => 
       [null, 1, 1, 0, 0],
     ],
   );
+});
+
+test("each coordinator's and each coach's share of graduates, group by group (9 Dec 2026)", () => {
+  const students = [
+    { id: "S1", group_id: "G2", coach_id: "C1", coach_name: "Amal", coordinator_id: "K1", coordinator_name: "Karim" },
+    { id: "S2", group_id: "G2", coach_id: "C1", coach_name: "Amal", coordinator_id: "K1", coordinator_name: "Karim" },
+    { id: "S3", group_id: "G1", coach_id: "C2", coach_name: "Zeina", coordinator_id: "K1", coordinator_name: "Karim" },
+    // Graduated by the track alone: not on the sheet, but counted.
+    { id: "S4", group_id: "G1", coach_id: "C2", coach_name: "Zeina", coordinator_id: "K1", coordinator_name: "Karim", by_track: true },
+    { id: "S5", group_id: "G3", coach_id: "C2", coach_name: "Zeina", coordinator_id: "K0", coordinator_name: "Adel" },
+    { id: "S6", group_id: "G9", coach_id: null, coach_name: null, coordinator_id: null, coordinator_name: null },
+  ];
+  const portal = [
+    { student_id: "S1", final_status: "Graduated" },
+    { student_id: "S3", final_status: "Started" },
+    { student_id: "S4", final_status: "Graduated" },
+    { student_id: "S5", final_status: "Graduated" },
+    { student_id: "S5", final_status: "Not Started" },
+  ];
+  const byCoordinator = graduatesByPerson(students, portal, "coordinator");
+  assert.deepEqual(byCoordinator.map((p) => p.person_name), ["Adel", "Karim", null], "by name, nobody last");
+  const karim = byCoordinator[1];
+  assert.deepEqual([karim.students, karim.graduated, karim.graduated_pct, karim.by_track, karim.groups.length], [4, 2, 50, 1, 2]);
+  assert.deepEqual(karim.groups.map((g) => [g.group_id, g.coach_name, g.students, g.graduated, g.graduated_pct, g.by_track]), [["G1", "Zeina", 2, 1, 50, 1], ["G2", "Amal", 2, 1, 50, 0]], "each group, by group");
+  // The same students by coach: Zeina has a group of Adel's and a group of Karim's.
+  const byCoach = graduatesByPerson(students, portal, "coach");
+  const zeina = byCoach.find((p) => p.person_name === "Zeina");
+  assert.deepEqual([zeina.students, zeina.graduated, zeina.graduated_pct], [3, 2, 67]);
+  assert.deepEqual(zeina.groups.map((g) => [g.group_id, g.coordinator_name, g.graduated_pct]), [["G1", "Karim", 50], ["G3", "Adel", 100]]);
+  // Everyone is counted once: both views add up to the same totals as the coaches' table.
+  const total = (list) => list.reduce((n, p) => n + p.graduated, 0);
+  assert.equal(total(byCoordinator), total(byCoach));
+  assert.equal(total(byCoach), coachStudentCounts(students, portal).total.graduated);
 });

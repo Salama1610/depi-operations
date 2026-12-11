@@ -2680,6 +2680,12 @@ export const ar: Record<string, string> = {
   "Not checked yet · {v0}": "لم تُراجع بعد · {v0}",
   "Waiting for our quality team": "بانتظار فريق الجودة لدينا",
   "These gigs are waiting for our quality team. They are listed so you can see what is coming; nothing is asked of you on the portal until they are checked.": "هذه الجيجات بانتظار فريق الجودة لدينا. تظهر هنا لتعرف ما هو قادم؛ ولا يُطلب منك شيء على البوابة حتى تتم مراجعتها.",
+  // Graduates per coordinator and coach, group by group (9 Dec 2026).
+  "Graduates per person and group": "الخريجون لكل شخص ومجموعة",
+  "By coordinator": "حسب المنسق",
+  "Whose groups": "مجموعات من",
+  "Each person's students who have graduated, group by group, as a share of that group's students. A person's own line is all their groups together. Management & ERP students count as graduates.": "طلاب كل شخص الذين تخرجوا، مجموعةً مجموعة، كنسبة من طلاب المجموعة. سطر الشخص نفسه يجمع كل مجموعاته. طلاب Management & ERP يُحسبون خريجين.",
+  "of them {v0} Management & ERP": "منهم {v0} من Management & ERP",
   // Where a graduate total comes from (7 Dec 2026).
   "{v0} from the sheet + {v1} Management & ERP": "{v0} من الشيت + {v1} من Management & ERP",
   "+{v0} in Depi Industry rows, left out": "+{v0} في صفوف Depi Industry، غير محسوبين",

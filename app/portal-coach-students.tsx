@@ -19,6 +19,8 @@ export function PortalCoachStudents() {
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  // Whose groups the per-person table shows (9 December 2026).
+  const [who, setWho] = useState<"coordinator" | "coach">("coordinator");
 
   useEffect(() => {
     fetch("/api/portal-coach-students", { cache: "no-store" })
@@ -39,9 +41,21 @@ export function PortalCoachStudents() {
   const ranking: Row[] = (data?.ranking || []).filter((c: Row) => !q || String(coachName(c)).toLowerCase().includes(q));
   // Each group's share of graduates (13 November 2026); the search finds a group or its coach.
   const groups: Row[] = (data?.groups || []).filter((g: Row) => !q || String(g.group_id).toLowerCase().includes(q) || String(coachName(g)).toLowerCase().includes(q));
+  // Each coordinator's, or coach's, groups with their share of graduates; the search finds a person or a group.
+  const people: Row[] = ((who === "coach" ? data?.by_person?.coaches : data?.by_person?.coordinators) || [])
+    .map((p: Row) => ({ ...p, groups: p.groups.filter((g: Row) => !q || String(p.person_name ?? "").toLowerCase().includes(q) || String(g.group_id).toLowerCase().includes(q)) }))
+    .filter((p: Row) => p.groups.length);
+  const personName = (p: Row) => p.person_name || p.person_id || t(who === "coach" ? "No coach" : "No coordinator");
   // Every coach in the workbook, whatever the search.
   function download() {
+    const perPerson = (key: "coordinators" | "coaches") =>
+      (data?.by_person?.[key] || []).flatMap((p: Row) => [
+        { Person: personName({ ...p }), Group: "All groups", Students: p.students, Graduated: p.graduated, "Graduated (%)": p.graduated_pct, "Of them Management & ERP": p.by_track },
+        ...p.groups.map((g: Row) => ({ Person: personName({ ...p }), Group: g.group_id, Students: g.students, Graduated: g.graduated, "Graduated (%)": g.graduated_pct, "Of them Management & ERP": g.by_track })),
+      ]);
     const file = toWorkbook([
+      { name: "Per coordinator and group", rows: perPerson("coordinators") },
+      { name: "Per coach and group", rows: perPerson("coaches") },
       {
         name: "Coach ranking",
         rows: (data?.ranking || []).map((c: Row) => ({
@@ -148,6 +162,77 @@ export function PortalCoachStudents() {
                   <td><strong><bdi dir="ltr">{data.total.assigned ? Math.round((data.total.graduated / data.total.assigned) * 100) : 0}%</bdi></strong></td>
                 </tr>
               </tfoot>
+            </table>
+          </div>
+
+          <div className="portal-gap-tools">
+            <h3>{t("Graduates per person and group")}</h3>
+            <div className="chip-row" role="group" aria-label={t("Whose groups")}>
+              {(["coordinator", "coach"] as const).map((k) => (
+                <button key={k} type="button" className={"ca-chip" + (who === k ? " is-on" : "")} aria-pressed={who === k} onClick={() => setWho(k)}>
+                  {t(k === "coach" ? "By coach" : "By coordinator")}
+                </button>
+              ))}
+            </div>
+          </div>
+          <small className="footnote">{t("Each person's students who have graduated, group by group, as a share of that group's students. A person's own line is all their groups together. Management & ERP students count as graduates.")}</small>
+          <div className="table-wrap">
+            <table className="portal-table">
+              <thead>
+                <tr>
+                  <th>{t(who === "coach" ? "Coach" : "Coordinator")}</th>
+                  <th>{t("Group")}</th>
+                  <th>{t(who === "coach" ? "Coordinator" : "Coach")}</th>
+                  <th>{t("Students")}</th>
+                  <th>{t("Graduated")}</th>
+                  <th>{t("Graduated (%)")}</th>
+                </tr>
+              </thead>
+              {people.map((p) => (
+                <tbody key={p.person_id || "none"}>
+                  <tr className="is-open">
+                    <td><strong>{personName(p)}</strong></td>
+                    <td>{t("{v0} groups", { v0: p.groups.length })}</td>
+                    <td />
+                    <td><bdi dir="ltr">{p.students}</bdi></td>
+                    <td>
+                      <bdi dir="ltr">{p.graduated}</bdi>
+                      {p.by_track > 0 && <small className="footnote"> {t("of them {v0} Management & ERP", { v0: p.by_track })}</small>}
+                    </td>
+                    <td>
+                      <span className="grad-share">
+                        <span className="grad-share-bar" aria-hidden="true"><span style={{ inlineSize: p.graduated_pct + "%" }} /></span>
+                        <strong><bdi dir="ltr">{p.graduated_pct}%</bdi></strong>
+                      </span>
+                    </td>
+                  </tr>
+                  {p.groups.map((g: Row) => (
+                    <tr key={g.group_id}>
+                      <td />
+                      <td><GroupId id={g.group_id} /></td>
+                      <td>{(who === "coach" ? g.coordinator_name : g.coach_name) || "—"}</td>
+                      <td><bdi dir="ltr">{g.students}</bdi></td>
+                      <td>
+                        <bdi dir="ltr">{g.graduated}</bdi>
+                        {g.by_track > 0 && <small className="footnote"> {t("of them {v0} Management & ERP", { v0: g.by_track })}</small>}
+                      </td>
+                      <td>
+                        <span className="grad-share">
+                          <span className="grad-share-bar" aria-hidden="true"><span style={{ inlineSize: g.graduated_pct + "%" }} /></span>
+                          <strong><bdi dir="ltr">{g.graduated_pct}%</bdi></strong>
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+              {!people.length && (
+                <tbody>
+                  <tr>
+                    <td colSpan={6}>{t("Nothing in this list.")}</td>
+                  </tr>
+                </tbody>
+              )}
             </table>
           </div>
 

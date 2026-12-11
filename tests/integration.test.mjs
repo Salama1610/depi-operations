@@ -6147,6 +6147,18 @@ test("the Overview and the Dashboard take graduation and gigs from the portal sh
   assert.equal(standing.ranking.length, standing.coaches.filter((c) => c.coach_id && c.coach_id !== "system-unassigned-coach").length);
   assert.ok(standing.ranking.every((r) => r.not_moving === r.not_started + r.no_status && r.slow <= r.waiting));
   assert.ok(!JSON.stringify(standing).includes(pupil.email), "counts only");
+  // Each coordinator's and each coach's share of graduates, group by group: the same students, counted once.
+  for (const key of ["coordinators", "coaches"]) {
+    const people = standing.by_person[key];
+    assert.equal(people.reduce((n, p) => n + p.students, 0), standing.total.assigned, key + " hold every student once");
+    assert.equal(people.reduce((n, p) => n + p.graduated, 0), standing.total.graduated, key + " hold every graduate once");
+    assert.ok(people.every((p) => p.groups.reduce((n, g) => n + g.students, 0) === p.students && p.graduated_pct === (p.students ? Math.round((p.graduated / p.students) * 100) : 0)));
+    assert.ok(people.every((p) => p.groups.every((g) => g.graduated <= g.students && g.by_track <= g.graduated)));
+  }
+  const ofPupil = standing.by_person.coaches.find((p) => p.person_id === (pupilCoach || null)).groups.find((g) => g.group_id === pupil.group_id);
+  assert.ok(ofPupil && ofPupil.graduated >= 1 && ofPupil.students === pupilGroup.assigned, "the uploaded student's group under their coach");
+  assert.ok(standing.by_person.coordinators.some((p) => p.groups.some((g) => g.group_id === pupil.group_id)), "and under a coordinator");
+  assert.ok(!JSON.stringify(standing.by_person).includes(pupil.email), "counts only");
   const who = current;
   current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
   assert.ok((await (await coachStudents.GET()).json()).error, "not the Quality Lead");
