@@ -18,6 +18,7 @@ import { accountReviewRows, reviewColumns, reviewDropdowns, reviewHowTo, reviewI
 import { PortalView } from "./portal-view";
 // The dashboard and its charts load only when someone opens it.
 const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
+const RoundReport = lazy(() => import("./round-report").then((m) => ({ default: m.RoundReport })));
 const FeedbackReview = lazy(() => import("./feedback-review").then((m) => ({ default: m.FeedbackReview })));
 const QualityReports = lazy(() => import("./quality-reports").then((m) => ({ default: m.QualityReports })));
 const AttendanceCheck = lazy(() => import("./attendance-check").then((m) => ({ default: m.AttendanceCheck })));
@@ -34,6 +35,7 @@ import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
+import { roundReportRoles } from "@/lib/domain/round-report";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
@@ -45,6 +47,7 @@ import {
   CalendarDays,
   CalendarClock,
   BriefcaseBusiness,
+  FileText,
   Files,
   ShieldCheck,
   ClipboardCheck,
@@ -195,6 +198,7 @@ const sessionActions = new Set([
 const nav = [
   ["home", "Overview", Home],
   ["dashboard", "Dashboard", LayoutDashboard],
+  ["round-report", "Post-round report", FileText],
   ["program", "Program flow", Flag],
   ["work", "My work", CheckCheck],
   ["weekly", "Weekly progress", CalendarRange],
@@ -955,6 +959,9 @@ export default function Operations({ module: initialModule }: { module: string }
       : m === "coaches"
         ? // Every coach with their free and booked hours, to find who is free when.
           can(user.roles, ["Coach Operations", "Operations Systems / Admin"])
+      : m === "round-report"
+        ? // The post-round report, money included: the administrators only (12 December 2026).
+          can(user.roles, roundReportRoles) && !demoAccount
       : m === "dashboard"
         ? // Every tracker and what everyone did: the administrator's view.
           can(user.roles, ["Operations Systems / Admin"]) && !demoAccount
@@ -3662,6 +3669,12 @@ See you there!`,
           <CoachAvailability />
         </Suspense>
       </>
+    );
+  } else if (module === "round-report") {
+    content = (
+      <Suspense fallback={<div className="dash-loading">{t("Loading…")}</div>}>
+        <RoundReport />
+      </Suspense>
     );
   } else if (module === "dashboard") {
     content = (

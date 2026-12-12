@@ -2680,6 +2680,14 @@ export const ar: Record<string, string> = {
   "Not checked yet · {v0}": "لم تُراجع بعد · {v0}",
   "Waiting for our quality team": "بانتظار فريق الجودة لدينا",
   "These gigs are waiting for our quality team. They are listed so you can see what is coming; nothing is asked of you on the portal until they are checked.": "هذه الجيجات بانتظار فريق الجودة لدينا. تظهر هنا لتعرف ما هو قادم؛ ولا يُطلب منك شيء على البوابة حتى تتم مراجعتها.",
+  // The post-round report, for the administrators (12 Dec 2026).
+  "Post-round report": "تقرير ما بعد الجولة",
+  "Only the administrators can see this report.": "هذا التقرير يراه المسؤولون فقط.",
+  "No report has been added yet.": "لم تتم إضافة تقرير بعد.",
+  "Unable to load the report.": "تعذر تحميل التقرير.",
+  "All sections": "كل الأقسام",
+  "Sections": "الأقسام",
+  "Report": "التقرير",
   // Graduates per coordinator and coach, group by group (9 Dec 2026).
   "Graduates per person and group": "الخريجون لكل شخص ومجموعة",
   "By coordinator": "حسب المنسق",

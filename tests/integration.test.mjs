@@ -6206,6 +6206,30 @@ test("the Overview and the Dashboard take graduation and gigs from the portal sh
   assert.deepEqual([mine.graduated, mine.approved], [true, 3]);
 });
 
+test("the post-round report is read by the administrators only (12 Dec 2026)", async () => {
+  const report = await route("round-report");
+  const body = { title: "R5 report", subtitle: "Round 5", source: "Sources", sections: [{ id: "money", title: "Money", blocks: [{ type: "text", text: "About 1.76M EGP." }, { type: "table", head: ["Line", "Total"], rows: [["Sessions", "360,000"]] }] }] };
+  current = { id: "owner", email: "owner@example.com" };
+  assert.deepEqual((await (await report.GET()).json()).reports, [], "nothing is stored yet");
+  await dbExec("INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?)", "report:test-r5", JSON.stringify(body), "Restricted", "owner", new Date().toISOString());
+  await dbExec("INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?)", "report:damaged", JSON.stringify({ nonsense: true }), "Restricted", "owner", new Date().toISOString());
+  try {
+    const seen = await (await report.GET()).json();
+    assert.equal(seen.error, undefined, seen.error);
+    assert.deepEqual(seen.reports.map((r) => r.key), ["report:test-r5"], "a damaged value is skipped");
+    assert.deepEqual([seen.reports[0].title, seen.reports[0].sections[0].blocks[1].rows[0]], ["R5 report", ["Sessions", "360,000"]]);
+    // Nobody else reads it, whatever their level.
+    for (const id of ["staff-coach-ops", "staff-board", "staff-sara", "staff-nour", "staff-coach", "staff-quality-lead"]) {
+      current = { id, email: id + "@example.invalid" };
+      const refused = await (await report.GET()).json();
+      assert.ok(refused.error && !refused.reports, id + " does not read it");
+    }
+  } finally {
+    current = { id: "owner", email: "owner@example.com" };
+    await dbExec("DELETE FROM system_configuration WHERE key LIKE 'report:%'");
+  }
+});
+
 test("the workspace opens light, and contacts and service links load where they are shown, in the same scope", async () => {
   const get = async (query = "") => (await api.GET(new Request("https://test.local/api/operations" + query))).json();
   current = { id: "owner", email: "owner@example.com" };

@@ -1598,3 +1598,12 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 
 /* The mark beside a group's number when it is one of the service groups (28 November 2026). */
 .group-service-tag{display:inline-block;margin-inline-start:6px;padding:0 7px;border-radius:999px;background:#e8f0fb;color:#2a5aa7;border:1px solid #c7d8f2;font-size:11px;font-weight:600;line-height:18px;vertical-align:middle;white-space:nowrap}
+
+/* The post-round report, for the administrators (12 December 2026). */
+.report-view{display:grid;gap:14px}
+.report-view .panel h2{margin:0 0 8px}
+.report-view .panel h3{margin:16px 0 6px}
+.report-view .report-text{margin:6px 0;line-height:1.65;max-inline-size:78ch}
+.report-view .report-note{margin:8px 0;padding:8px 12px;border-inline-start:3px solid #4ab7dd;background:rgba(74,183,221,.09);line-height:1.6;max-inline-size:78ch}
+.report-view ul,.report-view ol{margin:6px 0;padding-inline-start:22px;line-height:1.65}
+.report-view .report-table th,.report-view .report-table td{vertical-align:top;white-space:normal}
