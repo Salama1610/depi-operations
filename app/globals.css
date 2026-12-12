@@ -1607,3 +1607,13 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 .report-view .report-note{margin:8px 0;padding:8px 12px;border-inline-start:3px solid #4ab7dd;background:rgba(74,183,221,.09);line-height:1.6;max-inline-size:78ch}
 .report-view ul,.report-view ol{margin:6px 0;padding-inline-start:22px;line-height:1.65}
 .report-view .report-table th,.report-view .report-table td{vertical-align:top;white-space:normal}
+
+/* Figures sit against the end of their column; the payments page (12 December 2026). */
+.num{text-align:end;font-variant-numeric:tabular-nums}
+.pay-view{display:grid;gap:14px}
+.pay-view .panel h2,.pay-view .panel h3{margin:0 0 8px}
+.pay-view .pay-table th,.pay-view .pay-table td{vertical-align:middle}
+.pay-view .pay-amount{white-space:nowrap}
+.pay-view .pay-group-row td{background:rgba(27,78,121,.05)}
+.pay-view .pay-group-row td:first-child{padding-inline-start:28px}
+.pay-view .mini-stats small{display:block;font-weight:400;opacity:.75}

@@ -6230,6 +6230,38 @@ test("the post-round report is read by the administrators only (12 Dec 2026)", a
   }
 });
 
+test("what each person is owed for Round 5 is worked out from the system's records, for the administrators only (12 Dec 2026)", async () => {
+  const pay = await route("round-payments");
+  current = { id: "owner", email: "owner@example.com" };
+  const r = await (await pay.GET()).json();
+  assert.equal(r.error, undefined, r.error);
+  const sum = (list) => list.reduce((n, p) => n + p.total, 0);
+  assert.equal(sum(r.coaches) + sum(r.coordinators) + sum(r.supervisors), r.totals.total, "everyone is counted once");
+  // Every session held (closed as confirmed) with a coach is counted once, in the groups that are not Industry or demo.
+  const held = await dbRow("SELECT COUNT(*) n FROM sessions s JOIN groups g ON g.id=s.group_id WHERE s.status='Confirmed' AND s.coach_id IS NOT NULL AND COALESCE(g.delivery_model,'Regular')<>'Industry' AND g.id NOT LIKE 'DEMO-%'");
+  assert.equal(r.held.total, Number(held.n));
+  assert.equal(r.coaches.reduce((n, p) => n + p.sessions, 0), r.held.total);
+  assert.equal(r.held.pay, r.totals.sessions_pay);
+  assert.ok(r.coaches.every((p) => p.groups.reduce((n, g) => n + g.sessions_pay + g.commission, 0) === p.total), "each person's groups add up");
+  assert.deepEqual([r.rates.outcomeSession, r.rates.supportSession, r.rates.coachGraduate, r.rates.boostGraduate, r.rates.coordinatorGraduate, r.rates.supervisorGraduate], [300, 500, 400, 700, 75, 40]);
+  assert.equal(r.estimates, null, "no estimates are loaded");
+  assert.ok(!JSON.stringify(r).includes("@example.com"), "names and amounts only");
+  // The report's own estimates, kept in the database, are set beside the results.
+  await dbExec("INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?)", "payroll:estimates", JSON.stringify({ total: 123 }), "Restricted", "owner", new Date().toISOString());
+  try {
+    assert.equal((await (await pay.GET()).json()).estimates.total, 123);
+  } finally {
+    await dbExec("DELETE FROM system_configuration WHERE key='payroll:estimates'");
+  }
+  // Nobody else reads it, whatever their level.
+  for (const id of ["staff-coach-ops", "staff-board", "staff-sara", "staff-nour", "staff-coach", "staff-quality-lead"]) {
+    current = { id, email: id + "@example.invalid" };
+    const refused = await (await pay.GET()).json();
+    assert.ok(refused.error && !refused.coaches, id + " does not read it");
+  }
+  current = { id: "owner", email: "owner@example.com" };
+});
+
 test("the workspace opens light, and contacts and service links load where they are shown, in the same scope", async () => {
   const get = async (query = "") => (await api.GET(new Request("https://test.local/api/operations" + query))).json();
   current = { id: "owner", email: "owner@example.com" };

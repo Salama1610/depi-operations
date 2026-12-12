@@ -9,6 +9,9 @@ import { useT } from "@/lib/i18n/context";
 
 type Row = Record<string, any>;
 
+// A column of figures reads better against its edge: the headings below name those columns.
+const figureHeads = /^(#|total|paid|students|graduates|rate|share|count|open|total \(egp\)|share of 2,800)$/i;
+
 function Block({ b }: { b: Row }) {
   if (b.type === "heading") return <h3>{b.text}</h3>;
   if (b.type === "text") return <p className="report-text">{b.text}</p>;
@@ -29,7 +32,7 @@ function Block({ b }: { b: Row }) {
         <thead>
           <tr>
             {b.head.map((h: string, i: number) => (
-              <th key={i}>{h}</th>
+              <th key={i} className={figureHeads.test(h) ? "num" : undefined}>{h}</th>
             ))}
           </tr>
         </thead>
@@ -37,7 +40,7 @@ function Block({ b }: { b: Row }) {
           {b.rows.map((r: string[], n: number) => (
             <tr key={n}>
               {r.map((c, i) => (
-                <td key={i}>{c}</td>
+                <td key={i} className={figureHeads.test(b.head[i]) ? "num" : undefined}>{c}</td>
               ))}
             </tr>
           ))}
@@ -74,11 +77,11 @@ export function RoundReport() {
   const open = shown === "all" ? "all" : sections.some((s) => s.id === shown) ? shown : sections[0].id;
 
   return (
-    <div className="report-view">
+    <div className="report-view" dir="ltr">
       <section className="panel">
         <h2>{report.title}</h2>
         {report.subtitle && <p className="report-text">{report.subtitle}</p>}
-        <small className="footnote">{t("Only the administrators can see this report.")}</small>
+        <small className="footnote" dir="auto">{t("Only the administrators can see this report.")}</small>
         {reports.length > 1 && (
           <label className="field">
             {t("Report")}
