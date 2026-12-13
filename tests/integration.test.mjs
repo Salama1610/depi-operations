@@ -6262,6 +6262,53 @@ test("what each person is owed for Round 5 is worked out from the system's recor
   current = { id: "owner", email: "owner@example.com" };
 });
 
+test("the ERP coaches' pay and the ERP students' attendance come from two settings, for the administrators only (13 Dec 2026)", async () => {
+  const pay = await route("round-payments");
+  current = { id: "owner", email: "owner@example.com" };
+  const before = await (await pay.GET()).json();
+  assert.equal(before.error, undefined, before.error);
+  assert.equal(before.erp, null, "nothing is loaded until the owner loads it");
+  const s = await dbRow("SELECT id,name,tp_id,group_id FROM students WHERE id NOT LIKE 'DEMO-%' ORDER BY id LIMIT 1");
+  const dates = ["2026-10-21", "2026-10-28"];
+  const put = (key, value) => dbExec("INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?)", key, JSON.stringify(value), "Restricted", "owner", new Date().toISOString());
+  await dbExec("UPDATE students SET tp_id=? WHERE id=?", "TP-ERP-TEST", s.id);
+  await put("payroll:erp-pay", {
+    dates,
+    groups: [{ group: s.group_id, trainer: "Test Trainer" }],
+    covers: [],
+    people: [{ name: "Test Trainer", sheet_sessions: 2000, sheet_discussion: 0, sheet_total: 2000 }],
+  });
+  await put("payroll:erp-attendance", {
+    dates,
+    students: [
+      { tp: "TP-ERP-TEST", group: s.group_id, type: "graduate", status: "ACTIVE", p: "10" },
+      { tp: "TP-ERP-GONE", group: s.group_id, type: "student", status: "ACTIVE", p: "11" },
+    ],
+  });
+  try {
+    const r = await (await pay.GET()).json();
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual([r.erp.pay.totals.sessions, r.erp.pay.totals.total, r.erp.pay.mismatches.length], [2, 2000, 0]);
+    assert.equal(r.totals.total, before.totals.total, "the ERP pay is shown apart from the other totals");
+    const a = r.erp.attendance;
+    assert.deepEqual([a.summary.students, a.summary.present, a.summary.possible, a.summary.rate], [2, 3, 4, 75]);
+    assert.equal(a.students.find((x) => x.tp === "TP-ERP-TEST").name, s.name, "a student we have is matched by TP ID");
+    assert.equal(a.students.find((x) => x.tp === "TP-ERP-GONE").name, null, "one we do not have is not named");
+    assert.equal(a.differences.not_in_system, 1);
+    assert.ok(!JSON.stringify(r.erp).includes("@"), "no email or contact detail is carried");
+    // Nobody else reads it, whatever their level.
+    for (const id of ["staff-coach-ops", "staff-board", "staff-sara", "staff-nour", "staff-coach", "staff-quality-lead"]) {
+      current = { id, email: id + "@example.invalid" };
+      const refused = await (await pay.GET()).json();
+      assert.ok(refused.error && !refused.erp, id + " does not read it");
+    }
+  } finally {
+    current = { id: "owner", email: "owner@example.com" };
+    await dbExec("DELETE FROM system_configuration WHERE key IN ('payroll:erp-pay','payroll:erp-attendance')");
+    await dbExec("UPDATE students SET tp_id=? WHERE id=?", s.tp_id ?? null, s.id);
+  }
+});
+
 test("the workspace opens light, and contacts and service links load where they are shown, in the same scope", async () => {
   const get = async (query = "") => (await api.GET(new Request("https://test.local/api/operations" + query))).json();
   current = { id: "owner", email: "owner@example.com" };

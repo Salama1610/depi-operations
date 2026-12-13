@@ -10,9 +10,10 @@ import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { GroupId } from "./group-tag";
+import { RoundPaymentsErp, erpSheets } from "./round-payments-erp";
 
 type Row = Record<string, any>;
-type Tab = "coaches" | "coordinators" | "supervisors" | "how";
+type Tab = "coaches" | "coordinators" | "supervisors" | "erp" | "how";
 
 const money = (n: number) => Math.round(Number(n) || 0).toLocaleString("en-US");
 const Amount = ({ n }: { n: number }) => <bdi dir="ltr" className="pay-amount">{money(n)}</bdi>;
@@ -42,7 +43,7 @@ export function RoundPayments() {
   const totals: Row = data.totals;
   const estimates: Row | null = data.estimates;
 
-  const list: Row[] = tab === "how" ? [] : data[tab];
+  const list: Row[] = tab === "how" || tab === "erp" ? [] : data[tab];
   const q = query.trim().toLowerCase();
   const shown = list.filter((p) => !q || String(p.name).toLowerCase().includes(q) || p.groups.some((g: Row) => String(g.group_id).toLowerCase().includes(q)));
   const toggle = (id: string) => setOpen((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
@@ -81,6 +82,7 @@ export function RoundPayments() {
       { name: "Coaches by group", rows: perGroup(d.coaches, "Coach") },
       { name: "Coordinators by group", rows: perGroup(d.coordinators, "Coordinator") },
       { name: "Supervisors by group", rows: perGroup(d.supervisors, "Supervisor") },
+      ...erpSheets(d.erp ?? null),
     ]);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([file as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -118,9 +120,9 @@ export function RoundPayments() {
         )}
         <div className="portal-gap-tools">
           <div className="chip-row" role="group" aria-label={t("Pay for")}>
-            {(["coaches", "coordinators", "supervisors", "how"] as Tab[]).map((k) => (
+            {(["coaches", "coordinators", "supervisors", "erp", "how"] as Tab[]).map((k) => (
               <button key={k} type="button" className={"ca-chip" + (tab === k ? " is-on" : "")} aria-pressed={tab === k} onClick={() => setTab(k)}>
-                {t(k === "coaches" ? "Coaches" : k === "coordinators" ? "Coordinators" : k === "supervisors" ? "Supervisors" : "How it is calculated")}
+                {t(k === "coaches" ? "Coaches" : k === "coordinators" ? "Coordinators" : k === "supervisors" ? "Supervisors" : k === "erp" ? "ERP coaches and attendance" : "How it is calculated")}
               </button>
             ))}
           </div>
@@ -130,7 +132,9 @@ export function RoundPayments() {
         </div>
       </section>
 
-      {tab !== "how" ? (
+      {tab === "erp" ? (
+        <RoundPaymentsErp erp={data.erp ?? null} />
+      ) : tab !== "how" ? (
         <section className="panel">
           <label className="field">
             {t(who)}
@@ -205,6 +209,7 @@ export function RoundPayments() {
             <li>{t("Coordinator commission: {v0}, and supervisor commission: {v1}, for each graduate of a Support group.", { v0: rates.coordinatorGraduate, v1: rates.supervisorGraduate })}</li>
             <li>{t("A graduate is a student the portal labels Graduated, who is active. Management & ERP students, and anyone withdrawn, revoked or removed, get no coach commission.")}</li>
             <li>{t("A Support group is one with an active Support coach; an Outcome group, one with an active Outcome coach.")}</li>
+            <li>{t("Management & ERP coaches are paid by the rule on the ERP tab (from the EUI Coaching workbook), not by these rules.")}</li>
             <li>{t("Not worked out here: salaries, bonuses and the Industry commission, which the system does not hold.")}</li>
           </ul>
           <h3>{t("Graduates by how they are paid")}</h3>
