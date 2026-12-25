@@ -154,6 +154,7 @@ import { guessKeyColumn, guessMapping, normalizePhone } from "@/lib/domain/sheet
 import { whatsappInvite } from "@/lib/domain/whatsapp";
 import { sessionEnded } from "@/lib/domain/session-time";
 import { matchTeamsAttendance } from "@/lib/domain/teams-attendance";
+import { creatableImportKinds, importKindFor } from "@/lib/domain/import-kinds";
 import { sumPortalFigures, graduateSplit } from "@/lib/domain/portal-figures";
 import { groupsHeldBy, studentTotals, studentsOfGroups } from "@/lib/domain/assigned-students";
 import { submissionComplete } from "@/lib/domain/service-links";
@@ -1832,7 +1833,7 @@ See you there!`,
   // Who did not match, on either side, is kept here and not in the form: the
   // form is sent whole when attendance is saved, and names read from a file
   // have no place in that record (25 December 2026).
-  const [teamsCheck, setTeamsCheck] = useState<{ session: string; unmatched: string[]; missing: string[] } | null>(null);
+  const [teamsCheck, setTeamsCheck] = useState<{ session: string; unmatched: string[]; missing: string[]; ambiguous: string[] } | null>(null);
   const readTeamsFile = async (file: File, r: Row) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const text =
@@ -1847,7 +1848,7 @@ See you there!`,
     const marks: Row = {};
     for (const st of roster) marks[st.id] = here.has(st.id) ? "Present" : "Absent";
     const found = here.size;
-    setTeamsCheck({ session: r.id, unmatched: matched.unmatched, missing: matched.missing.map((m) => m.name) });
+    setTeamsCheck({ session: r.id, unmatched: matched.unmatched, missing: matched.missing.map((m) => m.name), ambiguous: matched.ambiguous });
     setForm((current: Row) => ({
       ...current,
       marks,
@@ -6191,14 +6192,13 @@ See you there!`,
                         {canTransfer && (<>
                         {/* The portal view has its own two sheet uploads, and the Accounts tab
                             its accounts-sheet upload, so no general import there. */}
-                        {module !== "portal" && module !== "accounts" && module !== "service-operations" && <button
+                        {/* Nor on a page whose kind the import no longer takes (Services: gigs
+                            come from the portal sheets); a page with no kind of its own opens
+                            the dialog on students (25 December 2026). */}
+                        {module !== "portal" && module !== "accounts" && module !== "service-operations" && importKindFor(module) && <button
                           className="small-btn"
                           onClick={() => {
-                            setImportModule(
-                              ["quality", "reports", "work"].includes(module)
-                                ? "students"
-                                : module,
-                            );
+                            setImportModule(importKindFor(module) || "students");
                             setImportOpen(true);
                           }}
                         >
@@ -7300,6 +7300,12 @@ See you there!`,
                           })}</small>
                         </div>
                         {form.teams && <div className="info-box">{form.teams}</div>}
+                        {teamsLeft && teamsLeft.ambiguous.length > 0 && (
+                          <p className="footnote">
+                            <strong>{t("In the file, a name that fits more than one student: nobody was marked from it, tick them by hand ({v0}):", { v0: teamsLeft.ambiguous.length })}</strong>{" "}
+                            <bdi>{teamsLeft.ambiguous.slice(0, 20).join(" · ")}{teamsLeft.ambiguous.length > 20 ? " …" : ""}</bdi>
+                          </p>
+                        )}
                         {teamsLeft && teamsLeft.unmatched.length > 0 && (
                           <p className="footnote">
                             {t("In the file, matched to no student ({v0}; the coach and guests are among them):", { v0: teamsLeft.unmatched.length })}{" "}
@@ -8504,27 +8510,7 @@ See you there!`,
               setImportRows([]);
               setSheetHeaders([]);
             }}
-            options={(importMode === "update"
-                ? updatableModules
-                : [
-                    "staff",
-                    "students",
-                    "groups",
-                    "contacts",
-                    "tasks",
-                    "sessions",
-                    "attendance",
-                    "task_bank",
-                    "accounts",
-                    "requests",
-                    "cases",
-                    "applications",
-                    "assessments",
-                    "assessment_results",
-                    "withdrawals",
-                    "post_program_outcomes",
-                  ]).map((m) => ({ value: m, label: t(importKinds[m] || m) }))
-            }
+            options={(importMode === "update" ? updatableModules : creatableImportKinds).map((m) => ({ value: m, label: t(importKinds[m] || m) }))}
           />
           <div className="import-tools">
             <button
@@ -8682,6 +8668,12 @@ See you there!`,
                     owner: staff[0]?.id,
                   },
                 };
+                // A kind with no template has nothing to download: say so
+                // rather than hand the workbook writer an empty row.
+                if (!templates[importModule]) {
+                  toast.error(t("There is no template for this kind of record. Choose another kind."));
+                  return;
+                }
                 saveBlob(
                   toXLSX([templates[importModule]]),
                   "depi-" + importModule + "-template.xlsx",

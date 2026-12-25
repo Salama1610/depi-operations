@@ -171,6 +171,15 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
           {summary && (
             <div className="sheet-summary">
               <p><strong>{t("{v0} accounts in the sheet", { v0: summary.accounts })}</strong></p>
+              {/* How each tab's columns were found, so a keeper can see it before applying. */}
+              {Object.entries((summary.columns_read || {}) as Record<string, string>).map(([tab, way]) => (
+                <p key={tab}>
+                  <bdi>{tab}</bdi>:{" "}
+                  {way === "headings"
+                    ? t("columns found by their headings.")
+                    : t("columns read by position, A to I (Account, Password, Coordinator, Account on, Active or Not, Credits, Pending, Comments, newer password). If a column was added or moved in this tab, check the figures before applying.")}
+                </p>
+              ))}
               <ul>
                 {changes
                   .filter(([k]) => Number(summary[k]) > 0)

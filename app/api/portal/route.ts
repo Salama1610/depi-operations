@@ -1,4 +1,4 @@
-import { graduatedAccountPlaces, releaseGraduatedAccounts } from "@/lib/service-followup";
+import { activeStudentsBatch, graduatedAccountPlaces, releaseGraduatedAccounts } from "@/lib/service-followup";
 import { failure } from "@/lib/errors";
 import { Refusal } from "@/lib/domain/rules";
 import { actor, all, auditStmt, db, keepsAccounts, now, rateLimit, refuseDemo, scopeSql, stmt, uid } from "@/lib/server";
@@ -56,7 +56,7 @@ const graduated = (alias: string) => `lower(trim(coalesce(${alias}.final_status,
  * What a staged upload would change, against the sheet it is about to replace:
  * counts only. Read while both are still in the table, before anything goes.
  */
-async function sheetChanges(sheet: PortalSheet, current: string | null, staged: string, rowsNow: number): Promise<SheetChanges> {
+async function sheetChanges(sheet: PortalSheet, current: string | null, staged: string, rowsNow: number, studentsInUse: string | null): Promise<SheetChanges> {
   const table = `portal_${sheet}`;
   const key = sheet === "students" ? "portal_id" : "portal_gig_id";
   const n = async (sql: string, ...args: unknown[]) => Number(((await stmt(sql, ...args).first()) as any)?.n || 0);
@@ -82,6 +82,28 @@ async function sheetChanges(sheet: PortalSheet, current: string | null, staged: 
           staged,
         )
       : 0;
+  }
+  if (sheet === "gigs") {
+    // The same number of rows can belong to other students, so the students
+    // the gigs name are compared too, not only the gigs' own IDs.
+    if (current) {
+      changes.named_before = await n("SELECT count(DISTINCT o.portal_student_id) n FROM portal_gigs o WHERE o.batch_id=?", current);
+      changes.named_missing = await n(
+        "SELECT count(DISTINCT o.portal_student_id) n FROM portal_gigs o WHERE o.batch_id=? AND NOT EXISTS (SELECT 1 FROM portal_gigs w WHERE w.batch_id=? AND w.portal_student_id=o.portal_student_id)",
+        current,
+        staged,
+      );
+    }
+    // Rows naming a student the students sheet in use does not have: nearly
+    // all of them when the Student ID column was mapped to the wrong column.
+    const orphans = (batch: string) =>
+      n(
+        "SELECT count(*) n FROM portal_gigs z WHERE z.batch_id=? AND NOT EXISTS (SELECT 1 FROM portal_students p WHERE p.batch_id=? AND p.portal_id=z.portal_student_id)",
+        batch,
+        studentsInUse,
+      );
+    changes.orphans_now = studentsInUse ? await orphans(staged) : null;
+    changes.orphans_before = studentsInUse && current ? await orphans(current) : null;
   }
   return changes;
 }
@@ -306,6 +328,9 @@ export async function GET(req: Request) {
       canRelease: keepsAccounts(u),
       setsMapping: setsSharedMapping(u),
       releaseWaiting,
+      // The students sheet that count was read from: a release sends both
+      // back, and is refused when either no longer holds.
+      releaseBatch: releaseWaiting === null ? null : students?.batch_id || null,
       // When each sheet in use was uploaded and how far apart (for the roles
       // that see upload details), and the gigs with no student.
       sheetCheck: {
@@ -353,7 +378,22 @@ export async function POST(req: Request) {
     // releaseGraduatedAccounts; demo sign-ins were refused above.
     if (x.action === "release_graduates") {
       ensure(keepsAccounts(u), "Only the people who keep the accounts release the accounts of graduated students.");
-      const released = await releaseGraduatedAccounts(u);
+      // The keeper agreed to a number, read from one students sheet. If
+      // another sheet is in use by now, or the number is no longer that one,
+      // nothing is released: the page shows the new number and asks again.
+      const [places, batch] = await Promise.all([graduatedAccountPlaces(), activeStudentsBatch()]);
+      const agreed = Number.isInteger(x.count) && x.count === places.length && (x.batch ?? null) === batch;
+      if (!agreed)
+        return Response.json(
+          {
+            error: "The students sheet or the number of account places changed since you were shown it. Nothing was released. Read the number again, then release.",
+            needs_confirmation: true,
+            waiting: places.length,
+            batch,
+          },
+          { status: 409 },
+        );
+      const released = await releaseGraduatedAccounts(u, { places, batch });
       return Response.json({ ok: true, released, waiting: (await graduatedAccountPlaces()).length });
     }
     ensure(uploads(u), uploadRefusal);
@@ -540,17 +580,37 @@ export async function POST(req: Request) {
               upload.batch_id,
             ).first();
       // Compared with the sheet in use while it is still here. A file that
-      // would take records away is not applied until the person says so: the
-      // staged rows stay, and nothing is replaced (25 December 2026).
+      // would take records away, or that does not fit the students sheet, is
+      // not applied until the person says so: the staged rows stay, and
+      // nothing is replaced (25 December 2026).
       const inUse = await activeBatch(sheet);
-      const changes = await sheetChanges(sheet, inUse?.batch_id || null, upload.batch_id, Number(count.n));
+      const inUseId: string | null = inUse?.batch_id || null;
+      const studentsInUse: string | null = sheet === "gigs" ? (await activeBatch("students"))?.batch_id || null : null;
+      const changes = await sheetChanges(sheet, inUseId, upload.batch_id, Number(count.n), studentsInUse);
       const reasons = replaceReasons(sheet, changes);
-      if (reasons.length && x.confirm !== true)
+      // A yes holds for the sheet it was given about. The refusal names the
+      // sheet in use, and "Replace anyway" sends that name back: if someone
+      // else's upload came into use meanwhile, the reasons the person read are
+      // about a sheet that is gone, so they are shown the new ones and asked
+      // again, and nothing is replaced. A gigs file is also measured against
+      // the students sheet, so its yes names that one too.
+      const saidYes =
+        x.confirm === true &&
+        "in_use" in x &&
+        (x.in_use ?? null) === inUseId &&
+        (sheet !== "gigs" || ("students_in_use" in x && (x.students_in_use ?? null) === studentsInUse));
+      if (reasons.length && !saidYes)
         return Response.json(
           {
-            error: "This file would take records away from the sheet in use. Read the reasons, then replace it or cancel.",
+            error:
+              x.confirm === true
+                ? "The sheet in use changed while you were deciding. Nothing was replaced. Read the reasons again, then replace it or cancel."
+                : "This file needs a check before it replaces the sheet in use. Read the reasons, then replace it or cancel.",
             needs_confirmation: true,
             sheet,
+            in_use: inUseId,
+            students_in_use: sheet === "gigs" ? studentsInUse : undefined,
+            changed: x.confirm === true,
             changes,
             reasons,
           },

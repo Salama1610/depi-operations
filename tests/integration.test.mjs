@@ -2314,6 +2314,8 @@ test("vault access is role restricted and never logs returned credentials", asyn
   let sheet = await upload(false);
   assert.equal(sheet.applied, false);
   assert.equal(sheet.summary.new, 2);
+  // The check says how each tab's columns were found: by clear headings, or A to I by position.
+  assert.deepEqual(sheet.summary.columns_read, { Accounts: "headings", "Not Active": "position" });
   assert.equal(await dbRow("SELECT id FROM accounts WHERE label='sheet.one@example.invalid'"), null, "a check writes nothing");
   sheet = await upload(true);
   assert.equal(sheet.applied, true);
@@ -2990,6 +2992,18 @@ test("session join logins are encrypted and shown only to the group's own people
   assert.ok(!JSON.stringify(audit).includes("pass-1"), "and the password never reaches the audit log");
 });
 
+// A yes to replacing a portal sheet holds for the sheet it was given about (25 December 2026): it names
+// the sheet in use, as the page's "Replace anyway" does with the id the refusal gave it.
+async function portalYes(batch) {
+  const staged = await dbRow("SELECT sheet FROM portal_uploads WHERE batch_id=?", batch);
+  const inUse = await dbRow("SELECT batch_id FROM portal_uploads WHERE sheet=? AND status='Active' ORDER BY committed_at DESC LIMIT 1", staged?.sheet);
+  const yes = { confirm: true, in_use: inUse?.batch_id ?? null };
+  if (staged?.sheet !== "gigs") return yes;
+  // A gigs file is measured against the students sheet too.
+  const students = await dbRow("SELECT batch_id FROM portal_uploads WHERE sheet='students' AND status='Active' ORDER BY committed_at DESC LIMIT 1");
+  return { ...yes, students_in_use: students?.batch_id ?? null };
+}
+
 test("leaders upload the portal's students and gigs sheets, which replace the last upload and link to our students", async () => {
   await dbExec("DELETE FROM rate_limits");
   current = { id: "owner", email: "owner@example.com" };
@@ -3001,12 +3015,12 @@ test("leaders upload the portal's students and gigs sheets, which replace the la
   const studentsMapping = { ID: "portal_id", Email: "email", "Full Name": "full_name", "Final Status": "final_status", "Total Gigs": "total_gigs" };
   // Since 25 December 2026 a file with clearly fewer rows or graduates than the sheet in use waits for a
   // yes. The small sheets of these older tests replace each other wholesale, so their commits say yes
-  // (confirm: true); the refusal itself has its own test further down.
+  // (portalYes); the refusal itself has its own test further down.
   const send = async (sheet, mapping, rows) => {
     const begun = await (await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" })).json();
     assert.ok(begun.batch, JSON.stringify(begun));
     for (let i = 0; i < rows.length; i += 2) assert.equal((await post({ action: "chunk", batch: begun.batch, rows: rows.slice(i, i + 2) })).status, 200);
-    return (await post({ action: "commit", batch: begun.batch, confirm: true })).json();
+    return (await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).json();
   };
   // A mapping without the key is refused.
   assert.match((await (await post({ action: "begin", sheet: "gigs", mapping: { Title: "title" }, total: 1 })).json()).error, /Map these columns first/);
@@ -3063,7 +3077,7 @@ test("the portal flags a gig as a possible duplicate by its proof, or by its lin
     const begun = await (await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" })).json();
     assert.ok(begun.batch, JSON.stringify(begun));
     assert.equal((await post({ action: "chunk", batch: begun.batch, rows })).status, 200);
-    return (await post({ action: "commit", batch: begun.batch, confirm: true })).json();
+    return (await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).json();
   };
   await send("students", { ID: "portal_id", Email: "email", "Full Name": "full_name" }, [
     { portal_id: "D-1", email: "d1@example.org", full_name: "Dup One" },
@@ -3919,7 +3933,7 @@ test("the quality queue fingerprints proof screenshots and flags one picture beh
       (await portal.POST(new Request("https://test.local/api/portal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))).json();
     const begun = await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" });
     assert.equal((await post({ action: "chunk", batch: begun.batch, rows })).error, undefined);
-    assert.equal((await post({ action: "commit", batch: begun.batch, confirm: true })).error, undefined);
+    assert.equal((await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).error, undefined);
   };
   const send = async (body) =>
     (await qc.POST(new Request("https://test.local/api/portal-qc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))).json();
@@ -3991,7 +4005,7 @@ test("portal gigs waiting for the coach go to the quality team, whose verdict th
     const begun = await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" });
     assert.ok(begun.batch, JSON.stringify(begun));
     assert.equal((await post({ action: "chunk", batch: begun.batch, rows })).error, undefined);
-    const done = await post({ action: "commit", batch: begun.batch, confirm: true });
+    const done = await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) });
     assert.equal(done.error, undefined, done.error);
   };
   const get = async () => (await qc.GET()).json();
@@ -4167,7 +4181,7 @@ test("the Quality Lead and Coach Operations read the gap between the portal's gi
     const begun = await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" });
     assert.ok(begun.batch, JSON.stringify(begun));
     await post({ action: "chunk", batch: begun.batch, rows });
-    const done = await post({ action: "commit", batch: begun.batch, confirm: true });
+    const done = await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) });
     assert.equal(done.error, undefined, done.error);
   };
   const decide = async (id, status) => {
@@ -6030,7 +6044,7 @@ test("a portal row is matched to our student by national ID first, and the ID is
     })).status,
     200,
   );
-  const done = await (await post({ action: "commit", batch: begun.batch, confirm: true })).json();
+  const done = await (await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).json();
   assert.equal(done.linked, 1, "linked by national ID although the email differs");
   const row = await dbRow("SELECT * FROM portal_students WHERE batch_id=? AND portal_id='NID-1'", begun.batch);
   assert.equal(row.student_id, ours.id);
@@ -6053,7 +6067,7 @@ test("a portal row is matched to our student by national ID first, and the ID is
       { portal_id: "NAME-2", email: "elsewhere2@example.org", full_name: named.name, round_code: "SOME_OTHER_GROUP", _cells: [] },
     ],
   });
-  await post({ action: "commit", batch: again.batch, confirm: true });
+  await post({ action: "commit", batch: again.batch, ...(await portalYes(again.batch)) });
   const linkOf = async (id) => (await dbRow("SELECT student_id FROM portal_students WHERE batch_id=? AND portal_id=?", again.batch, id)).student_id;
   assert.equal(await linkOf("ANY-1"), byMail.id, "an email in any column finds the student");
   assert.equal(await linkOf("NAME-1"), named.id, "the same name in the round code's group finds the student");
@@ -6080,7 +6094,7 @@ test("a portal row is matched to our student by national ID first, and the ID is
   // The next upload links that portal student the same way, whatever else it says.
   const third = await (await post({ action: "begin", sheet: "students", mapping: { ID: "portal_id", Email: "email" }, total: 1, file_name: "students.xlsx" })).json();
   await post({ action: "chunk", batch: third.batch, rows: [{ portal_id: "NAME-2", email: "changed@example.org", _cells: [] }] });
-  await post({ action: "commit", batch: third.batch, confirm: true });
+  await post({ action: "commit", batch: third.batch, ...(await portalYes(third.batch)) });
   assert.equal((await dbRow("SELECT student_id FROM portal_students WHERE batch_id=? AND portal_id='NAME-2'", third.batch)).student_id, other.id);
   // And it can be removed.
   assert.equal((await (await post({ action: "unlink", portal_id: "NAME-2" })).json()).ok, true);
@@ -6100,7 +6114,7 @@ test("the Overview and the Dashboard take graduation and gigs from the portal sh
     const begun = await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" });
     assert.ok(begun.batch, JSON.stringify(begun));
     assert.equal((await post({ action: "chunk", batch: begun.batch, rows })).error, undefined);
-    assert.equal((await post({ action: "commit", batch: begun.batch, confirm: true })).error, undefined);
+    assert.equal((await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).error, undefined);
   };
   const pupil = await dbRow(
     `SELECT s.id,s.email,s.group_id FROM students s JOIN groups g ON g.id=s.group_id
@@ -6371,7 +6385,7 @@ test("a coach's Gigs tab lists the portal gigs our QC decided, with links and th
   const send = async (sheet, mapping, rows) => {
     const begun = await (await post({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" })).json();
     await post({ action: "chunk", batch: begun.batch, rows });
-    return (await post({ action: "commit", batch: begun.batch, confirm: true })).json();
+    return (await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) })).json();
   };
   const pupil = await dbRow(
     "SELECT s.id,s.email,s.group_id FROM students s JOIN groups g ON g.id=s.group_id WHERE g.coach='staff-coach' AND s.lifecycle='Active' AND s.email IS NOT NULL AND trim(s.email)<>'' AND g.id NOT LIKE 'DEMO-%' ORDER BY s.id LIMIT 1",
@@ -6743,7 +6757,7 @@ test("an account shows its student's gigs on the portal; a students sheet that s
     const begun = await send({ action: "begin", sheet, mapping, total: rows.length, file_name: sheet + ".xlsx" });
     assert.ok(begun.batch, JSON.stringify(begun));
     assert.equal((await send({ action: "chunk", batch: begun.batch, rows })).error, undefined);
-    const done = await send({ action: "commit", batch: begun.batch, confirm: true });
+    const done = await send({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) });
     assert.equal(done.error, undefined, done.error);
     return done;
   };
@@ -6771,28 +6785,121 @@ test("an account shows its student's gigs on the portal; a students sheet that s
   const page = async () => (await portal.GET(new Request("https://test.local/api/portal"))).json();
   let shown = await page();
   assert.deepEqual([shown.releaseWaiting, shown.canRelease], [done.release_waiting, true], "an account keeper is shown the count and may release");
+  const sheetShown = (await dbRow("SELECT batch_id FROM portal_uploads WHERE sheet='students' AND status='Active'")).batch_id;
+  assert.equal(shown.releaseBatch, sheetShown, "with the students sheet the count was read from");
+  const agreed = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting };
   // A supervisor uploads the sheets but does not keep the accounts: told the count, refused the release.
   await check("staff", { name: "Portal Supervisor", email: "portal-supervisor@example.com", roles: ["Team Supervisor"], team: "Target Team", reason: "Uploads the portal sheets; not an account keeper" });
   const supervisor = { id: "portal-supervisor-login", email: "portal-supervisor@example.com" };
   current = supervisor;
   shown = await page();
   assert.deepEqual([shown.releaseWaiting, shown.canRelease, shown.canUpload], [done.release_waiting, false, true]);
-  assert.match((await send({ action: "release_graduates" })).error, /keep the accounts/);
+  assert.equal(shown.releaseBatch, sheetShown);
+  assert.match((await send(agreed)).error, /keep the accounts/);
   assert.ok((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, "a refusal releases nothing");
   // A coordinator neither uploads nor keeps accounts.
   const coordinator = await dbRow("SELECT id,email FROM users WHERE roles LIKE '%Operations Coordinator%' AND roles NOT LIKE '%Admin%' AND active=1 AND id NOT LIKE 'DEMO-%' LIMIT 1");
   current = { id: coordinator.id, email: coordinator.email };
-  assert.match((await send({ action: "release_graduates" })).error, /uploaded by supervisors/);
-  // The keeper releases: the account goes back to the pool, audited.
+  assert.match((await send(agreed)).error, /uploaded by supervisors/);
   current = { id: "owner", email: "owner@example.com" };
-  const released = await send({ action: "release_graduates" });
+  // What the keeper agreed to is a number, read from one students sheet. Without both, with another
+  // number, or once another students sheet is in use, nothing is released and the keeper is told the
+  // number as it is now.
+  const post = (body) => portal.POST(new Request("https://test.local/api/portal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  const untouched = async (why) => {
+    assert.ok((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, why);
+    assert.equal(Number((await dbRow("SELECT count(*) n FROM audit_events WHERE action='account_freed_graduated'")).n), freedBefore, why);
+  };
+  for (const stale of [{ action: "release_graduates" }, { ...agreed, count: agreed.count + 1 }, { ...agreed, count: String(agreed.count) }, { ...agreed, batch: "PBATCH-not-this-one" }]) {
+    const answer = await post(stale);
+    assert.equal(answer.status, 409, JSON.stringify(stale));
+    const body = await answer.json();
+    assert.deepEqual([body.needs_confirmation, body.waiting, body.batch], [true, agreed.count, sheetShown]);
+    assert.match(body.error, /changed since you were shown it/);
+    await untouched("a release that does not match what was shown releases nothing");
+  }
+  // While the keeper reads the notice, a supervisor uploads the next students sheet, and a second
+  // graduate of the keeper's count is no longer one: the click that follows is about the old sheet.
+  const other = await dbRow("SELECT s.id,s.email FROM students s WHERE s.lifecycle='Active' AND s.group_id NOT LIKE 'DEMO-%' AND s.email IS NOT NULL AND s.id<>? AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.student_id=s.id) AND NOT EXISTS (SELECT 1 FROM service_links l WHERE l.student_id=s.id) AND (SELECT count(*) FROM students x WHERE lower(x.email)=lower(s.email))=1 ORDER BY s.id LIMIT 1", pupil.id);
+  await dbExec("INSERT INTO accounts(id,platform,label,status,credits,student_id) VALUES('ACC-AUDIT-GRAD-2','Kafeel','audit-grad-2@example.com','Available',0,?)", other.id);
+  const two = [{ portal_id: "PT-1", email: pupil.email, full_name: "Tracker", final_status: "Graduated" }, { portal_id: "PT-2", email: other.email, full_name: "Second", final_status: "Graduated" }];
+  await upload("students", studentsMap, two);
+  shown = await page();
+  assert.equal(shown.releaseWaiting, agreed.count + 1, "two graduates hold a place now");
+  const seen = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting };
+  await upload("students", studentsMap, [two[0], { ...two[1], final_status: "Started" }]);
+  let answer = await post(seen);
+  assert.equal(answer.status, 409, "the number shown was read from a sheet that is no longer in use");
+  let fresh = await answer.json();
+  assert.deepEqual([fresh.waiting, fresh.batch === seen.batch], [agreed.count, false], "told the number and the sheet as they are now");
+  await untouched("nothing was released on the old number");
+  assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-AUDIT-GRAD-2'")).student_id, other.id, "the student who is not a graduate any more keeps the account");
+  // Asked again with the new number, the keeper releases: the account goes back to the pool, audited.
+  const released = await send({ action: "release_graduates", batch: fresh.batch, count: fresh.waiting });
   assert.equal(released.error, undefined, released.error);
-  assert.deepEqual([released.released, released.waiting], [done.release_waiting, 0]);
+  assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-AUDIT-GRAD-2'")).student_id, other.id, "only the places that were counted");
+  await dbExec("DELETE FROM accounts WHERE id='ACC-AUDIT-GRAD-2'");
+  assert.deepEqual([released.released, released.waiting], [agreed.count, 0]);
   assert.equal((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, null);
   assert.equal(await dbRow("SELECT id FROM accounts WHERE student_id=?", pupil.id), null);
   assert.ok(await dbRow("SELECT id FROM audit_events WHERE action='account_freed_graduated' AND previous LIKE ?", "%" + pupil.id + "%"), "audited");
   assert.equal((await page()).releaseWaiting, 0);
-  assert.equal((await send({ action: "release_graduates" })).released, 0, "nothing left to release");
+  assert.equal((await send({ action: "release_graduates", batch: fresh.batch, count: 0 })).released, 0, "nothing left to release");
+});
+
+test("two releases of one graduate's place at the same moment return an order's credit once (25 Dec 2026)", async () => {
+  current = { id: "owner", email: "owner@example.com" };
+  const at = new Date().toISOString();
+  const pupil = await dbRow("SELECT s.id,g.coordinator FROM students s JOIN groups g ON g.id=s.group_id WHERE s.lifecycle='Active' AND s.group_id NOT LIKE 'DEMO-%' AND g.coordinator IS NOT NULL ORDER BY s.id LIMIT 1");
+  // An account with 30 of credit left after an order that took 20, still in progress.
+  await dbExec("INSERT INTO accounts(id,platform,label,status,credits,student_id) VALUES('ACC-TWICE-1','Kafeel','twice@example.com','Available',30,?)", pupil.id);
+  await dbExec("INSERT INTO account_orders(id,account_id,student_id,coordinator,status,created_at,updated_at) VALUES('ORD-TWICE-1','ACC-TWICE-1',?,?,'In Progress',?,?)", pupil.id, pupil.coordinator, at, at);
+  await dbExec("INSERT INTO account_credit_ledger(id,account_id,delta,balance_after,reason,actor,created_at) VALUES('CR-TWICE-1','ACC-TWICE-1',-20,30,'Order placed [order ORD-TWICE-1]','owner',?)", at);
+  await build({
+    entryPoints: ["lib/service-followup.ts"],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    outfile: join(testDirectory, "followup.mjs"),
+    plugins: [
+      supabaseAuthMock,
+      {
+        name: "test-bindings",
+        setup(b) {
+          b.onResolve({ filter: /^(cloudflare:workers|next\/headers)$/ }, (a) => ({ path: a.path, namespace: "mock" }));
+          b.onLoad({ filter: /.*/, namespace: "mock" }, (a) => ({
+            contents: a.path === "cloudflare:workers" ? "export const env=globalThis.__testEnv" : "export const headers=async()=>globalThis.__testHeaders()",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  const mod = await import(pathToFileURL(join(testDirectory, "followup.mjs")).href);
+  const place = { account_id: "ACC-TWICE-1", label: "twice@example.com", student_id: pupil.id };
+  const keeper = { id: "owner" };
+  try {
+    // Two keepers press Release at the same moment: both read the order while it is still open, and
+    // both worked out the same 20 to give back. Then each saves.
+    const one = await mod.prepareGraduateRelease(place, keeper);
+    const two = await mod.prepareGraduateRelease(place, keeper);
+    await one.run();
+    await two.run();
+    assert.equal(Number((await dbRow("SELECT credits FROM accounts WHERE id='ACC-TWICE-1'")).credits), 50, "the order's 20 came back once, not twice");
+    const refunds = await dbRows("SELECT delta,balance_after FROM account_credit_ledger WHERE account_id='ACC-TWICE-1' AND reason LIKE 'Refund:%'");
+    assert.deepEqual(refunds.map((r) => [Number(r.delta), Number(r.balance_after)]), [[20, 50]], "one refund line");
+    const order = await dbRow("SELECT status,cancelled_at,note FROM account_orders WHERE id='ORD-TWICE-1'");
+    assert.equal(order.status, "Cancelled");
+    assert.ok(Number.isFinite(Date.parse(order.cancelled_at)), "the cancel time reads as a time");
+    assert.equal(order.note.split("Closed:").length, 2, "the order is closed once");
+    assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-TWICE-1'")).student_id, null, "the place is free");
+    // A third save, long after, changes nothing either.
+    await (await mod.prepareGraduateRelease(place, keeper)).run();
+    assert.equal(Number((await dbRow("SELECT credits FROM accounts WHERE id='ACC-TWICE-1'")).credits), 50);
+  } finally {
+    // The credit history cannot be deleted, so the account stays, off the system.
+    await dbExec("UPDATE accounts SET status='Retired' WHERE id='ACC-TWICE-1'");
+  }
 });
 
 test("a portal sheet that would take records away is held for a yes, and each upload records what it changed (25 Dec 2026)", async () => {
@@ -6811,7 +6918,7 @@ test("a portal sheet that would take records away is held for a yes, and each up
   const twenty = Array.from({ length: 20 }, (_, i) => pupil(i + 1, i < 2 ? "Graduated" : "Started"));
   // The sheet in use, set up with a yes: it replaces the earlier tests' sheet wholesale.
   let batch = await stage("students", studentsMap, twenty);
-  assert.equal((await post({ action: "commit", batch, confirm: true })).status, 200);
+  assert.equal((await post({ action: "commit", batch, ...(await portalYes(batch)) })).status, 200);
   const inUse = batch;
 
   // Two students fewer (10%), and one graduate who no longer is: nothing is replaced.
@@ -6821,8 +6928,9 @@ test("a portal sheet that would take records away is held for a yes, and each up
   assert.equal(answer.status, 409);
   let body = await answer.json();
   assert.equal(body.needs_confirmation, true);
+  assert.equal(body.in_use, inUse, "the refusal names the sheet the reasons are about");
   assert.deepEqual(body.changes, { first: false, rows_before: 20, rows_now: 18, missing_now: 2, graduates_now: 1, graduates_before: 2, no_longer_graduated: 1 });
-  assert.deepEqual(body.reasons.map((r) => r.code), ["rows", "graduates", "ungraduated"]);
+  assert.deepEqual(body.reasons.map((r) => r.code), ["rows", "missing", "graduates", "ungraduated"]);
   assert.ok(body.reasons.every((r) => typeof r.text === "string" && r.text.length > 20), "each reason is a sentence");
   assert.equal((await dbRow("SELECT status FROM portal_uploads WHERE batch_id=?", inUse)).status, "Active", "the sheet in use stays");
   assert.equal(Number((await dbRow("SELECT count(*) n FROM portal_students WHERE batch_id=?", inUse)).n), 20);
@@ -6832,22 +6940,47 @@ test("a portal sheet that would take records away is held for a yes, and each up
     "the staged upload survives the refusal",
   );
   assert.equal(await dbRow("SELECT id FROM audit_events WHERE action='Portal sheet uploaded' AND entity_id=?", batch), null, "a refusal writes nothing");
-  // Only a real yes counts: the word in quotes is not one.
-  assert.equal((await post({ action: "commit", batch, confirm: "true" })).status, 409);
+  // Only a real yes counts: the word in quotes is not one, and neither is a yes that does not say
+  // which sheet it is about.
+  assert.equal((await post({ action: "commit", batch, confirm: "true", in_use: inUse })).status, 409);
+  assert.equal((await post({ action: "commit", batch, confirm: true })).status, 409);
+  assert.equal((await post({ action: "commit", batch, confirm: true, in_use: null })).status, 409);
   const meanwhile = await (await portal.GET(new Request("https://test.local/api/portal"))).json();
   assert.equal(meanwhile.active.students.batch_id, inUse, "the page still reads the sheet in use");
   assert.equal(meanwhile.students.length, 20);
-  // "Replace anyway": the same batch, confirmed.
-  answer = await post({ action: "commit", batch, confirm: true });
+  // While this person reads the reasons, someone else's upload comes into use: the same 20 students,
+  // one more of them Graduated. It takes nothing away, so it replaces at once.
+  const held = batch;
+  current = { id: "portal-supervisor-login", email: "portal-supervisor@example.com" };
+  const theirs = await stage("students", studentsMap, twenty.map((r, i) => (i === 2 ? { ...r, final_status: "Graduated" } : r)));
+  assert.equal((await post({ action: "commit", batch: theirs })).status, 200);
+  current = { id: "owner", email: "owner@example.com" };
+  // "Replace anyway" was about the sheet that is gone: refused again, with the reasons worked out
+  // against the sheet in use now, and nothing replaced.
+  answer = await post({ action: "commit", batch: held, confirm: true, in_use: inUse });
+  assert.equal(answer.status, 409);
+  body = await answer.json();
+  assert.deepEqual([body.needs_confirmation, body.changed, body.in_use], [true, true, theirs]);
+  assert.match(body.error, /sheet in use changed/);
+  assert.deepEqual(body.changes, { first: false, rows_before: 20, rows_now: 18, missing_now: 2, graduates_now: 1, graduates_before: 3, no_longer_graduated: 2 });
+  assert.deepEqual(
+    [(await dbRow("SELECT status FROM portal_uploads WHERE batch_id=?", theirs)).status, Number((await dbRow("SELECT count(*) n FROM portal_students WHERE batch_id=? AND lower(trim(final_status))='graduated'", theirs)).n)],
+    ["Active", 3],
+    "the other person's sheet is still the one in use, whole",
+  );
+  assert.equal((await dbRow("SELECT status FROM portal_uploads WHERE batch_id=?", held)).status, "Staging", "and the held upload is still held");
+  // The yes to what was just shown goes through.
+  batch = held;
+  answer = await post({ action: "commit", batch, confirm: true, in_use: body.in_use });
   assert.equal(answer.status, 200);
   body = await answer.json();
   assert.deepEqual([body.rows, body.skipped, body.changes.missing_now], [18, 0, 2]);
-  assert.equal(await dbRow("SELECT id FROM portal_uploads WHERE batch_id=?", inUse), null, "the replaced sheet is gone");
+  assert.equal(await dbRow("SELECT id FROM portal_uploads WHERE batch_id=?", theirs), null, "the replaced sheet is gone");
   assert.equal(Number((await dbRow("SELECT count(*) n FROM portal_students")).n), 18);
   // The audit row carries the figures: counts only.
   let audit = JSON.parse((await dbRow("SELECT value FROM audit_events WHERE action='Portal sheet uploaded' AND entity_id=?", batch)).value);
-  assert.deepEqual(audit.changes, { first: false, rows_before: 20, rows_now: 18, missing_now: 2, graduates_now: 1, graduates_before: 2, no_longer_graduated: 1 });
-  assert.deepEqual(audit.confirmed, ["rows", "graduates", "ungraduated"]);
+  assert.deepEqual(audit.changes, { first: false, rows_before: 20, rows_now: 18, missing_now: 2, graduates_now: 1, graduates_before: 3, no_longer_graduated: 2 });
+  assert.deepEqual(audit.confirmed, ["rows", "missing", "graduates", "ungraduated"]);
   assert.equal(audit.skipped, 0);
   assert.ok(!JSON.stringify(audit).includes("Compared"), "no names in the record");
 
@@ -6862,19 +6995,66 @@ test("a portal sheet that would take records away is held for a yes, and each up
   audit = JSON.parse((await dbRow("SELECT value FROM audit_events WHERE action='Portal sheet uploaded' AND entity_id=?", batch)).value);
   assert.deepEqual([audit.skipped, audit.confirmed, audit.changes.rows_now], [2, undefined, 19]);
 
+  // A file of the same size that holds other students: two of the 19 in use are gone and two others
+  // came. The row count says nothing; the IDs do.
+  const swapped = nineteen.slice(0, 19).map((r, i) => (i >= 16 && i < 18 ? pupil(40 + i, "Started") : r));
+  batch = await stage("students", studentsMap, swapped);
+  answer = await post({ action: "commit", batch });
+  assert.equal(answer.status, 409);
+  body = await answer.json();
+  assert.deepEqual([body.reasons.map((r) => r.code), body.changes.rows_before, body.changes.rows_now, body.changes.missing_now], [["missing"], 19, 19, 2]);
+  assert.match(body.reasons[0].text, /2 of the 19 students/);
+  assert.equal((await (await post({ action: "cancel", batch })).json()).ok, true);
+  assert.equal(Number((await dbRow("SELECT count(*) n FROM portal_students")).n), 19, "the students sheet in use is as it was");
+
   // The gigs sheet: fewer gigs asks too, and cancelling clears what was staged.
   const gigsMap = { ID: "portal_gig_id", "Student ID": "portal_student_id", Title: "title" };
   const gig = (i, student) => ({ portal_gig_id: "CMP-G" + i, portal_student_id: student, title: "Gig " + i });
   const ten = Array.from({ length: 10 }, (_, i) => gig(i + 1, i < 7 ? "CMP-1" : "NOT-IN-THE-STUDENTS-SHEET"));
   batch = await stage("gigs", gigsMap, ten);
-  assert.equal((await post({ action: "commit", batch, confirm: true })).status, 200);
+  assert.equal((await post({ action: "commit", batch, ...(await portalYes(batch)) })).status, 200);
   batch = await stage("gigs", gigsMap, ten.slice(0, 5));
   answer = await post({ action: "commit", batch });
   assert.equal(answer.status, 409);
   body = await answer.json();
-  assert.deepEqual([body.reasons.map((r) => r.code), body.changes.missing_now, body.changes.rows_before, body.changes.rows_now], [["rows"], 5, 10, 5]);
+  // Half the gigs, and one of the two students the gigs in use belong to has none in this file.
+  assert.deepEqual([body.reasons.map((r) => r.code), body.changes.missing_now, body.changes.rows_before, body.changes.rows_now], [["rows", "missing"], 5, 10, 5]);
+  assert.deepEqual([body.changes.named_before, body.changes.named_missing, body.changes.orphans_before, body.changes.orphans_now], [2, 1, 3, 0]);
   assert.equal((await (await post({ action: "cancel", batch })).json()).ok, true);
   assert.equal(Number((await dbRow("SELECT count(*) n FROM portal_gigs")).n), 10, "the gigs sheet in use is as it was");
+  // The same ten gigs with the Student ID column mapped to the wrong column: every row is there, and
+  // none of them belongs to a student of the students sheet.
+  batch = await stage("gigs", gigsMap, ten.map((g, i) => ({ ...g, portal_student_id: "Title " + i })));
+  answer = await post({ action: "commit", batch });
+  assert.equal(answer.status, 409);
+  body = await answer.json();
+  assert.deepEqual(body.reasons.map((r) => r.code), ["missing", "orphans"]);
+  assert.deepEqual(
+    [body.changes.rows_before, body.changes.rows_now, body.changes.missing_now, body.changes.named_before, body.changes.named_missing, body.changes.orphans_before, body.changes.orphans_now],
+    [10, 10, 0, 2, 2, 3, 10],
+  );
+  // A gigs file is measured against the students sheet as well, so its yes names both sheets: when
+  // the students sheet is replaced meanwhile, the yes is about figures that no longer hold.
+  const gigsHeld = batch;
+  const seen = { in_use: body.in_use, students_in_use: body.students_in_use };
+  assert.equal(seen.students_in_use, (await dbRow("SELECT batch_id FROM portal_uploads WHERE sheet='students' AND status='Active'")).batch_id);
+  assert.equal((await post({ action: "commit", batch: gigsHeld, confirm: true, in_use: seen.in_use })).status, 409, "a yes that names only the gigs sheet");
+  batch = await stage("students", studentsMap, nineteen.slice(0, 19));
+  assert.equal((await post({ action: "commit", batch })).status, 200, "the same students again: replaced at once");
+  answer = await post({ action: "commit", batch: gigsHeld, confirm: true, ...seen });
+  assert.equal(answer.status, 409);
+  body = await answer.json();
+  assert.deepEqual([body.changed, body.in_use, body.students_in_use], [true, seen.in_use, batch], "asked again, against the students sheet in use now");
+  assert.equal(Number((await dbRow("SELECT count(*) n FROM portal_gigs WHERE batch_id=?", seen.in_use)).n), 10, "the gigs sheet in use is untouched");
+  batch = gigsHeld;
+  assert.equal((await (await post({ action: "cancel", batch })).json()).ok, true);
+  // The next export of the same gigs, no worse matched than the one in use, replaces at once.
+  batch = await stage("gigs", gigsMap, [...ten, gig(11, "CMP-2")]);
+  answer = await post({ action: "commit", batch });
+  assert.equal(answer.status, 200, "three unmatched gigs of eleven is a smaller share than three of ten");
+  assert.equal((await dbRow("SELECT status FROM portal_uploads WHERE batch_id=?", batch)).status, "Active");
+  batch = await stage("gigs", gigsMap, ten);
+  assert.equal((await post({ action: "commit", batch, ...(await portalYes(batch)) })).status, 200);
 
   // The two sheets are checked against each other: gigs whose student the
   // students sheet does not have, and how far apart the two were uploaded.

@@ -3,12 +3,15 @@
 //   A Account (email) · B Password · C Coordinator · D Account on (platform)
 //   E Active or Not · F Credits available · G Pending credit · H Comments
 //   I (optional) a newer password, which wins when filled.
-// Since 25 December 2026 a tab whose first row holds these headers is read by
-// header, so a column added or moved in the workbook does not shift every
-// value into the wrong field (a credit read as a state, a comment as a
-// password). Rows sent without a header row are read by position, as before;
-// the "Not Active" tab has no header over its email column, which is then the
-// column just before Password.
+// Since 25 December 2026 a tab whose first row holds exactly these headings is
+// read by heading, so a column added or moved in the workbook does not shift
+// every value into the wrong field (a credit read as a state, a comment as a
+// password). The headings must leave no doubt: each field once, and no other
+// column that speaks of a password. Anything less, and every tab sent without
+// a heading row, is read by position, A to I, exactly as before: a heading
+// that is merely similar must never decide which cell is stored as the
+// password, or put a password where a comment goes. The "Not Active" tab has
+// no heading over its email column, so it is read by position.
 // One account is one email on one platform, with the same stable id the first
 // import used, so uploading the sheet again updates rather than duplicates.
 
@@ -55,47 +58,38 @@ const HEADERS: Record<Exclude<keyof AccountColumns, "newer">, string[]> = {
   comments: ["comments", "comment", "notes", "ملاحظات"],
 };
 
+// A second password column goes by one of these and nothing looser.
+const NEWER_HEADERS = ["new password", "newer password", "updated password", "password new", "password 2", "new pass", "كلمة السر الجديدة", "كلمة المرور الجديدة", "الباسورد الجديد"];
+/** A heading that speaks of a password, in any wording. */
+const saysPassword = (key: string) => /pass|كلمة|كلمه|باسورد|السر/.test(key);
+
 /**
- * Where each field is, read from a tab's first row; null when the row is not a
- * header row, and the usual positions apply. A header row has a Password
- * heading, at least two more of the known headings, and no email in it.
- * A field whose heading the row lacks keeps its usual position when no known
- * heading sits there (the workbook as it is today reads the same as before),
- * and is left empty (-1) when one does: a known column is never read as two
- * fields. Two fields have no dependable heading: the email column, untitled on
- * the "Not Active" tab, is the untitled column just before Password; and the
- * newer password is a second heading that says password, or else the untitled
- * column straight after Comments.
+ * Where each field is, read from a tab's first row; null when the row is not
+ * unmistakably the accounts headings, and the tab is read by position.
+ *
+ * Unmistakable means: no email in the row; each of the eight fields named by
+ * exactly one known heading; at most one known "new password" heading; and no
+ * other heading that speaks of a password ("Old password", "Recovery
+ * Password"). Other columns the app does not know may sit anywhere. The newer
+ * password is its known heading, or else the untitled column straight after
+ * Comments when Comments is the last heading of the row, which is where the
+ * usual layout keeps it; an untitled column anywhere else is not read.
  */
 export function accountSheetColumns(firstRow: unknown[] | undefined | null): AccountColumns | null {
   const keys = (firstRow || []).map(headerKey);
   if (keys.some((k) => k.includes("@"))) return null;
-  const find = (field: keyof typeof HEADERS) => keys.findIndex((k) => HEADERS[field].includes(k));
-  const password = find("password");
-  if (password < 0) return null;
-  const columns: AccountColumns = {
-    account: find("account"),
-    password,
-    owner: find("owner"),
-    platform: find("platform"),
-    state: find("state"),
-    credits: find("credits"),
-    pending: find("pending"),
-    comments: find("comments"),
-    newer: -1,
-  };
-  const known = (Object.keys(HEADERS) as (keyof typeof HEADERS)[]).filter((f) => f !== "password" && columns[f] >= 0).length;
-  if (known < 2) return null;
-  const taken = new Set(Object.values(columns).filter((i) => i >= 0));
-  const place = (field: keyof AccountColumns, index: number) => {
-    if (columns[field] >= 0 || index < 0 || taken.has(index)) return;
-    columns[field] = index;
-    taken.add(index);
-  };
-  if (password > 0 && !keys[password - 1]) place("account", password - 1);
-  place("newer", keys.findIndex((k, i) => !taken.has(i) && /password|كلمة|باسورد/.test(k)));
-  if (columns.comments >= 0 && !keys[columns.comments + 1]) place("newer", columns.comments + 1);
-  for (const field of Object.keys(accountColumnsByPosition) as (keyof AccountColumns)[]) place(field, accountColumnsByPosition[field]);
+  const columns: AccountColumns = { account: -1, password: -1, owner: -1, platform: -1, state: -1, credits: -1, pending: -1, comments: -1, newer: -1 };
+  for (const field of Object.keys(HEADERS) as (keyof typeof HEADERS)[]) {
+    const found = keys.flatMap((k, i) => (HEADERS[field].includes(k) ? [i] : []));
+    if (found.length !== 1) return null;
+    columns[field] = found[0];
+  }
+  const newer = keys.flatMap((k, i) => (NEWER_HEADERS.includes(k) ? [i] : []));
+  if (newer.length > 1) return null;
+  if (keys.some((k, i) => i !== columns.password && i !== newer[0] && saysPassword(k))) return null;
+  const afterComments = columns.comments + 1;
+  if (newer.length) columns.newer = newer[0];
+  else if (keys.slice(afterComments).every((k) => !k)) columns.newer = afterComments;
   return columns;
 }
 
@@ -144,8 +138,9 @@ export async function accountId(email: string, platform: string) {
 /**
  * Raw sheet rows (each an array of cell texts, header row included or not)
  * into accounts. Returns the accounts and what was skipped, by reason.
- * A header row among the rows sets where the fields are for the rows after it
- * on the same tab; a tab sent without one is read by position.
+ * A heading row that leaves no doubt (accountSheetColumns) sets where the
+ * fields are for the rows after it on the same tab; every other tab is read by
+ * position. `layout` says which way each tab was read, for the keeper to see.
  */
 export async function readAccountRows(rows: { sheet: string; cells: string[] }[]) {
   const skipped: Record<string, number> = {};
@@ -153,15 +148,22 @@ export async function readAccountRows(rows: { sheet: string; cells: string[] }[]
   const spell = new Map<string, string>();
   const clean = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
   // Each row with the columns of its tab; header rows are taken out here.
-  const layout = new Map<string, AccountColumns>();
+  const columns = new Map<string, AccountColumns>();
+  const layout = new Map<string, "headings" | "position">();
   const read: { sheet: string; cells: string[]; at: AccountColumns }[] = [];
   for (const { sheet, cells } of rows) {
+    const first = !layout.has(sheet);
     const header = accountSheetColumns(cells);
     if (header) {
-      layout.set(sheet, header);
+      columns.set(sheet, header);
+      layout.set(sheet, "headings");
       continue;
     }
-    read.push({ sheet, cells, at: layout.get(sheet) || accountColumnsByPosition });
+    if (first) layout.set(sheet, "position");
+    // A tab's first row that speaks of a password and holds no email is its
+    // heading row, though not one clear enough to read by: left out, not read as an account.
+    if (first && !cells.some((c) => clean(c).includes("@")) && cells.some((c) => saysPassword(headerKey(c)))) continue;
+    read.push({ sheet, cells, at: columns.get(sheet) || accountColumnsByPosition });
   }
   const cell = (cells: string[], index: number) => (index < 0 ? "" : clean(cells[index]));
   for (const { cells, at } of read) {
@@ -212,5 +214,5 @@ export async function readAccountRows(rows: { sheet: string; cells: string[] }[]
       sheet,
     });
   }
-  return { accounts: [...out.values()], skipped, repeated };
+  return { accounts: [...out.values()], skipped, repeated, layout: Object.fromEntries(layout) };
 }

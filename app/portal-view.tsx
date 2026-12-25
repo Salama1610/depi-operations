@@ -24,7 +24,10 @@ type Row = Record<string, any>;
 type Draft = { sheet: PortalSheet; fileName: string; headers: string[]; rows: Row[]; mapping: Record<string, string>; nidColumn: string | null };
 // An upload whose rows are all in, waiting for the person's yes: it would take
 // records away from the sheet in use (25 December 2026).
-type Held = { batch: string; sheet: PortalSheet; changes: Row; reasons: { code: string; text: string }[] };
+// `inUse` is the sheet the reasons were worked out against: "Replace anyway"
+// sends it back, so a yes never applies to a sheet the person was not shown.
+// For a gigs file the students sheet in use goes with it: the file is measured against both.
+type Held = { batch: string; sheet: PortalSheet; changes: Row; reasons: { code: string; text: string }[]; inUse: string | null; studentsInUse: string | null; changed?: boolean };
 
 const CHUNK = 800;
 
@@ -153,6 +156,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
   const [shown, setShown] = useState(100);
   const [held, setHeld] = useState<Held | null>(null);
   const [releaseAsked, setReleaseAsked] = useState(false);
+  const [releaseChanged, setReleaseChanged] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function load() {
@@ -218,7 +222,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         // The file would take records away: its rows stay staged, and the
         // person reads why before replacing the sheet or cancelling.
         if (e?.answer?.needs_confirmation) {
-          setHeld({ batch, sheet: draft.sheet, changes: e.answer.changes || {}, reasons: e.answer.reasons || [] });
+          setHeld({ batch, sheet: draft.sheet, changes: e.answer.changes || {}, reasons: e.answer.reasons || [], inUse: e.answer.in_use ?? null, studentsInUse: e.answer.students_in_use ?? null });
           return;
         }
         throw e;
@@ -251,14 +255,18 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
     setBusy(true);
     setError("");
     try {
-      if (replace) await finish(held.sheet, await call({ action: "commit", batch: held.batch, confirm: true }, t("The upload failed.")));
+      if (replace) await finish(held.sheet, await call({ action: "commit", batch: held.batch, confirm: true, in_use: held.inUse, students_in_use: held.studentsInUse }, t("The upload failed.")));
       else {
         await call({ action: "cancel", batch: held.batch }, t("The upload failed.")).catch(() => {});
         setHeld(null);
         setDraft(null);
       }
     } catch (e: any) {
-      setError(e.message);
+      // Someone else's upload came into use while this one waited: the
+      // reasons are worked out again against it, and the person is asked again.
+      if (e?.answer?.needs_confirmation)
+        setHeld({ ...held, changes: e.answer.changes || {}, reasons: e.answer.reasons || [], inUse: e.answer.in_use ?? null, studentsInUse: e.answer.students_in_use ?? null, changed: true });
+      else setError(e.message);
     } finally {
       setBusy(false);
     }
@@ -269,12 +277,23 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
     setBusy(true);
     setError("");
     try {
-      const done = await call({ action: "release_graduates" }, t("The accounts were not released."));
+      // The number the keeper was shown goes with the request, and the students
+      // sheet it was read from: the server releases only if both still hold.
+      const done = await call({ action: "release_graduates", batch: data?.releaseBatch ?? null, count: Number(data?.releaseWaiting || 0) }, t("The accounts were not released."));
       setNotice(t("{v0} account places released: they are back in the pool.", { v0: done.released }));
       setReleaseAsked(false);
+      setReleaseChanged(false);
       await load();
     } catch (e: any) {
-      setError(e.message);
+      if (e?.answer?.needs_confirmation) {
+        // Nothing was released. The new number is read, and the keeper is asked again.
+        setReleaseChanged(true);
+        if (!Number(e.answer.waiting)) {
+          setReleaseAsked(false);
+          setNotice(t("No account places are waiting to be released any more. Nothing was released."));
+        }
+        await load();
+      } else setError(e.message);
     } finally {
       setBusy(false);
     }
@@ -370,7 +389,13 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         ? t("This file has {v0} graduates; the sheet in use has {v1}.", { v0: h.changes.graduates_now ?? 0, v1: h.changes.graduates_before ?? 0 })
         : r.code === "ungraduated"
           ? t("{v0} students who are Graduated in the sheet in use are not Graduated in this file, or are not in it.", { v0: h.changes.no_longer_graduated })
-          : r.text;
+          : r.code === "missing"
+            ? h.sheet === "students"
+              ? t("{v0} of the {v1} students in the sheet in use are not in this file. That is more than 5%.", { v0: h.changes.missing_now, v1: h.changes.rows_before })
+              : t("{v0} of the {v1} students who have gigs in the sheet in use have none in this file. That is more than 5%.", { v0: h.changes.named_missing, v1: h.changes.named_before })
+            : r.code === "orphans"
+              ? t("{v0} of this file's {v1} gigs name a student who is not in the students sheet, a larger share than in the sheet in use. Check that the right column is mapped to Student ID, or upload the students sheet of the same export first.", { v0: h.changes.orphans_now, v1: h.changes.rows_now })
+              : r.text;
   const waiting = Number(data?.releaseWaiting || 0);
   const apart = Number(data?.sheetCheck?.apart_hours || 0);
   const orphans = Number(data?.sheetCheck?.orphan_gigs || 0);
@@ -419,14 +444,15 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
           {!data?.canRelease ? (
             <small>{t("An account keeper releases them.")}</small>
           ) : !releaseAsked ? (
-            <button type="button" className="small-btn" disabled={busy} onClick={() => setReleaseAsked(true)}>{t("Release their accounts…")}</button>
+            <button type="button" className="small-btn" disabled={busy} onClick={() => { setReleaseChanged(false); setReleaseAsked(true); }}>{t("Release their accounts…")}</button>
           ) : (
             <>
+              {releaseChanged && <strong>{t("The students sheet or the number changed since you were shown it, and nothing was released. The number is now {v0}.", { v0: waiting })}</strong>}
               <span>
                 {t("Releasing {v0} account places: these students' open orders are cancelled, the credit of those orders goes back to the accounts, and the accounts go back to the pool for other students. This is not undone from here.", { v0: waiting })}
               </span>
               <button type="button" className="primary small" disabled={busy} onClick={releaseGraduates}>{t("Release {v0} account places", { v0: waiting })}</button>
-              <button type="button" className="small-btn" disabled={busy} onClick={() => setReleaseAsked(false)}>{t("Cancel")}</button>
+              <button type="button" className="small-btn" disabled={busy} onClick={() => { setReleaseAsked(false); setReleaseChanged(false); }}>{t("Cancel")}</button>
             </>
           )}
         </div>
@@ -447,14 +473,15 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         <div className="panel portal-mapping">
           <div className="portal-mapping-head">
             <strong>{held.sheet === "students" ? t("Students sheet") : t("Gigs sheet")}: {draft?.fileName}</strong>
-            <small>{t("Nothing has been replaced yet. This file would take records away from the sheet in use:")}</small>
+            <small>{t("Nothing has been replaced yet. Read this before the file replaces the sheet in use:")}</small>
+            {held.changed && <strong>{t("The sheet in use changed while you were deciding: someone uploaded another one. Nothing was replaced. These are the reasons against the sheet in use now.")}</strong>}
           </div>
           <div className="form-error" role="alert">
             <ul style={{ margin: 0, paddingInlineStart: 18 }}>
               {held.reasons.map((r) => (
                 <li key={r.code}>{reasonText(held, r)}</li>
               ))}
-              {Number(held.changes.missing_now) > 0 && (
+              {Number(held.changes.missing_now) > 0 && !(held.sheet === "students" && held.reasons.some((r) => r.code === "missing")) && (
                 <li>
                   {held.sheet === "students"
                     ? t("{v0} students in the sheet in use are not in this file.", { v0: held.changes.missing_now })

@@ -102,6 +102,8 @@ export async function POST(req: Request) {
       skipped: read.skipped,
       only_in_app: [...live].filter((id) => !ids.has(id)).length,
       differs_from_sheet: differences.length,
+      // Which way each tab's columns were read: by its headings, or A to I by position.
+      columns_read: read.layout,
     };
     if (x.apply === true) {
       // Saves of about 150 statements, each ending on an account boundary.
