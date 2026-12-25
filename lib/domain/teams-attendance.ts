@@ -89,10 +89,13 @@ export function teamsPeople(text: string) {
  * the same order (reduced the Arabic-aware way), and that name is no other
  * student's of the group.
  *
- * A name that has a student's words only in another order ("Fathy, Mona
- * Samir" for Mona Samir Fathy) marks nobody by itself: "Ali Mohamed Ahmed" is
- * another person's name than "Mohamed Ahmed Ali", and both can be real
- * (25 December 2026). It is listed with the students it might be, for the
+ * Teams' own "Family, Given" form is read as "Given Family": "Fathy, Mona
+ * Samir" is Mona Samir Fathy when exactly one student has that name. The
+ * comma says which part is the family name, so nothing is guessed.
+ *
+ * Any other name that has a student's words only in another order marks
+ * nobody by itself: "Ali Mohamed Ahmed" is another person's name than
+ * "Mohamed Ahmed Ali", and both can be real (25 December 2026). It is listed with the students it might be, for the
  * person to tick by hand. So is a name that two students of the group share
  * (until 25 December 2026 one such line marked both Present). A line is not
  * listed when every student it might be was found already. A name of three
@@ -140,7 +143,11 @@ export function matchTeamsAttendance(text: string, roster: TeamsStudent[]) {
       continue;
     }
     const exact = byExact.get(nameExactKey(p.name)) || [];
+    // "Family, Given" turned round, when the line has exactly one comma.
+    const parts = p.name.replace(/\([^)]*\)/g, " ").split(",");
+    const turned = !exact.length && parts.length === 2 ? byExact.get(nameExactKey(parts[1] + " " + parts[0])) || [] : [];
     if (exact.length === 1) here.add(exact[0]);
+    else if (turned.length === 1) here.add(turned[0]);
     else {
       const fits = exact.length ? exact : byWords.get(nameWordsKey(p.name)) || [];
       if (fits.length) maybe.push({ name: p.name, fits });

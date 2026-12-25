@@ -235,10 +235,10 @@ test("a Teams attendance report is matched by email and by name as written; a na
     "Someone Else\t12/20/26, 7:05:00 PM\t12/20/26, 8:00:00 PM\t55m\tsomeone@example.org\tAttendee",
   ].join("\r\n");
   const result = matchTeamsAttendance(report, roster);
-  assert.deepEqual(result.present, ["S1", "S4"]);
+  // "Fathy, Mona Samir (Guest)" is Teams' family-name-first form of S2's name.
+  assert.deepEqual(result.present, ["S1", "S2", "S4"]);
   // The students not found are named, and so are the people in the file who matched nobody.
   assert.deepEqual(result.missing, [
-    { id: "S2", name: "Mona Samir Fathy" },
     { id: "S3", name: "فاطمة الزهراء مصطفى" },
     // A name of three letters is too short to trust, as before.
     { id: "S5", name: "Ali" },
@@ -249,7 +249,13 @@ test("a Teams attendance report is matched by email and by name as written; a na
     ["Example Coach", "Someone Else", "Ali", "guest.person@example.net"],
     "the summary lines are not people, a person listed twice is named once, and the rows after the blank line are read",
   );
-  assert.deepEqual(result.ambiguous, [{ name: "Fathy, Mona Samir (Guest)", might_be: ["Mona Samir Fathy"] }], "listed to tick by hand, with who it might be");
+  assert.deepEqual(result.ambiguous, [], "the family-name-first form needs no hand tick");
+  // The same words in another order without the comma mark nobody and are listed, with who it might be.
+  const shuffled = matchTeamsAttendance("Name\nFathy Mona Samir\n", roster);
+  assert.deepEqual(shuffled.present, []);
+  assert.deepEqual(shuffled.ambiguous, [{ name: "Fathy Mona Samir", might_be: ["Mona Samir Fathy"] }]);
+  // A comma that does not turn into one student's name in order is not trusted either.
+  assert.deepEqual(matchTeamsAttendance("Name\tEmail\nSamir, Fathy Mona\t\n", roster).present, []);
 
   // A plain list of names, with no heading line.
   const plain = matchTeamsAttendance("Nour Adel Hana\nفاطمه الزهراء مصطفي\nMeeting title\tSomething\n", roster);
@@ -293,13 +299,16 @@ test("a name that fits more than one student, or fits one only in another order,
   // Both in the file, each as written: both attended.
   assert.deepEqual(matchTeamsAttendance("Name\nMohamed Ahmed Ali\nAhmed Mohamed Ali\n", roster).present, ["A1", "A2"]);
   // A third order of the same words fits both: neither is marked, and the name is listed to tick by hand.
-  result = matchTeamsAttendance("Name\tEmail\nAli, Ahmed Mohamed (Guest)\t\nTarek Samy Youssef\t\n", roster);
+  result = matchTeamsAttendance("Name\tEmail\nAli Ahmed Mohamed (Guest)\t\nTarek Samy Youssef\t\n", roster);
   assert.deepEqual(result.present, [], "a name in another order marks nobody, even when it fits one student");
   assert.deepEqual(result.ambiguous, [
-    { name: "Ali, Ahmed Mohamed (Guest)", might_be: ["Mohamed Ahmed Ali", "Ahmed Mohamed Ali"] },
+    { name: "Ali Ahmed Mohamed (Guest)", might_be: ["Mohamed Ahmed Ali", "Ahmed Mohamed Ali"] },
     { name: "Tarek Samy Youssef", might_be: ["Youssef Tarek Samy"] },
   ]);
   assert.deepEqual(result.unmatched, []);
+  // Written family name first with a comma, it is exactly one of the pair: only that one attended.
+  result = matchTeamsAttendance("Name\tEmail\nAli, Ahmed Mohamed (Guest)\t\n", roster);
+  assert.deepEqual([result.present, result.ambiguous], [["A2"], []]);
   // A student found by their name as written needs no tick for another line in another order.
   result = matchTeamsAttendance("Name\tEmail\nYoussef Tarek Samy\t\nTarek Samy Youssef\t\n", roster);
   assert.deepEqual([result.present, result.ambiguous], [["C1"], []]);
