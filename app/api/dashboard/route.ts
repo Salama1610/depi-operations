@@ -2,6 +2,7 @@ import { failure } from "@/lib/errors";
 import { actor, all, notRevoked, permit, rateLimit, refuseDemo } from "@/lib/server";
 import { portalFiguresByStudent, withTrackGraduates } from "@/lib/domain/portal-figures";
 import { proofKeySql } from "@/lib/domain/portal-review";
+import { groupMessageColumn } from "@/lib/domain/weekly-contact";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,8 @@ export async function GET() {
               CASE WHEN se.coach_unavailable IS NULL THEN 0 ELSE 1 END coach_away
          FROM sessions se JOIN groups g ON g.id=se.group_id WHERE ${shownGroup}`),
       all(`SELECT a.session_id,a.student_id,a.status,a.recorder,a.updated_at FROM attendance a ${viaSession("a")}`),
-      all(`SELECT c.student_id,c.channel,c.outcome,c.occurred_at,c.recorder,c.owner,c.created_at FROM contacts c ${viaStudent("c")}`),
+      // group_message tells a group message from a one-to-one contact, for Messaged and Reached (25 December 2026).
+      all(`SELECT c.student_id,c.channel,c.outcome,c.occurred_at,c.recorder,c.owner,c.created_at,${groupMessageColumn("c")} FROM contacts c ${viaStudent("c")}`),
       all(`SELECT t.student_id,t.owner,t.due,t.status,t.category,t.priority,t.created_at FROM tasks t ${viaStudent("t")}`),
       all(`SELECT c.id,c.student_id,COALESCE(c.group_id,s.group_id) group_id,c.type,c.severity,c.status,c.owner,c.due,c.created_at
              FROM cases c LEFT JOIN students s ON s.id=c.student_id LEFT JOIN groups g ON g.id=COALESCE(c.group_id,s.group_id)

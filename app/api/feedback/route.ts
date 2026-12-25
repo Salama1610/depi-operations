@@ -27,17 +27,21 @@ export async function GET(req: Request) {
 
     // The count behind the red card on Coach Operations' first screen: sessions
     // whose score is below 3, from at least three answers (25 December 2026),
-    // and that nobody has handled yet.
+    // and that nobody has handled yet. The flags themselves come with the
+    // count (25 December 2026), so the "Needs attention" list on the first
+    // screen can name each session without loading every answer.
     if (new URL(req.url).searchParams.get("summary")) {
       const totals = await all(
-        `SELECT f.session_id, count(*) n, sum(f.satisfaction+f.clarity+f.usefulness) total
+        `SELECT f.session_id, t.group_id, t.title, t.starts_at, count(*) n, sum(f.satisfaction+f.clarity+f.usefulness) total
          FROM session_feedback f JOIN sessions t ON t.id=f.session_id JOIN groups g ON g.id=t.group_id
          WHERE ${q.sql} AND ${notRevoked(u, "f.student_id")} AND NOT EXISTS (SELECT 1 FROM feedback_flags h WHERE h.session_id=f.session_id)
-         GROUP BY f.session_id`,
+         GROUP BY f.session_id, t.group_id, t.title, t.starts_at`,
         ...q.args,
       );
-      const open = totals.filter((r: any) => levelFor(Math.round((Number(r.total) / (3 * Number(r.n))) * 10) / 10, Number(r.n)) === "flag").length;
-      return Response.json({ open, handles: can(u.roles, handlers) }, noStore);
+      const scoreOfRow = (r: any) => Math.round((Number(r.total) / (3 * Number(r.n))) * 10) / 10;
+      const flagged = totals.filter((r: any) => levelFor(scoreOfRow(r), Number(r.n)) === "flag");
+      const flags = flagged.map((r: any) => ({ session_id: r.session_id, group_id: r.group_id, title: r.title, starts_at: r.starts_at, score: scoreOfRow(r), responses: Number(r.n) }));
+      return Response.json({ open: flagged.length, handles: can(u.roles, handlers), flags }, noStore);
     }
 
     const quality = can(u.roles, qualityReaders);

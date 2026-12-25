@@ -20,6 +20,7 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { levelFor, minFlagResponses, scoreOf } from "@/lib/domain/feedback";
 import { kpiTone, percentLevel } from "@/lib/domain/levels";
+import { reachesStudent } from "@/lib/domain/weekly-contact";
 
 type Row = Record<string, any>;
 
@@ -237,6 +238,10 @@ export function Dashboard() {
   // can no longer pass 100% with students who have since left.
   const activeNow = new Set(active.map((s) => s.id));
   const contactedIds = new Set(contacts.map((c) => c.student_id).filter((id) => activeNow.has(id)));
+  // Messaged is any contact logged; Reached only a one-to-one contact the
+  // student answered, never a group message (25 December 2026,
+  // lib/domain/weekly-contact.ts).
+  const reachedIds = new Set(contacts.filter(reachesStudent).map((c) => c.student_id).filter((id) => activeNow.has(id)));
   const present = attendance.filter((a) => a.status === "Present").length;
   const upcoming = allSessions.filter((s) => s.status !== "Cancelled" && Date.parse(s.starts_at) > now && Date.parse(s.starts_at) < now + 2 * DAY);
   const bothConfirmed = (s: Row) => !!s.coordinator_confirmed_at && !!s.coach_confirmed_at;
@@ -304,6 +309,9 @@ export function Dashboard() {
         services: st.filter((s) => servicesComplete(linksOf.get(s.id) || [], s.group_id)).length,
         gigs: portal.approved,
         graduated: portal.graduated,
+        // Last (25 December 2026): the members export takes its columns in
+        // this order, so the columns it had before stay where they were.
+        reached: st.filter((s) => reachedIds.has(s.id)).length,
       };
     })
     .filter((m) => m.groups > 0)
@@ -555,7 +563,8 @@ export function Dashboard() {
         <TabsContent value="overview">
           <div className="dash-kpis">
             <Kpi label={t("Active students")} value={num(active.length)} sub={t("{v0} groups", { v0: num(groups.length) })} />
-            <Kpi label={t("Contacted in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} tone={pctTone(pct(contactedIds.size, active.length))} />
+            <Kpi label={t("Messaged in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} />
+            <Kpi label={t("Reached in the period")} value={rate(reachedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(reachedIds.size), v1: num(active.length) })} tone={pctTone(pct(reachedIds.size, active.length))} />
             <Kpi label={t("Sessions held")} value={num(held.length)} sub={t("{v0} scheduled in the period", { v0: num(sessions.length) })} />
             <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} sub={t("{v0} marks", { v0: num(attendance.length) })} tone={pctTone(pct(present, attendance.length))} />
             <Kpi label={t("Next 48 hours confirmed")} value={rate(upcoming.filter(bothConfirmed).length, upcoming.length)} sub={t("{v0} of {v1} sessions", { v0: num(upcoming.filter(bothConfirmed).length), v1: num(upcoming.length) })} tone={pctTone(pct(upcoming.filter(bothConfirmed).length, upcoming.length))} />
@@ -627,7 +636,7 @@ export function Dashboard() {
                 <table className="dash-table">
                   <thead>
                     <tr>
-                      <th>{t("Name")}</th><th>{t("Role")}</th><th>{t("Groups")}</th><th>{t("Active students")}</th><th>{t("Not active")}</th><th>{t("Revoked")}</th><th>{t("Total assigned")}</th><th>{t("Contacted in the period")}</th>
+                      <th>{t("Name")}</th><th>{t("Role")}</th><th>{t("Groups")}</th><th>{t("Active students")}</th><th>{t("Not active")}</th><th>{t("Revoked")}</th><th>{t("Total assigned")}</th><th>{t("Messaged in the period")}</th><th>{t("Reached in the period")}</th>
                       <th>{t("Attendance rate")}</th><th>{t("Students with 3 approved links")}</th><th>{t("Gigs approved on the portal")}</th><th>{t("Graduated")}</th>
                     </tr>
                   </thead>
@@ -642,6 +651,7 @@ export function Dashboard() {
                         <td className={m.revoked ? "" : "is-zero"}>{num(m.revoked)}</td>
                         <td><strong>{num(m.assigned)}</strong></td>
                         <td>{rate(m.contacted, m.students)}</td>
+                        <td>{rate(m.reached, m.students)}</td>
                         <td>{rate(m.present, m.marks)}</td>
                         <td className={m.services ? "" : "is-zero"}>{num(m.services)}</td>
                         <td className={m.gigs ? "" : "is-zero"}>{num(m.gigs)}</td>
@@ -755,7 +765,7 @@ export function Dashboard() {
 
         <TabsContent value="followups">
           <div className="dash-kpis">
-            <Kpi label={t("Contacts logged")} value={num(contacts.length)} sub={t("{v0} students reached", { v0: num(contactedIds.size) })} />
+            <Kpi label={t("Contacts logged")} value={num(contacts.length)} sub={t("{v0} students messaged, {v1} reached", { v0: num(contactedIds.size), v1: num(reachedIds.size) })} />
             <Kpi label={t("Not contacted in the period")} value={num(active.length - contactedIds.size)} tone="warn" />
             <Kpi label={t("Open actions")} value={num(openTasks.length)} />
             <Kpi label={t("Overdue actions")} value={num(overdueTasks.length)} tone={overdueTasks.length ? "bad" : "good"} />

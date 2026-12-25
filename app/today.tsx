@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n/context";
 import { graduateSplit } from "@/lib/domain/portal-figures";
 import { badgeColour, percentCutoffs, percentLevel } from "@/lib/domain/levels";
 import { GroupId } from "./group-tag";
+import { contactShares } from "@/lib/domain/weekly-contact";
 
 type Row = Record<string, any>;
 
@@ -110,6 +111,8 @@ export function coordinatorKpis(ctx: TodayContext, coordinatorId: string) {
   const complete = theirs.filter((s) => s.email && /^0?1\d{9}/.test(String(s.phone || "").replace(/^\+?20/, "")) && (s.has_national_id || /^\d{14}$/.test(String(s.id || "")))).length;
   const graduated = theirs.filter((s) => /Graduat/.test(s.graduation || "")).length;
   const contacted = theirs.filter((s) => !s.contact_due).length;
+  // Messaged and Reached this week, told apart (25 December 2026, lib/domain/weekly-contact.ts).
+  const week = contactShares(theirs);
   const waiting = evidence.filter((e) => e.status === "Coordinator L1" && theirs.some((s) => s.id === e.student_id));
   return {
     sameDay: pct(sameDay, held.length),
@@ -117,6 +120,8 @@ export function coordinatorKpis(ctx: TodayContext, coordinatorId: string) {
     accuracy: pct(complete, theirs.length),
     graduation: pct(graduated, theirs.length),
     contact: pct(contacted, theirs.length),
+    messaged: week.messagedPct,
+    reached: week.reachedPct,
     overdueReviews: waiting.filter((e) => Date.now() - Date.parse(e.stage_at) > 2 * DAY).length,
     students: theirs.length,
     graduated,
@@ -266,7 +271,14 @@ function SupervisorToday({ ctx }: { ctx: TodayContext }) {
             <tbody>
               {ranked.map(({ id, k, score }) => (
                 <tr key={id}>
-                  <td><strong>{ctx.owner(id)}</strong><small className="table-subline">{t("{v0} students", { v0: k.students })}</small></td>
+                  <td>
+                    <strong>{ctx.owner(id)}</strong>
+                    <small className="table-subline">{t("{v0} students", { v0: k.students })}</small>
+                    <small className="table-subline">
+                      <span className={"badge " + tone(k.reached)}>{t("Reached {v0}", { v0: k.reached === null ? "—" : k.reached + "%" })}</span>{" "}
+                      {t("Messaged {v0}", { v0: k.messaged === null ? "—" : k.messaged + "%" })}
+                    </small>
+                  </td>
                   <td><span className={"badge " + tone(score)}>{score === null ? "—" : score + "%"}</span></td>
                   {/* The fourth figure is Data accuracy, coloured by the same cut-offs as the coordinator's card. */}
                   {[k.sameDay, k.reviews48, k.contact, k.accuracy].map((v, i) => (

@@ -11,6 +11,8 @@
 // moment of the refresh.
 //
 // No imports from the server here: the refresh script runs this file directly.
+import { cairoDay, programmeWeekStart } from "./domain/programme-week.ts";
+import { weekOpensAt } from "./domain/weekly-contact.ts";
 
 export const DEMO_PREFIX = "DEMO-";
 
@@ -59,6 +61,10 @@ export function demoPlan(nowMs: number): Statement[] {
   const hour = 3600000;
   const fiveMinutes = 300000;
   const now = Math.floor(nowMs / fiveMinutes) * fiveMinutes;
+  // When two of every three demo students were last contacted: two days ago,
+  // but never before this programme week opened (Friday at midnight, Cairo),
+  // so on a Friday or a Saturday too the demo has this week's contacts.
+  const contactedAt = Math.max(now - 2 * day, weekOpensAt(programmeWeekStart(cairoDay(now))));
   const plan: Statement[] = [];
 
   // Start clean: what the demo users did since the last refresh.
@@ -91,8 +97,16 @@ export function demoPlan(nowMs: number): Statement[] {
       plan.push([
         "INSERT INTO students(id,tp_id,name,group_id,email,phone,student_type,source_status,lifecycle,engagement,coaching,milestone,last_contact,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,group_id=excluded.group_id,email=excluded.email,lifecycle=excluded.lifecycle,engagement=excluded.engagement,coaching=excluded.coaching,milestone=excluded.milestone,last_contact=excluded.last_contact,created_at=excluded.created_at",
         id, id, names[n - 1], g.id, n === 1 ? demoStudentEmail : null, `0100000${String(n).padStart(4, "0")}`, "Student", "ACTIVE", "Active", "Active", "In Progress", 0,
-        n % 3 === 0 ? null : iso(now - 2 * day), iso(now - 12 * day),
+        n % 3 === 0 ? null : iso(contactedAt), iso(now - 12 * day),
       ]);
+      // The contact that last_contact stands for, logged as a coordinator logs
+      // one: one to one, answered, at the same moment. So the demo's weekly
+      // Messaged and Reached agree with its contact compliance (25 December 2026).
+      if (n % 3 !== 0)
+        plan.push([
+          "INSERT INTO contacts(id,student_id,channel,outcome,occurred_at,proof_id,next_action,owner,due,notes,recorder,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET student_id=excluded.student_id,channel=excluded.channel,outcome=excluded.outcome,occurred_at=excluded.occurred_at,proof_id=excluded.proof_id,next_action=excluded.next_action,owner=excluded.owner,due=excluded.due,notes=excluded.notes,recorder=excluded.recorder,created_at=excluded.created_at",
+          `${id}-CON`, id, "WhatsApp", "Responded", iso(contactedAt), null, "متابعة الأسبوع القادم", "DEMO-COORD", iso(now + 5 * day), "تواصل تجريبي", "DEMO-COORD", iso(contactedAt),
+        ]);
     }
   }
 

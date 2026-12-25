@@ -5,6 +5,7 @@ import { objectStore } from "./data/storage";
 import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
 import { holdsPrivateAccess, isPrivateBuild, PRIVATE_REFUSAL } from "./private-build";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
+import { groupMessageColumn, weekBounds, weekContactOf } from "./domain/weekly-contact";
 import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
 import { proofKeySql } from "./domain/portal-review";
 import { keepsAccounts } from "./domain/access";
@@ -541,7 +542,8 @@ export async function weeklyLists(u: any) {
   const q = scopeSql(u);
   const [contacts, serviceLinks] = await Promise.all([
     all(
-      `SELECT t.student_id,t.occurred_at FROM contacts t JOIN students s ON s.id=t.student_id JOIN groups g ON g.id=s.group_id WHERE ${q.sql}`,
+      // The outcome and whether a group message wrote it tell Messaged from Reached (25 December 2026).
+      `SELECT t.student_id,t.occurred_at,t.outcome,${groupMessageColumn("t")} FROM contacts t JOIN students s ON s.id=t.student_id JOIN groups g ON g.id=s.group_id WHERE ${q.sql}`,
       ...q.args,
     ),
     seesServiceLinks(u)
@@ -1024,6 +1026,8 @@ export async function loadData(u: any, { lite = false }: { lite?: boolean } = {}
   }
   // The programme week (Friday to Thursday, Cairo) that is running now.
   const thisWeek = programmeWeekStart(cairoDay(new Date().toISOString()));
+  // The same week as two instants, Friday to Thursday in Cairo, for week_contact below.
+  const contactWeek = weekBounds(thisWeek);
   // History written before the cleaning existed is cleaned on the way out.
   for (const row of logs) {
     row.previous = scrubAuditText(row.previous);
@@ -1043,6 +1047,11 @@ export async function loadData(u: any, { lite = false }: { lite?: boolean } = {}
       const joinedDay = s.created_at ? cairoDay(s.created_at) : "";
       const contacted = s.last_contact ? cairoDay(s.last_contact) >= thisWeek : false;
       s.contact_due = s.lifecycle === "Active" && !contacted && !(joinedDay && joinedDay >= thisWeek);
+      // What this week's contact was, "reached" or "messaged", for the figures
+      // only (25 December 2026, lib/domain/weekly-contact.ts); contact_due above
+      // is unchanged and still decides the weekly contact task.
+      const weekContact = weekContactOf(contactsByStudent.get(s.id) || [], contactWeek);
+      if (weekContact) s.week_contact = weekContact;
     }
     s.week = Math.max(
       0,

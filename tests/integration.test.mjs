@@ -3280,6 +3280,42 @@ test("one group message logs a contact for every active student in the group", a
   current = { id: "owner", email: "owner@example.com" };
 });
 
+test("the students export and the workbook keep the columns they had: this week's Messaged or Reached stays in the app (25 December 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  current = { id: "owner", email: "owner@example.com" };
+  const exporter = await route("export");
+  // Every cell is quoted (csvCell), so this reads the whole file, line breaks inside a cell included.
+  const readCsv = (text) => {
+    const rows = [[]];
+    for (const m of text.replace(/^\uFEFF/, "").matchAll(/"((?:[^"]|"")*)"(,|\r\n|$)/g)) {
+      rows.at(-1).push(m[1].replaceAll('""', '"'));
+      if (m[2] === "\r\n") rows.push([]);
+    }
+    return rows;
+  };
+  const studentsCsv = async () => {
+    const r = await exporter.GET(new Request("https://test.local/api/export?module=students"));
+    assert.equal(r.status, 200, await r.clone().text());
+    return readCsv(await r.text());
+  };
+  const [before, first] = await studentsCsv();
+  const pupil = first[before.indexOf("id")];
+  // The student on the first row, the row the columns are taken from, is reached this week.
+  const at = new Date().toISOString();
+  await check("contact", { student_id: pupil, channel: "WhatsApp", outcome: "Responded", occurred_at: at, next_action: "Check in next week", owner: "owner", due: new Date(Date.now() + 3 * 86400000).toISOString(), notes: "Export columns test" });
+  const shown = ((await (await api.GET()).json()).students || []).find((s) => s.id === pupil);
+  assert.equal(shown?.week_contact, "reached", "the app has it");
+  const [after, again] = await studentsCsv();
+  assert.equal(again[after.indexOf("id")], pupil, "the same first row");
+  assert.ok(!after.includes("week_contact"), "not a column of the export");
+  assert.deepEqual(after, before, "the same columns, in the same order");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const book = await exporter.GET(new Request("https://test.local/api/export?module=workbook"));
+  assert.equal(book.status, 200, await book.clone().text());
+  const files = unzipSync(new Uint8Array(await book.arrayBuffer()));
+  assert.ok(!Object.values(files).some((f) => strFromU8(f).includes("week_contact")), "nor of any tab of the workbook");
+});
+
 test("demo accounts work on the demo groups only, and nobody else sees them", async () => {
   current = { id: "owner", email: "owner@example.com" };
   const first = await check("demo_refresh");
@@ -3295,6 +3331,10 @@ test("demo accounts work on the demo groups only, and nobody else sees them", as
     assert.ok(view.staff.every((p) => p.id.startsWith("DEMO-")), "only the demo team");
     // Every member of staff reads a student's national ID since 2 November 2026; it marks whether one is recorded.
     assert.ok(view.students.every((s) => "has_national_id" in s), "each student says whether a national ID is recorded");
+    // The demo students marked as contacted have this week's one-to-one contact behind it, any day of the week (25 December 2026).
+    const contacted = view.students.filter((s) => s.last_contact);
+    assert.ok(contacted.length >= 8, "two of every three demo students are contacted");
+    assert.ok(contacted.every((s) => s.week_contact === "reached" && !s.contact_due), "this week, and reached");
     // This week's session started half an hour ago, so attendance can be taken now.
     const live = view.sessions.find((s) => s.id === "DEMO-G1-W2");
     assert.ok(Date.parse(live.starts_at) <= Date.now());
@@ -6404,7 +6444,7 @@ test("the workspace opens light, and contacts and service links load where they 
   // Weekly progress gets only the fields it counts, for every contact and link.
   const weekly = await get("?part=weekly");
   assert.equal(weekly.contacts.length, full.contacts.length);
-  assert.deepEqual(Object.keys(weekly.contacts[0] || { student_id: 1, occurred_at: 1 }).sort(), ["occurred_at", "student_id"]);
+  assert.deepEqual(Object.keys(weekly.contacts[0] || { student_id: 1, occurred_at: 1, outcome: 1, group_message: 1 }).sort(), ["group_message", "occurred_at", "outcome", "student_id"]);
   assert.equal(weekly.serviceLinks.length, full.serviceLinks.length);
   assert.deepEqual(Object.keys(weekly.serviceLinks[0] || { student_id: 1, submitted_at: 1, qc_status: 1, qc_at: 1 }).sort(), ["qc_at", "qc_status", "student_id", "submitted_at"]);
   const lists = await get("?part=service-links");
