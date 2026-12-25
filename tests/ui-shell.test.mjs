@@ -75,13 +75,14 @@ test("the page toolbar shows only on the tabs whose lists read it", () => {
 
 test("the tabs that keep the toolbar read its search, and the ones that lose it do not", () => {
   const page = source("app/operations.tsx");
-  // Each kept tab's block filters its rows by the toolbar's search (qMatch).
+  // Each kept tab's block filters its rows by the toolbar's search: through qMatch, or on Cases through
+  // the register, which is given the same deferred search value (searchQuery) and also finds a case by its student.
   for (const tab of pageToolbarTabs) {
     const start = page.search(new RegExp(`\\} else if \\(module === "${tab}"\\) \\{`));
     const at = tab === "accounts" ? page.indexOf(`} else if (module === "accounts" || module === "service-operations") {`) : start;
     assert.ok(at > 0, tab);
     const next = page.indexOf("} else if (module ===", at + 10);
-    assert.match(page.slice(at, next > 0 ? next : undefined), /qMatch/, `${tab} filters by the toolbar's search`);
+    assert.match(page.slice(at, next > 0 ? next : undefined), tab === "cases" ? /query=\{searchQuery\}/ : /qMatch/, `${tab} filters by the toolbar's search`);
   }
   // The condition near the toolbar is the function, and nothing else.
   assert.match(page, /\{showsPageToolbar\(module, onlyCoach\) && \(\s*<div className="toolbar">/);

@@ -46,6 +46,7 @@ const pages = [
   "app/shell-nav.tsx",
   "components/state-view.tsx",
   "components/file-picker.tsx",
+  "app/followup-ui.tsx",
   "app/portal-coach-students.tsx",
   "app/graduates-by-group.tsx",
   "app/round-report.tsx",
