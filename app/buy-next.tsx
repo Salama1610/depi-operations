@@ -4,7 +4,7 @@
 // buy for next, the orders nobody has moved for days, and the accounts about
 // to run out of credit (see lib/domain/buy-next and app/api/buy-next). It only
 // reads. A student's name opens their sheet and an account's email finds it in
-// the account list below, where the order is recorded as today.
+// the account pool (a sub-tab of Accounts), where the order is recorded as today.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
@@ -26,7 +26,7 @@ export function BuyNext({
 }: {
   /** Opens a student's sheet, as the account screens do. */
   onStudent?: (id: string) => void;
-  /** Finds an account in the list below by its email. */
+  /** Finds an account in the account pool by its email (the pool is its own sub-tab since 25 December 2026). */
   onAccount?: (label: string) => void;
   /** A member of staff's name from their ID. */
   nameOf?: (id: string) => string;
@@ -106,7 +106,7 @@ export function BuyNext({
   const account = (label: string, platform?: string) => (
     <span>
       {onAccount && label ? (
-        <button type="button" className="text-link" title={t("Show this account in the list below")} onClick={() => onAccount(label)}>
+        <button type="button" className="text-link" title={t("Show this account in the account pool")} onClick={() => onAccount(label)}>
           <bdi dir="ltr">{label}</bdi>
         </button>
       ) : (

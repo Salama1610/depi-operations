@@ -3,7 +3,6 @@ import { LanguageToggle, useDir, useLocale, useT } from "@/lib/i18n/context";
 import {
   ControlCenter,
   ReportsPanel,
-  CredentialPanel,
   NotificationCenter,
   GlobalSearch,
   RetentionPanel,
@@ -13,6 +12,8 @@ import { WeeklyProgress } from "./weekly-progress";
 import { acceptedServicePlatforms, buysServices } from "@/lib/domain/service-links";
 import { accountPlaces } from "@/lib/domain/account-places";
 import { filterServiceRows, followsServiceRow, rowCoordinator, rowSupervisor, seesEveryServiceRow } from "@/lib/domain/service-rows";
+import { NONE, accountNeeds, dialogBody, fromPick, moneySubmitLabel, orderCostBody, shareOutReviewers, signedUsd, toPick, unlinkedAccounts, waitingWithoutReviewer } from "@/lib/domain/money-actions";
+import { AccountSignIn, AccountTabs, LinkSweep, MoneySubmit, Phrase, RefundSummary, RepeatPurchases, ShareOutEvenly, SignedAmount } from "./money-actions";
 import { RowActions, type RowAction } from "@/components/row-actions";
 import { accountReviewRows, reviewColumns, reviewDropdowns, reviewHowTo, reviewInputColumns, studentColumns, studentServiceRows } from "@/lib/domain/account-review";
 import { PortalView } from "./portal-view";
@@ -302,6 +303,7 @@ const titles: Row = {
   policy: "Create policy draft",
   policy_edit: "Edit policy draft",
   account_status: "Change account status",
+  account_signin: "Sign-in details",
   account_state: "Update the account's status",
   account_unlock: "Remove the assignment",
   account_assign: "Change the assignment",
@@ -467,6 +469,7 @@ function Pick({
   options,
   label,
   bare = false,
+  disabled = false,
 }: {
   value: string;
   onChange: (s: string) => void;
@@ -474,6 +477,7 @@ function Pick({
   label: string;
   /** Inside a form field that already shows the label. */
   bare?: boolean;
+  disabled?: boolean;
 }) {
   const t = useT();
   // The name of the filter is always visible. With only the chosen value
@@ -485,6 +489,7 @@ function Pick({
       <SearchableSelect
         value={value}
         onChange={onChange}
+        disabled={disabled}
         label={label}
         placeholder={bare ? t("Choose") : label}
         className="pick"
@@ -1045,7 +1050,8 @@ export default function Operations({ module: initialModule }: { module: string }
       const f = { ...form };
       for (const k of ["due", "occurred_at", "starts_at"])
         if (f[k]) f[k] = new Date(f[k]).toISOString();
-      await mutate(modal!.action, f);
+      // The service-status dialog sends only its own fields: the request becomes the audit row (25 December 2026).
+      await mutate(modal!.action, dialogBody(modal!.action, f));
       toast.success(t("Saved to the activity history"));
       setModal(null);
       afterAction(modal!.action);
@@ -1068,10 +1074,6 @@ export default function Operations({ module: initialModule }: { module: string }
             ? t("The demo is back to its starting point, timed around now.")
           : action === "load_demo_data"
             ? t("Synthetic pilot loaded · {v0} students across {v1} groups", { v0: result.summary.students, v1: result.summary.groups })
-          : action === "account_repeat_purchases"
-            ? result.preview
-              ? t("{v0} accounts could be added to {v1} students for repeat purchases", { v0: result.planned, v1: result.students })
-              : t("{v0} accounts added to {v1} students for repeat purchases", { v0: result.linked, v1: result.students })
           : t("Updated"),
       );
       afterAction(action);
@@ -3725,7 +3727,9 @@ See you there!`,
     const setsServiceStatus = (r: Row) => followsServiceRow(user, r, (id) => groups.find((g) => g.id === id));
     const servicePicker = (r: Row) => {
       const latest = latestOrderOf(r);
-      const choose = (status: string) => {
+      const choose = (choice: string) => {
+        // "No order yet" carries a stand-in value so the keyboard reaches it (25 December 2026); it changes nothing.
+        const status = fromPick(choice);
         if (!status || status === latest?.status) return;
         // After the POH the order is finished (17 November 2026): Done is not a step for it.
         if (status === "Done" && latest?.status === "Proof Uploaded") {
@@ -3737,8 +3741,11 @@ See you there!`,
           toast.error(t("Choose the price paid before marking the order Done or uploading the POH."));
           return;
         }
-        // Cancelling needs a reason; every other status, the POH included, is set at once (12 November 2026).
-        if (status === "Cancelled")
+        // Cancelling needs a reason (12 November 2026). The POH finishes the
+        // order and only the keepers can take it back, so it asks first, in the
+        // same dialog, with the optional screenshot (25 December 2026); every
+        // other status is set at once.
+        if (status === "Cancelled" || status === "Proof Uploaded")
           open("account_service_status", { account_id: r.id, status, student_id: r.student_id, student_name: r.student_name || name(r.student_id), account_label: r.label, note: "", proof_id: "" });
         else quick("account_service_status", { account_id: r.id, student_id: r.student_id, status });
       };
@@ -3747,14 +3754,14 @@ See you there!`,
           <Pick
             bare
             label={t("Service status")}
-            value={latest?.status || ""}
+            value={toPick(latest?.status)}
             onChange={choose}
             options={[
-              { value: "", label: t("No order yet") },
+              { value: NONE, label: t("No order yet") },
               { value: "Buy", label: t("Buy") },
               { value: "In Progress", label: t("In progress") },
               { value: "Done", label: t("Done") },
-              { value: "Proof Uploaded", label: latest?.status === "Proof Uploaded" ? t("POH uploaded") : t("Upload POH") },
+              { value: "Proof Uploaded", label: latest?.status === "Proof Uploaded" ? t("POH uploaded") : t("POH uploaded (finishes the order)") },
               { value: "Cancelled", label: t("Canceled") },
             ]}
           />
@@ -3816,8 +3823,9 @@ See you there!`,
               <small className="service-url" dir="ltr">{r.service_url}</small>
             </a>
           )}
-          {setsServiceStatus(r) && servicePicker(r)}
+          {/* The price first: Done and the POH need it (25 December 2026). */}
           {setsServiceStatus(r) && costCell([r])}
+          {setsServiceStatus(r) && servicePicker(r)}
         </span>
       );
     };
@@ -4003,7 +4011,10 @@ See you there!`,
     // What the coordinator paid for each service (Taha, 2 November 2026),
     // picked from 1 to 20 USD (16 November 2026) and saved on the service's
     // order as soon as it is chosen. A price saved earlier outside that range
-    // still shows as it is.
+    // still shows as it is. The picker is the order state's (25 December
+    // 2026): a native select saved, and spent credit, on the first arrow key
+    // pressed over it; this one saves only on a click or Enter on a price,
+    // and cannot be opened while another change is being saved.
     const prices = Array.from({ length: 20 }, (_, i) => String(i + 1));
     const costCell = (rows: Row[]) =>
       rows.length ? (
@@ -4013,24 +4024,23 @@ See you there!`,
             const value = latest?.amount === null || latest?.amount === undefined ? "" : String(Number(latest.amount));
             const label = t("Price paid for service {v0}", { v0: r.service_slot || 1 });
             return setsServiceStatus(r) ? (
-              <label key={r.id + ":" + r.student_id + ":" + value} className="svc-cost-field">
+              <span key={r.id + ":" + r.student_id + ":" + value} className="svc-cost-field service-status-pick">
                 {rows.length > 1 && <small className="svc-platform">{t("Service {v0}", { v0: r.service_slot || 1 })}</small>}
-                <select
-                  dir="ltr"
-                  defaultValue={value}
-                  aria-label={label}
+                <Pick
+                  bare
+                  label={label}
                   disabled={busy}
-                  onChange={(e) => {
-                    if (e.target.value !== value) quick("account_order_cost", { account_id: r.id, student_id: r.student_id, amount: e.target.value });
+                  value={toPick(value)}
+                  onChange={(choice) => {
+                    if (fromPick(choice) !== value) quick("account_order_cost", orderCostBody(r, choice));
                   }}
-                >
-                  <option value="">—</option>
-                  {value && !prices.includes(value) && <option value={value}>{"$" + value}</option>}
-                  {prices.map((p) => (
-                    <option key={p} value={p}>{"$" + p}</option>
-                  ))}
-                </select>
-              </label>
+                  options={[
+                    { value: NONE, label: t("No price yet") },
+                    ...(value && !prices.includes(value) ? [{ value, label: "$" + value }] : []),
+                    ...prices.map((p) => ({ value: p, label: "$" + p })),
+                  ]}
+                />
+              </span>
             ) : (
               <span key={r.id + ":" + r.student_id}>{value === "" ? "—" : "$" + value}</span>
             );
@@ -4239,8 +4249,9 @@ See you there!`,
                           { key: "service", label: t("Service"), render: (r) => serviceLinksCell([r]) },
                           { key: "account", label: t("Account"), render: (r) => <span>{accountsCell([r])}<small className="table-subline">{r.platform}</small></span> },
                           { key: "password", label: t("Password"), render: (r) => passwordsCell([r]) },
-                          { key: "state", label: t("Order state"), render: (r) => serviceStateCell(r) },
+                          // The price before the state: Done and the POH need it first (25 December 2026).
                           { key: "amount", label: t("Price paid"), render: (r) => costCell([r]) },
+                          { key: "state", label: t("Order state"), render: (r) => serviceStateCell(r) },
                         ]),
                       [svcGigPage, setSvcGigPage],
                     )
@@ -4270,10 +4281,10 @@ See you there!`,
                           <th className="svc-nafezly">{t("Nafezly service")}</th>
                           <th className="svc-nafezly">{t("Nafezly account")}</th>
                           <th className="svc-nafezly">{t("Password")}</th>
+                          <th className="svc-cost">{t("Price paid")}</th>
                           <th className="svc-state">{t("Service 1")}</th>
                           <th className="svc-state">{t("Service 2")}</th>
                           <th className="svc-state">{t("Service 3")}</th>
-                          <th className="svc-cost">{t("Price paid")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -4297,10 +4308,10 @@ See you there!`,
                             <td>{serviceLinksCell(s.nafezly)}</td>
                             <td>{accountsCell(s.nafezly)}</td>
                             <td>{passwordsCell(s.nafezly)}</td>
+                            <td>{costCell(s.rows)}</td>
                             <td>{serviceStateCell(s.rows[0])}</td>
                             <td>{serviceStateCell(s.rows[1])}</td>
                             <td>{serviceStateCell(s.rows[2])}</td>
-                            <td>{costCell(s.rows)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -4426,9 +4437,11 @@ See you there!`,
         </Tabs>
       );
     } else
+    // Sub-tabs (25 December 2026): the account pool, the table most people
+    // come for, opens first; Buy next, the credit and the keepers' places and
+    // bulk tools each have a tab, instead of five blocks above the pool.
     content = (
       <>
-        <BuyNext onStudent={(id) => setSelected(students.find((x) => x.id === id) || null)} onAccount={(label) => setSearch(label)} nameOf={owner} refreshKey={[accountOrders.length, accountOrders[0]?.id, accountOrders[0]?.updated_at, accounts.reduce((n, a) => n + Number(a.credits || 0), 0), accounts.map((a) => [a.id, a.status, a.coordinator_state, a.student_id, a.second?.student_id].join(",")).join(";")].join("|")} />
         <div className="mini-stats account-stats">
           <span><strong>{accounts.filter((a) => a.status === "Available").length}</strong>{t("Available accounts")}</span>
           <span><strong>{money(accounts.filter((a) => a.status === "Available").reduce((n, a) => n + Number(a.credits || 0), 0))}</strong>{t("Credit available")}</span>
@@ -4455,44 +4468,25 @@ See you there!`,
             );
           })}
         </div>
-        {keepsAccounts &&
-          panel(
-            t("Accounts left to use"),
-            <>
-              {generic(accountPlaces(accounts, ["Kafeel", "Nafezly"]) as Row[], [
-                { key: "platform", label: t("Marketplace"), render: (r) => <strong>{r.platform}</strong> },
-                { key: "places", label: t("Places left"), render: (r) => <Cue tone={r.places ? "ok" : "bad"}>{r.places}</Cue> },
-                { key: "withPlace", label: t("Accounts with a free place"), render: (r) => r.withPlace },
-                { key: "empty", label: t("Empty"), render: (r) => r.empty },
-                { key: "oneStudent", label: t("One student"), render: (r) => r.oneStudent },
-                { key: "full", label: t("Full"), render: (r) => r.full },
-                { key: "notUsable", label: t("Not usable now"), render: (r) => (r.notUsable ? <Cue tone="warn">{r.notUsable}</Cue> : 0) },
-                { key: "retired", label: t("Retired"), render: (r) => r.retired },
-              ])}
-              <div style={{ padding: "12px 16px 0", display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className="small-btn" disabled={busy} onClick={() => quick("account_repeat_purchases", { preview: true })} title={t("Shows how many students the places left could finish with repeat purchases, without changing anything")}>
-                  {t("Preview repeat purchases")}
-                </button>
-                <button className="small-btn" disabled={busy} onClick={() => quick("account_repeat_purchases", {})} title={t("Buys the same service again with other accounts for students who have fewer than three accounts: up to three accounts on one service, three per student. It uses the places left, so run it when no student is waiting for one")}>
-                  <Link2 size={15} /> {t("Use the places left for repeat purchases")}
-                </button>
-              </div>
-              <p className="footnote" style={{ padding: "0 16px 12px" }}>
-                {t("A place is one student on an account: an account takes two students with different job profiles. Only accounts that are Available take a new student; access issues, blocked and under-review accounts are counted apart.")}
-              </p>
-            </>,
-          )}
-        <Tabs defaultValue="pool">
-          <TabsList>
+        <AccountTabs>
+          {(show) => (
+        <>
+          <TabsList aria-label={t("Account sections")}>
             <TabsTrigger value="pool">
               {t("Account pool")}{" "}<span className="count">{accounts.length}</span>
             </TabsTrigger>
+            <TabsTrigger value="buy-next">{t("Buy next")}</TabsTrigger>
             {(keepsAccounts || can(user.roles, ["Project Operations"])) && (
               <TabsTrigger value="credit">
                 {t("Credit tracker")}{" "}<span className="count">{(d.creditLedger || []).length}</span>
               </TabsTrigger>
             )}
+            {keepsAccounts && <TabsTrigger value="tools">{t("Places and bulk tools")}</TabsTrigger>}
           </TabsList>
+          <TabsContent value="buy-next">
+            {/* "Record the order on this account" finds the account in the pool and shows it. */}
+            <BuyNext onStudent={(id) => setSelected(students.find((x) => x.id === id) || null)} onAccount={(label) => { setSearch(label); show("pool"); }} nameOf={owner} refreshKey={[accountOrders.length, accountOrders[0]?.id, accountOrders[0]?.updated_at, accounts.reduce((n, a) => n + Number(a.credits || 0), 0), accounts.map((a) => [a.id, a.status, a.coordinator_state, a.student_id, a.second?.student_id].join(",")).join(";")].join("|")} />
+          </TabsContent>
           <TabsContent value="credit">
             <div className="mini-stats">
               <span><strong>{money(toppedUp.reduce((n: number, e: Row) => n + Number(e.delta), 0))}</strong>{t("Topped up this month")}</span>
@@ -4539,7 +4533,8 @@ See you there!`,
                     {
                       key: "delta",
                       label: t("Amount"),
-                      render: (e) => <strong className={Number(e.delta) >= 0 ? "credit-in" : "credit-out"}>{Number(e.delta) >= 0 ? "+" : "−"}{money(Math.abs(Number(e.delta)))}</strong>,
+                      // The sign stays with the number in Arabic too (25 December 2026).
+                      render: (e) => <strong className={Number(e.delta) >= 0 ? "credit-in" : "credit-out"}><SignedAmount value={signedUsd(Number(e.delta))} /></strong>,
                     },
                     { key: "balance_after", label: t("Balance after"), render: (e) => money(e.balance_after) },
                     { key: "actor", label: t("Recorded by"), render: (e) => owner(e.actor) },
@@ -4633,14 +4628,18 @@ See you there!`,
                   { value: "word", label: t("Latest coordinator status first") },
                 ]}
               />
-              {keepsAccounts && (
-                <button className="small-btn" disabled={busy} onClick={() => quick("account_link_sweep", {})} title={t("Gives each approved service of the service groups’ students an account: three accounts per student at most, two students per account, never two of the same job profile")}>
-                  <Link2 size={15} /> {t("Link accounts to eligible students")}
-                </button>
-              )}
-              {assignsAccounts && pool.length > 0 && (
-                <button className="small-btn" onClick={() => open("account_coordinator", { id: "", account_ids: pool.filter((a) => !a.student_id).map((a) => a.id), coordinator_id: "" })}>
-                  {t("Assign the {v0} shown", { v0: pool.length })}
+              {/* "Link accounts to eligible students" moved to Places and bulk tools (25 December 2026). */}
+              {/* Only the accounts with no first student are sent, so that is the number on the button (25 December 2026). */}
+              {assignsAccounts && unlinkedAccounts(pool).length > 0 && (
+                <button
+                  className="small-btn"
+                  onClick={() => {
+                    open("account_coordinator", { id: "", account_ids: unlinkedAccounts(pool).map((a) => a.id), coordinator_id: "" });
+                    // How many were shown is for the dialog's footnote only: kept off the form, so it is not sent.
+                    setModal((m) => (m ? { ...m, shown: pool.length } : m));
+                  }}
+                >
+                  {t("Assign {v0} of the {v1} accounts shown…", { v0: unlinkedAccounts(pool).length, v1: pool.length })}
                 </button>
               )}
             </div>
@@ -4707,6 +4706,23 @@ See you there!`,
                         </span>
                       ),
                     },
+                    // What the account needs next, in words, from what this row already shows (25 December 2026).
+                    {
+                      key: "needs",
+                      label: t("Needs"),
+                      render: (r) => {
+                        const needs = accountNeeds(r, attention);
+                        return needs.length ? (
+                          <span className="svc-cell">
+                            {needs.includes("attention") && <Cue tone="bad">{t("Needs attention")}</Cue>}
+                            {needs.includes("no-credit") && <Cue tone="warn">{t("No credit left")}</Cue>}
+                            {needs.includes("no-coordinator") && <Cue tone="info">{t("No coordinator yet")}</Cue>}
+                          </span>
+                        ) : (
+                          "—"
+                        );
+                      },
+                    },
                     {
                       key: "student_id",
                       label: t("Student"),
@@ -4729,8 +4745,9 @@ See you there!`,
                               ) : r.service_link_id ? null : (
                                 <small className="table-subline">{t("Not tied to one service")}</small>
                               )}
-                              {setsServiceStatus(r) && servicePicker(r)}
+                              {/* The price first: Done and the POH need it (25 December 2026). */}
                               {setsServiceStatus(r) && costCell([r])}
+                              {setsServiceStatus(r) && servicePicker(r)}
                               <small className="table-subline">{r.linked_by ? t("Linked by {v0}", { v0: owner(r.linked_by) }) : t("Linked automatically")}{r.linked_at ? " · " + fmt(r.linked_at) : ""}</small>
                               {secondStudent(r)}
                             </span>
@@ -4780,7 +4797,14 @@ See you there!`,
                             { key: "state", group: state, label: t("Update status"), icon: <CheckCheck size={14} />, onClick: go("account_state", { ...base, state: r.coordinator_state || "", note: r.coordinator_note || "", student_id: "" }) },
                           ]
                         : []),
-                      ...(managesAccounts ? [{ key: "manage", group: state, label: t("Manage"), icon: <Settings2 size={14} />, onClick: () => open("account_status", r) }] : []),
+                      // "Manage" split in two (25 December 2026): the state change asks
+                      // for a reason, and someone after the sign-in had to go past it.
+                      ...(managesAccounts
+                        ? [
+                            { key: "manage", group: state, label: t("Change account status"), icon: <Settings2 size={14} />, onClick: () => open("account_status", r) },
+                            { key: "signin", group: state, label: t("Sign-in details"), icon: <LockKeyhole size={14} />, onClick: () => open("account_signin", r) },
+                          ]
+                        : []),
                       // Project Operations and Abdullah Waheed (the keepers) change them even after an order (16 November 2026).
                       ...((assignsAccounts || unlocks || keepsAccounts) && (!orderedOn(r) || keepsAccounts)
                         ? [
@@ -4827,7 +4851,36 @@ See you there!`,
               </div>,
             )}
           </TabsContent>
-        </Tabs>
+          {/* The places left and the two sweeps that spend them, for the people who keep the accounts. Each sweep asks first, with its numbers (25 December 2026). */}
+          {keepsAccounts && (
+            <TabsContent value="tools">
+              {panel(
+                t("Accounts left to use"),
+                <>
+                  {generic(accountPlaces(accounts, ["Kafeel", "Nafezly"]) as Row[], [
+                    { key: "platform", label: t("Marketplace"), render: (r) => <strong>{r.platform}</strong> },
+                    { key: "places", label: t("Places left"), render: (r) => <Cue tone={r.places ? "ok" : "bad"}>{r.places}</Cue> },
+                    { key: "withPlace", label: t("Accounts with a free place"), render: (r) => r.withPlace },
+                    { key: "empty", label: t("Empty"), render: (r) => r.empty },
+                    { key: "oneStudent", label: t("One student"), render: (r) => r.oneStudent },
+                    { key: "full", label: t("Full"), render: (r) => r.full },
+                    { key: "notUsable", label: t("Not usable now"), render: (r) => (r.notUsable ? <Cue tone="warn">{r.notUsable}</Cue> : 0) },
+                    { key: "retired", label: t("Retired"), render: (r) => r.retired },
+                  ])}
+                  <div style={{ padding: "12px 16px 0", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <RepeatPurchases busy={busy} send={mutate} done={afterAction} />
+                    <LinkSweep busy={busy} send={mutate} done={afterAction} />
+                  </div>
+                  <p className="footnote" style={{ padding: "0 16px 12px" }}>
+                    {t("A place is one student on an account: an account takes two students with different job profiles. Only accounts that are Available take a new student; access issues, blocked and under-review accounts are counted apart.")}
+                  </p>
+                </>,
+              )}
+            </TabsContent>
+          )}
+        </>
+          )}
+        </AccountTabs>
       </>
     );
   } else if (module === "gigs") {
@@ -4855,7 +4908,14 @@ See you there!`,
       .sort((a, b) => String(a.stage_at).localeCompare(String(b.stage_at)));
     content = panel(
       t("Services and their review"),
-      generic(
+      // A read-only archive (25 December 2026): nothing new is recorded here,
+      // so an empty list says so instead of promising records to come.
+      !rows.length ? (
+        <Empty
+          title={gigs.length ? t("No service matches these filters") : t("No service was recorded here before gigs moved to the portal sheets.")}
+          text={t("This list is an archive of the services recorded before 12 November 2026. New gigs come from the portal sheets.")}
+        />
+      ) : generic(
         rows,
         [
           studentCol,
@@ -5297,9 +5357,14 @@ See you there!`,
             </div>
             {isQualityLead && (
               <div className="detail-actions qc-lead-actions">
-                <button className="small-btn" disabled={busy} onClick={() => quick("service_qc_assign", {})}>
-                  <Users size={15} /> {t("Distribute waiting students evenly")}
-                </button>
+                {/* Asks first, with the students and reviewers it counts on this page (25 December 2026). */}
+                <ShareOutEvenly
+                  busy={busy}
+                  waiting={waitingWithoutReviewer(serviceLinks, { demo: demoAccount, revoked: (id) => index.studentsById.get(id)?.lifecycle === "Revoked" })}
+                  reviewers={shareOutReviewers(qualityReviewers, demoAccount).length}
+                  send={mutate}
+                  done={afterAction}
+                />
                 <button
                   className="small-btn"
                   onClick={() => {
@@ -6102,8 +6167,8 @@ See you there!`,
                               sessions: "Coaching schedules and attendance.",
                               coaches: "Who is free, on which day and at what time.",
                               accounts:
-                                "Controlled allocations with eligibility checks.",
-                              gigs: "Track delivery, payment and the proof behind them.",
+                                "The client accounts: who works each one, its credit, its sign-in and the orders bought through it.",
+                              gigs: "An archive of the services recorded before 12 November 2026, kept to read. New gigs come from the portal sheets.",
                               quality:
                                 "Review the evidence. Protect the outcome.",
                               cases:
@@ -7477,9 +7542,8 @@ See you there!`,
                     <div className="info-box">
                       <strong>{modal!.title}</strong>
                       <Badge value={modal!.status} />
-                      <small>
-                        {t("Service")}{" "}{modal!.id} {t("· account")}{" "}{modal!.account_id}
-                      </small>
+                      {/* The account and the amount, not the raw IDs (25 December 2026). */}
+                      <RefundSummary gig={modal!} ledger={d.creditLedger || []} accounts={d.accounts || []} />
                     </div>
                     {field("reason", t("Approved refund reason"))}
                   </>
@@ -7914,7 +7978,9 @@ See you there!`,
                       {form.status === "Done"
                         ? t("The work is delivered. Upload the proof next.")
                         : form.status === "Proof Uploaded"
-                          ? t("The order is finished. A screenshot of the proof is optional.")
+                          ? keepsAccounts
+                            ? t("This finishes the order. You can put it back to Done afterwards with Take the POH back. A screenshot of the proof is optional.")
+                            : t("This finishes the order. Only the people who keep the accounts can put it back to Done. A screenshot of the proof is optional.")
                           : form.status === "Cancelled"
                             ? t("The order is cancelled. Say why.")
                             : t("The order goes back to In progress.")}
@@ -8138,6 +8204,12 @@ See you there!`,
                         ? (d.accounts || []).find((c: Row) => c.id === chosen[0])?.label
                         : t("{v0} accounts", { v0: chosen.length })}
                     </p>
+                    {/* The bulk assign says which of the accounts shown it changes (25 December 2026). */}
+                    {Number(modal?.shown) > chosen.length && (
+                      <p className="footnote">
+                        <Phrase spec={{ key: "Only the accounts whose first place has no student are assigned: {v0} of the {v1} shown. The others keep their coordinator.", values: { v0: chosen.length, v1: Number(modal?.shown) } }} />
+                      </p>
+                    )}
                     {form.slot === "second" && (
                       <p className="footnote">{t("A second coordinator shares the account with the first: both see it and can open its sign-in.")}</p>
                     )}
@@ -8178,7 +8250,7 @@ See you there!`,
                     {field("reason", t("Why the amount is being changed"))}
                     {form.amount !== "" && form.amount !== undefined && Number.isFinite(change) && change !== 0 && (
                       <p className="footnote">
-                        {t("This changes the amount by {v0}", { v0: (change > 0 ? "+$" : "-$") + Math.abs(change).toLocaleString("en-US", { maximumFractionDigits: 2 }) })}
+                        <Phrase spec={{ key: "This changes the amount by {v0}", values: { v0: signedUsd(change) } }} />
                       </p>
                     )}
                     <p className="footnote">{t("It is recorded in the credit history as a correction, with the reason. A top-up or payment adds credit; this sets the amount the account really holds, down as well as up.")}</p>
@@ -8459,13 +8531,24 @@ See you there!`,
                     ) : (
                       <p className="footnote">{t("This account cannot change state.")}</p>
                     )}
-                    <details className="account-credentials">
-                      <summary>{t("Sign-in details")}</summary>
-                      <CredentialPanel account={modal!.id} canStore={keepsAccounts} showReference={can(user.roles, ["Operations Systems / Admin"])} />
-                    </details>
                   </>
                 );
               }
+              // The sign-in on its own, from the account's menu (25 December 2026);
+              // it used to be folded inside the state change above.
+              if (a === "account_signin")
+                return (
+                  <>
+                    <div className="account-summary">
+                      <div>
+                        <strong dir="ltr">{modal!.label}</strong>
+                        <small>{modal!.platform}</small>
+                      </div>
+                      <Badge value={modal!.status} />
+                    </div>
+                    <AccountSignIn account={modal!.id} canStore={keepsAccounts} showReference={can(user.roles, ["Operations Systems / Admin"])} />
+                  </>
+                );
               return field("reason", t("Reason"));
             })()}
             {formError && (
@@ -8482,15 +8565,18 @@ See you there!`,
                 className="small-btn"
                 onClick={() => setModal(null)}
               >
-                {t("Cancel")}
+                {modal?.action === "account_signin" ? t("Close") : t("Cancel")}
               </button>
+              {/* The sign-in panel saves on its own buttons; a money action's button names the action and the amount (25 December 2026). */}
+              {modal?.action !== "account_signin" && (
               <button className="primary" type="submit" disabled={busy}>
                 {busy
                   ? t("Saving…")
                   : modal?.action === "review"
                     ? t("Save review")
-                    : t("Save record")}
+                    : <MoneySubmit spec={moneySubmitLabel(modal?.action, form, { modal, accounts: d.accounts, ledger: d.creditLedger, nameOf: owner })} fallback={t("Save record")} />}
               </button>
+              )}
             </div>
           </form>
         </DialogContent>

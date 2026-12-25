@@ -23,6 +23,7 @@ export function SearchableSelect({
   className,
   required,
   searchFrom = 6,
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -32,9 +33,13 @@ export function SearchableSelect({
   className?: string;
   required?: boolean;
   searchFrom?: number;
+  /** Cannot be opened, and closes if open: a choice made while the page is busy would be lost (25 December 2026). */
+  disabled?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  // Closed for good when it becomes disabled, not reopened when it is enabled again.
+  if (disabled && open) setOpen(false);
   const listId = useId();
   const items = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
   const chosen = items.find((o) => o.value === value);
@@ -48,6 +53,7 @@ export function SearchableSelect({
           aria-controls={listId}
           aria-label={label || placeholder}
           aria-required={required}
+          disabled={disabled}
           className={"searchable-select " + (className || "")}
         >
           <span className={chosen ? "" : "is-placeholder"}>{chosen ? chosen.label : placeholder || label || t("Choose")}</span>
