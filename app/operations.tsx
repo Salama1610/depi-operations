@@ -154,6 +154,8 @@ import { buildWorkspaceIndex, rememberDates } from "@/lib/workspace-index";
 import { guessKeyColumn, guessMapping, normalizePhone } from "@/lib/domain/sheet-mapping";
 import { whatsappInvite } from "@/lib/domain/whatsapp";
 import { sessionEnded } from "@/lib/domain/session-time";
+import { matchTeamsAttendance } from "@/lib/domain/teams-attendance";
+import { creatableImportKinds, importKindFor } from "@/lib/domain/import-kinds";
 import { sumPortalFigures, graduateSplit } from "@/lib/domain/portal-figures";
 import { groupsHeldBy, studentTotals, studentsOfGroups } from "@/lib/domain/assigned-students";
 import { submissionComplete } from "@/lib/domain/service-links";
@@ -1717,7 +1719,11 @@ See you there!`,
   };
   // A Microsoft Teams attendance report: whoever appears in it attended.
   // Teams saves it as UTF-16 text with tabs, so the bytes are read directly;
-  // students are matched by email, then by name.
+  // students are matched by email, then by name (lib/domain/teams-attendance).
+  // Who did not match, on either side, is kept here and not in the form: the
+  // form is sent whole when attendance is saved, and names read from a file
+  // have no place in that record (25 December 2026).
+  const [teamsCheck, setTeamsCheck] = useState<{ session: string; unmatched: string[]; missing: string[]; ambiguous: string[] } | null>(null);
   const readTeamsFile = async (file: File, r: Row) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const text =
@@ -1726,17 +1732,18 @@ See you there!`,
         : file.name.toLowerCase().endsWith(".xlsx")
           ? (await readSheet(file)).map((row: Row) => Object.values(row).join("\t")).join("\n")
           : new TextDecoder("utf-8").decode(bytes);
-    const lower = text.toLowerCase();
-    const plain = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    const names = new Set(text.split(/\r?\n/).map((line) => plain(line.split(/\t|,/)[0] || "")).filter((v) => v.length > 3));
     const roster = rosterOf(r);
+    const matched = matchTeamsAttendance(text, roster as { id: string; name?: string; email?: string }[]);
+    const here = new Set(matched.present);
     const marks: Row = {};
-    let found = 0;
-    for (const st of roster) {
-      const here = (st.email && lower.includes(String(st.email).toLowerCase())) || names.has(plain(st.name || ""));
-      marks[st.id] = here ? "Present" : "Absent";
-      if (here) found += 1;
-    }
+    for (const st of roster) marks[st.id] = here.has(st.id) ? "Present" : "Absent";
+    const found = here.size;
+    setTeamsCheck({
+      session: r.id,
+      unmatched: matched.unmatched,
+      missing: matched.missing.map((m) => m.name),
+      ambiguous: matched.ambiguous.map((a) => t("{v0} (might be {v1})", { v0: a.name, v1: a.might_be.join(" / ") })),
+    });
     setForm((current: Row) => ({
       ...current,
       marks,
@@ -5723,7 +5730,7 @@ See you there!`,
     );
   return content;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale, module, data, error, loading, searchQuery, filter, page, statusPage, registersPage, attendancePage, svcPage, svcGigPage, sessionNotesPage, selected, busy, notifications, importOpen, importModule, importMode, sheetHeaders, importMapping, importKey, mappingFields, mappingKeys, savedMappings, mappingName, importRows, preview, importId, serviceFilters, submissionFilters, studentServices, moreFilters, saved, checklistFor, accountSecrets, groupMessage, feedbackFor, sessionTab, svcFilters, boughtFilters, accountFilters, insightFilters, sessionFilters, providerFilter, sessionWeek, joinLogin, joinLeft, joinShowPassword, joinEdit, serviceParts, studentParts, weeklyParts]);
+  }, [locale, module, data, error, loading, searchQuery, filter, page, statusPage, registersPage, attendancePage, svcPage, svcGigPage, sessionNotesPage, selected, busy, notifications, importOpen, importModule, importMode, sheetHeaders, importMapping, importKey, mappingFields, mappingKeys, savedMappings, mappingName, importRows, preview, importId, serviceFilters, submissionFilters, studentServices, moreFilters, saved, checklistFor, accountSecrets, groupMessage, feedbackFor, sessionTab, svcFilters, boughtFilters, accountFilters, insightFilters, sessionFilters, providerFilter, sessionWeek, joinLogin, joinLeft, joinShowPassword, joinEdit, serviceParts, studentParts, weeklyParts, teamsCheck]);
   useEffect(() => {
     if (module === "students") {
       const g = sessionStorage.getItem("depi-group-search");
@@ -6092,14 +6099,13 @@ See you there!`,
                         {canTransfer && (<>
                         {/* The portal view has its own two sheet uploads, and the Accounts tab
                             its accounts-sheet upload, so no general import there. */}
-                        {module !== "portal" && module !== "accounts" && module !== "service-operations" && <button
+                        {/* Nor on a page whose kind the import no longer takes (Services: gigs
+                            come from the portal sheets); a page with no kind of its own opens
+                            the dialog on students (25 December 2026). */}
+                        {module !== "portal" && module !== "accounts" && module !== "service-operations" && importKindFor(module) && <button
                           className="small-btn"
                           onClick={() => {
-                            setImportModule(
-                              ["quality", "reports", "work"].includes(module)
-                                ? "students"
-                                : module,
-                            );
+                            setImportModule(importKindFor(module) || "students");
                             setImportOpen(true);
                           }}
                         >
@@ -7177,6 +7183,8 @@ See you there!`,
                 const roster = rosterOf(modal!);
                 const marks: Row = form.marks || {};
                 const mark = (id: string, status: string) => setForm({ ...form, marks: { ...marks, [id]: status } });
+                // Who the Teams file left unmatched, while its line is shown for this session.
+                const teamsLeft = form.teams && teamsCheck && teamsCheck.session === modal!.id ? teamsCheck : null;
                 return (
                   <>
                     <div className="info-box">
@@ -7202,6 +7210,24 @@ See you there!`,
                           })}</small>
                         </div>
                         {form.teams && <div className="info-box">{form.teams}</div>}
+                        {teamsLeft && teamsLeft.ambiguous.length > 0 && (
+                          <p className="footnote">
+                            <strong>{t("In the file, names that may be a student's but marked nobody (the words in another order, or a name two students share): tick them by hand ({v0}):", { v0: teamsLeft.ambiguous.length })}</strong>{" "}
+                            <bdi>{teamsLeft.ambiguous.slice(0, 20).join(" · ")}{teamsLeft.ambiguous.length > 20 ? " …" : ""}</bdi>
+                          </p>
+                        )}
+                        {teamsLeft && teamsLeft.unmatched.length > 0 && (
+                          <p className="footnote">
+                            {t("In the file, matched to no student ({v0}; the coach and guests are among them):", { v0: teamsLeft.unmatched.length })}{" "}
+                            <bdi>{teamsLeft.unmatched.slice(0, 20).join(" · ")}{teamsLeft.unmatched.length > 20 ? " …" : ""}</bdi>
+                          </p>
+                        )}
+                        {teamsLeft && teamsLeft.missing.length > 0 && (
+                          <p className="footnote">
+                            {t("Students of the group not found in the file, marked Absent ({v0}):", { v0: teamsLeft.missing.length })}{" "}
+                            <bdi>{teamsLeft.missing.slice(0, 20).join(" · ")}{teamsLeft.missing.length > 20 ? " …" : ""}</bdi>
+                          </p>
+                        )}
                         <p className="footnote">{t("Everyone starts as Present. Tap the students who were absent, then save. The group's coordinator has the final word: a coach cannot change a mark the coordinator saved.")}</p>
                         <div className="attendance-list">
                           {roster.map((s: Row) => (
@@ -8394,29 +8420,7 @@ See you there!`,
               setImportRows([]);
               setSheetHeaders([]);
             }}
-            options={(importMode === "update"
-                ? updatableModules
-                : [
-                    "staff",
-                    "students",
-                    "groups",
-                    "contacts",
-                    "tasks",
-                    "sessions",
-                    "attendance",
-                    "task_bank",
-                    "accounts",
-                    "requests",
-                    "gigs",
-                    "evidence",
-                    "cases",
-                    "applications",
-                    "assessments",
-                    "assessment_results",
-                    "withdrawals",
-                    "post_program_outcomes",
-                  ]).map((m) => ({ value: m, label: t(importKinds[m] || m) }))
-            }
+            options={(importMode === "update" ? updatableModules : creatableImportKinds).map((m) => ({ value: m, label: t(importKinds[m] || m) }))}
           />
           <div className="import-tools">
             <button
@@ -8513,23 +8517,6 @@ See you there!`,
                     task_bank_id: "",
                     notes: "",
                   },
-                  gigs: {
-                    id: "GIG-new",
-                    student_id: "S10001",
-                    platform: "Fiverr",
-                    title: t("Banner design"),
-                    value: 5,
-                    currency: "USD",
-                    order_ref: "unique-order",
-                    due: new Date(Date.now() + 86400000).toISOString(),
-                  },
-                  evidence: {
-                    student_id: "S10001",
-                    gig_id: "",
-                    proof_id: "",
-                    payment_proof_id: "",
-                    source: "WhatsApp",
-                  },
                   cases: {
                     student_id: "S10001",
                     title: t("Delivery blocker"),
@@ -8591,6 +8578,12 @@ See you there!`,
                     owner: staff[0]?.id,
                   },
                 };
+                // A kind with no template has nothing to download: say so
+                // rather than hand the workbook writer an empty row.
+                if (!templates[importModule]) {
+                  toast.error(t("There is no template for this kind of record. Choose another kind."));
+                  return;
+                }
                 saveBlob(
                   toXLSX([templates[importModule]]),
                   "depi-" + importModule + "-template.xlsx",

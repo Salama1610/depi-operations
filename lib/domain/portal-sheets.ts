@@ -129,6 +129,83 @@ export function mappingProblems(sheet: PortalSheet, mapping: Record<string, stri
   return missing;
 }
 
+/** What a new upload changes against the sheet it replaces: counts only, never names. */
+export type SheetChanges = {
+  /** No sheet was in use, so there is nothing to compare with. */
+  first: boolean;
+  rows_before: number;
+  rows_now: number;
+  /** Students (or gigs) the sheet in use has and this file does not, by their ID. */
+  missing_now: number;
+  graduates_before?: number;
+  graduates_now?: number;
+  /** Graduated in the sheet in use, and not Graduated (or not listed) in this file. */
+  no_longer_graduated?: number;
+  /** Gigs sheet: the students who have gigs in the sheet in use, and how many of them this file names on no row. */
+  named_before?: number;
+  named_missing?: number;
+  /** Gigs sheet: rows naming a student the students sheet in use does not have; null when there is no students sheet. */
+  orphans_before?: number | null;
+  orphans_now?: number | null;
+};
+
+/** The share of a sheet that may go missing, or fit no student, before a person is asked. */
+export const rowsDropAllowed = 0.05;
+
+export type ReplaceReason = { code: "rows" | "missing" | "graduates" | "ungraduated" | "orphans"; text: string };
+
+/**
+ * Why a new upload needs a person's yes before it replaces the sheet in use
+ * (25 December 2026). The portal's exports only grow and a graduate stays a
+ * graduate, so a file with clearly fewer rows, fewer graduates, or a graduate
+ * who no longer is one is most often the wrong file, a filtered export or a
+ * column mapped wrongly. Counting rows is not enough: a file of the same size
+ * can hold other students, and a gigs file whose Student ID column was mapped
+ * to the wrong column has every row and fits nobody. So it also asks when more
+ * than 5% of the students in the sheet in use are gone from the file (for the
+ * gigs sheet: of the students its gigs belong to), and when more than 5% of a
+ * gigs file's rows name a student the students sheet does not have and that
+ * share is higher than in the gigs sheet in use. Each reason has a code that
+ * does not change, which the page translates, and the same sentence in plain
+ * English. An empty list means it replaces at once.
+ */
+export function replaceReasons(sheet: PortalSheet, c: SheetChanges) {
+  const reasons: ReplaceReason[] = [];
+  const tooMany = (part: number, whole: number) => whole > 0 && part > whole * rowsDropAllowed;
+  if (!c.first) {
+    const what = sheet === "students" ? "students" : "gigs";
+    if (c.rows_before > 0 && c.rows_now < c.rows_before * (1 - rowsDropAllowed))
+      reasons.push({ code: "rows", text: `This file has ${c.rows_now} ${what}; the sheet in use has ${c.rows_before}. That is more than 5% fewer.` });
+    if (sheet === "students" && tooMany(c.missing_now, c.rows_before))
+      reasons.push({ code: "missing", text: `${c.missing_now} of the ${c.rows_before} students in the sheet in use are not in this file. That is more than 5%.` });
+    if (sheet === "gigs" && tooMany(Number(c.named_missing || 0), Number(c.named_before || 0)))
+      reasons.push({
+        code: "missing",
+        text: `${c.named_missing} of the ${c.named_before} students who have gigs in the sheet in use have none in this file. That is more than 5%.`,
+      });
+    if (sheet === "students") {
+      if (Number(c.graduates_now || 0) < Number(c.graduates_before || 0))
+        reasons.push({ code: "graduates", text: `This file has ${c.graduates_now || 0} graduates; the sheet in use has ${c.graduates_before}.` });
+      if (Number(c.no_longer_graduated || 0) > 0)
+        reasons.push({
+          code: "ungraduated",
+          text: `${c.no_longer_graduated} students who are Graduated in the sheet in use are not Graduated in this file, or are not in it.`,
+        });
+    }
+  }
+  // Asked of a first gigs sheet too: it is measured against the students sheet.
+  if (sheet === "gigs" && c.orphans_now != null && c.rows_now > 0) {
+    const share = c.orphans_now / c.rows_now;
+    const shareBefore = c.rows_before > 0 ? Number(c.orphans_before || 0) / c.rows_before : 0;
+    if (share > rowsDropAllowed && share > shareBefore)
+      reasons.push({
+        code: "orphans",
+        text: `${c.orphans_now} of this file's ${c.rows_now} gigs name a student who is not in the students sheet, a larger share than in the sheet in use. Check that the right column is mapped to Student ID, or upload the students sheet of the same export first.`,
+      });
+  }
+  return reasons;
+}
+
 const text = (v: unknown, max = 500) => {
   const s = String(v ?? "").trim();
   return s ? s.slice(0, max) : null;

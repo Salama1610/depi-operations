@@ -1,7 +1,7 @@
-import { releaseGraduatedAccounts } from "@/lib/service-followup";
+import { activeStudentsBatch, graduatedAccountPlaces, graduatePlacesMark, releaseGraduatedAccounts, type GraduatePlace } from "@/lib/service-followup";
 import { failure } from "@/lib/errors";
 import { Refusal } from "@/lib/domain/rules";
-import { actor, all, auditStmt, db, now, rateLimit, refuseDemo, scopeSql, stmt, uid } from "@/lib/server";
+import { actor, all, auditStmt, db, keepsAccounts, now, rateLimit, refuseDemo, scopeSql, stmt, uid } from "@/lib/server";
 import { can, ensure } from "@/lib/domain/rules";
 import { isNationalId, normalizeNationalId } from "@/lib/domain/sheet-mapping";
 import { proofKey, proofKeySql, waitsForCoach } from "@/lib/domain/portal-review";
@@ -18,7 +18,9 @@ import {
   portalGigRow,
   portalStudentRow,
   portalUploadRoles,
+  replaceReasons,
   type PortalSheet,
+  type SheetChanges,
 } from "@/lib/domain/portal-sheets";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +46,67 @@ const seesUploads = (u: any) =>
 const withoutUploadDetails = (row: any) => (row ? { ...row, committed_at: undefined, created_at: undefined, uploaded_by: undefined, file_name: undefined } : row);
 // Linking a portal student to ours by hand, through a national ID.
 const linksByHand = (u: any) => can(u.roles, ["Project Operations", "Operations Systems / Admin"]);
+// The column mapping remembered for everybody's next upload is set by Project
+// Operations and administrators only (25 December 2026): before, the last
+// person to upload, whoever they were, rewrote it for everyone.
+const setsSharedMapping = (u: any) => can(u.roles, ["Project Operations", "Operations Systems / Admin"]);
+const graduated = (alias: string) => `lower(trim(coalesce(${alias}.final_status,'')))='graduated'`;
+
+/**
+ * What a staged upload would change, against the sheet it is about to replace:
+ * counts only. Read while both are still in the table, before anything goes.
+ */
+async function sheetChanges(sheet: PortalSheet, current: string | null, staged: string, rowsNow: number, studentsInUse: string | null): Promise<SheetChanges> {
+  const table = `portal_${sheet}`;
+  const key = sheet === "students" ? "portal_id" : "portal_gig_id";
+  const n = async (sql: string, ...args: unknown[]) => Number(((await stmt(sql, ...args).first()) as any)?.n || 0);
+  const changes: SheetChanges = { first: !current, rows_before: 0, rows_now: rowsNow, missing_now: 0 };
+  if (current) {
+    changes.rows_before = await n(`SELECT count(*) n FROM ${table} WHERE batch_id=?`, current);
+    changes.missing_now = await n(
+      `SELECT count(*) n FROM ${table} o WHERE o.batch_id=? AND NOT EXISTS (SELECT 1 FROM ${table} w WHERE w.batch_id=? AND w.${key}=o.${key})`,
+      current,
+      staged,
+    );
+  }
+  if (sheet === "students") {
+    changes.graduates_now = await n(`SELECT count(*) n FROM portal_students w WHERE w.batch_id=? AND ${graduated("w")}`, staged);
+    changes.graduates_before = current ? await n(`SELECT count(*) n FROM portal_students o WHERE o.batch_id=? AND ${graduated("o")}`, current) : 0;
+    // Graduated in the sheet in use, and not Graduated in this file: a changed
+    // status, or a graduate this file does not list at all.
+    changes.no_longer_graduated = current
+      ? await n(
+          `SELECT count(*) n FROM portal_students o WHERE o.batch_id=? AND ${graduated("o")}
+             AND NOT EXISTS (SELECT 1 FROM portal_students w WHERE w.batch_id=? AND w.portal_id=o.portal_id AND ${graduated("w")})`,
+          current,
+          staged,
+        )
+      : 0;
+  }
+  if (sheet === "gigs") {
+    // The same number of rows can belong to other students, so the students
+    // the gigs name are compared too, not only the gigs' own IDs.
+    if (current) {
+      changes.named_before = await n("SELECT count(DISTINCT o.portal_student_id) n FROM portal_gigs o WHERE o.batch_id=?", current);
+      changes.named_missing = await n(
+        "SELECT count(DISTINCT o.portal_student_id) n FROM portal_gigs o WHERE o.batch_id=? AND NOT EXISTS (SELECT 1 FROM portal_gigs w WHERE w.batch_id=? AND w.portal_student_id=o.portal_student_id)",
+        current,
+        staged,
+      );
+    }
+    // Rows naming a student the students sheet in use does not have: nearly
+    // all of them when the Student ID column was mapped to the wrong column.
+    const orphans = (batch: string) =>
+      n(
+        "SELECT count(*) n FROM portal_gigs z WHERE z.batch_id=? AND NOT EXISTS (SELECT 1 FROM portal_students p WHERE p.batch_id=? AND p.portal_id=z.portal_student_id)",
+        batch,
+        studentsInUse,
+      );
+    changes.orphans_now = studentsInUse ? await orphans(staged) : null;
+    changes.orphans_before = studentsInUse && current ? await orphans(current) : null;
+  }
+  return changes;
+}
 
 /** The rows a person may read: the whole cohort for leaders, their own linked students otherwise. */
 async function scopedStudentIds(u: any) {
@@ -220,7 +283,35 @@ export async function GET(req: Request) {
         return [sheet, saved ? JSON.parse(saved.mapping) : null];
       }),
     );
-    const [studentRows, gigCounts, ourActive, history, mappingPairs] = await Promise.all([studentRowsRead, gigCountsRead, ourActiveRead, historyRead, mappingsRead]);
+    // Gigs whose student the students sheet in use does not have: the two
+    // sheets are exported apart, so one can be ahead of the other (25 December 2026).
+    const orphanGigsRead: Promise<number | null> =
+      scope === null && students && gigs
+        ? stmt(
+            "SELECT count(*) n FROM portal_gigs z WHERE z.batch_id=? AND NOT EXISTS (SELECT 1 FROM portal_students p WHERE p.batch_id=? AND p.portal_id=z.portal_student_id)",
+            gigs.batch_id,
+            students.batch_id,
+          )
+            .first()
+            .then((r: any) => Number(r?.n || 0))
+        : Promise.resolve(null);
+    // The account places graduated students still hold, for the people who
+    // upload the sheet or keep the accounts: releasing them is a keeper's decision.
+    const releasePlacesRead: Promise<GraduatePlace[] | null> = uploads(u) || keepsAccounts(u) ? graduatedAccountPlaces() : Promise.resolve(null);
+    const [studentRows, gigCounts, ourActive, history, mappingPairs, orphanGigs, releasePlaces] = await Promise.all([
+      studentRowsRead,
+      gigCountsRead,
+      ourActiveRead,
+      historyRead,
+      mappingsRead,
+      orphanGigsRead,
+      releasePlacesRead,
+    ]);
+    const releaseWaiting = releasePlaces ? releasePlaces.length : null;
+    const apartHours =
+      seesUploads(u) && students?.committed_at && gigs?.committed_at
+        ? Math.round((Math.abs(Date.parse(students.committed_at) - Date.parse(gigs.committed_at)) / 3600000) * 10) / 10
+        : null;
     const mappings = Object.fromEntries(mappingPairs);
     const notInSheet = ourActive.filter((r) => !Number(r.on_portal)).map(({ on_portal: _onPortal, ...r }) => r);
     const groupsGap = new Map<string, { group_id: string; coordinator_name: string | null; active: number; on_portal: number }>();
@@ -234,6 +325,23 @@ export async function GET(req: Request) {
     return Response.json({
       canUpload: uploads(u),
       canLink: linksByHand(u),
+      canRelease: keepsAccounts(u),
+      setsMapping: setsSharedMapping(u),
+      releaseWaiting,
+      // The students sheet that count was read from: a release sends both
+      // back, and is refused when either no longer holds.
+      releaseBatch: releaseWaiting === null ? null : students?.batch_id || null,
+      // And, for the keepers, a mark of which places those are (no ids of
+      // people): the same number can be other places by the time they click.
+      releaseMark: releasePlaces && keepsAccounts(u) ? await graduatePlacesMark(releasePlaces) : null,
+      // When each sheet in use was uploaded and how far apart (for the roles
+      // that see upload details), and the gigs with no student.
+      sheetCheck: {
+        students_at: seesUploads(u) ? students?.committed_at || null : null,
+        gigs_at: seesUploads(u) ? gigs?.committed_at || null : null,
+        apart_hours: Number.isFinite(apartHours as number) ? apartHours : null,
+        orphan_gigs: orphanGigs,
+      },
       seesCoachGap: can(u.roles, portalGapRoles),
       seesCoachStudents: can(u.roles, coachStudentRoles),
       seesGraduateGroups: can(u.roles, graduateGroupRoles),
@@ -259,10 +367,44 @@ export async function POST(req: Request) {
   try {
     const u = await actor();
     refuseDemo(u);
-    ensure(uploads(u), "The portal sheets are uploaded by supervisors, Project Operations, Coach Operations, the Quality Lead and administrators.");
+    const uploadRefusal = "The portal sheets are uploaded by supervisors, Project Operations, Coach Operations, the Quality Lead and administrators.";
+    ensure(uploads(u) || keepsAccounts(u), uploadRefusal);
     await rateLimit("portal-upload:" + u.id, 120, 60);
     const x = await req.json();
     const t = now();
+
+    // An account keeper frees the places of the students the sheet in use
+    // marks Graduated: their open orders are cancelled with the credit
+    // returned, and the accounts go back to the pool. Until 25 December 2026
+    // every students-sheet upload did this by itself, with nothing shown first,
+    // for whoever uploaded. Each place is saved and audited in
+    // releaseGraduatedAccounts; demo sign-ins were refused above.
+    if (x.action === "release_graduates") {
+      ensure(keepsAccounts(u), "Only the people who keep the accounts release the accounts of graduated students.");
+      // The keeper agreed to a number of places, read from one students
+      // sheet, and to those very places (their mark). If another sheet is in
+      // use by now, or the places are no longer those, nothing is released:
+      // the page shows the new number and asks again.
+      const [places, batch] = await Promise.all([graduatedAccountPlaces(), activeStudentsBatch()]);
+      const mark = await graduatePlacesMark(places);
+      const agreed = Number.isInteger(x.count) && x.count === places.length && (x.batch ?? null) === batch && typeof x.mark === "string" && x.mark === mark;
+      if (!agreed)
+        return Response.json(
+          {
+            error: "The students sheet or the account places changed since you were shown them. Nothing was released. Read the number again, then release.",
+            needs_confirmation: true,
+            waiting: places.length,
+            batch,
+            mark,
+          },
+          { status: 409 },
+        );
+      const done = await releaseGraduatedAccounts(u, { places, batch });
+      // Stopped part-way: another students sheet came into use, and the
+      // places not yet freed are left for the keeper to look at again.
+      return Response.json({ ok: true, released: done.released, stopped: done.stopped, left: done.left, waiting: (await graduatedAccountPlaces()).length });
+    }
+    ensure(uploads(u), uploadRefusal);
 
     // 0. Project Operations or an administrator links a portal student to ours
     // by our student's national ID; the link holds for every later upload.
@@ -315,7 +457,8 @@ export async function POST(req: Request) {
       const total = Number(x.total);
       ensure(Number.isInteger(total) && total > 0 && total <= 50000, "The sheet must have between 1 and 50,000 rows.");
       const batch = uid("PBATCH");
-      const saved: any = await stmt("SELECT id FROM import_mappings WHERE module=? AND name=?", "portal_" + sheet, mappingName).first();
+      const remembered = setsSharedMapping(u);
+      const saved: any = remembered ? await stmt("SELECT id FROM import_mappings WHERE module=? AND name=?", "portal_" + sheet, mappingName).first() : null;
       const clean = Object.fromEntries(Object.entries(mapping).filter(([, f]) => f));
       await db().batch([
         // An upload that never finished is cleared, its rows and its entry.
@@ -334,22 +477,28 @@ export async function POST(req: Request) {
           u.id,
           t,
         ),
-        // The mapping is remembered, so the next upload of the same export maps itself.
-        saved
-          ? stmt("UPDATE import_mappings SET mapping=?,updated_at=? WHERE id=?", JSON.stringify(clean), t, saved.id)
-          : stmt(
-              "INSERT INTO import_mappings(id,module,name,key_field,mapping,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-              uid("IMAP"),
-              "portal_" + sheet,
-              mappingName,
-              sheet === "students" ? "portal_id" : "portal_gig_id",
-              JSON.stringify(clean),
-              u.id,
-              t,
-              t,
-            ),
+        // The mapping is remembered, so the next upload of the same export maps
+        // itself. The upload's own row above always keeps the mapping it used;
+        // the shared default changes only for Project Operations and administrators.
+        ...(!remembered
+          ? []
+          : [
+              saved
+                ? stmt("UPDATE import_mappings SET mapping=?,updated_at=? WHERE id=?", JSON.stringify(clean), t, saved.id)
+                : stmt(
+                    "INSERT INTO import_mappings(id,module,name,key_field,mapping,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                    uid("IMAP"),
+                    "portal_" + sheet,
+                    mappingName,
+                    sheet === "students" ? "portal_id" : "portal_gig_id",
+                    JSON.stringify(clean),
+                    u.id,
+                    t,
+                    t,
+                  ),
+            ]),
       ]);
-      return Response.json({ batch });
+      return Response.json({ batch, mapping_remembered: remembered });
     }
 
     const upload: any = await stmt("SELECT * FROM portal_uploads WHERE batch_id=?", x.batch).first();
@@ -438,6 +587,46 @@ export async function POST(req: Request) {
                  WHERE a.sheet='students' AND a.status='Active' AND p.portal_id=x.portal_student_id)`,
               upload.batch_id,
             ).first();
+      // Compared with the sheet in use while it is still here. A file that
+      // would take records away, or that does not fit the students sheet, is
+      // not applied until the person says so: the staged rows stay, and
+      // nothing is replaced (25 December 2026).
+      const inUse = await activeBatch(sheet);
+      const inUseId: string | null = inUse?.batch_id || null;
+      const studentsInUse: string | null = sheet === "gigs" ? (await activeBatch("students"))?.batch_id || null : null;
+      const changes = await sheetChanges(sheet, inUseId, upload.batch_id, Number(count.n), studentsInUse);
+      const reasons = replaceReasons(sheet, changes);
+      // A yes holds for the sheet it was given about. The refusal names the
+      // sheet in use, and "Replace anyway" sends that name back: if someone
+      // else's upload came into use meanwhile, the reasons the person read are
+      // about a sheet that is gone, so they are shown the new ones and asked
+      // again, and nothing is replaced. A gigs file is also measured against
+      // the students sheet, so its yes names that one too.
+      const saidYes =
+        x.confirm === true &&
+        "in_use" in x &&
+        (x.in_use ?? null) === inUseId &&
+        (sheet !== "gigs" || ("students_in_use" in x && (x.students_in_use ?? null) === studentsInUse));
+      if (reasons.length && !saidYes)
+        return Response.json(
+          {
+            error:
+              x.confirm === true
+                ? "The sheet in use changed while you were deciding. Nothing was replaced. Read the reasons again, then replace it or cancel."
+                : "This file needs a check before it replaces the sheet in use. Read the reasons, then replace it or cancel.",
+            needs_confirmation: true,
+            sheet,
+            in_use: inUseId,
+            students_in_use: sheet === "gigs" ? studentsInUse : undefined,
+            changed: x.confirm === true,
+            changes,
+            reasons,
+          },
+          { status: 409 },
+        );
+      // Rows the file had that were not stored: they had no ID. `begin` wrote
+      // the announced total on the upload's row.
+      const skipped = Math.max(0, Number(upload.rows_total || 0) - Number(count.n));
       const previous = await all("SELECT batch_id FROM portal_uploads WHERE sheet=? AND status='Active'", sheet);
       await db().batch([
         ...previous.map((p: any) => stmt(`DELETE FROM ${table} WHERE batch_id=?`, p.batch_id)),
@@ -449,20 +638,31 @@ export async function POST(req: Request) {
           t,
           upload.batch_id,
         ),
-        auditStmt(u, "Portal sheet uploaded", upload.batch_id, { sheet, rows: Number(count.n), linked: Number(linked.n), file: upload.file_name }),
+        // What this upload changed, in counts and never names, and which
+        // warnings the person accepted.
+        auditStmt(u, "Portal sheet uploaded", upload.batch_id, {
+          sheet,
+          rows: Number(count.n),
+          linked: Number(linked.n),
+          file: upload.file_name,
+          skipped,
+          changes,
+          confirmed: reasons.length ? reasons.map((r) => r.code) : undefined,
+        }),
       ]);
       // A student the new sheet shows as graduated no longer needs client
-      // accounts: they go back to the pool (13 November 2026). The upload has
-      // succeeded whatever happens here; a failure is logged, and the next upload tries again.
-      let released = 0;
+      // accounts (13 November 2026). The upload only counts the places they
+      // still hold; an account keeper releases them with `release_graduates`
+      // (25 December 2026). The upload has succeeded whatever happens here.
+      let releaseWaiting = 0;
       if (sheet === "students") {
         try {
-          released = await releaseGraduatedAccounts(u);
+          releaseWaiting = (await graduatedAccountPlaces()).length;
         } catch (e: any) {
-          console.error(JSON.stringify({ level: "error", route: "portal", step: "release graduated accounts", message: String(e?.message ?? e).slice(0, 500) }));
+          console.error(JSON.stringify({ level: "error", route: "portal", step: "count graduated account places", message: String(e?.message ?? e).slice(0, 500) }));
         }
       }
-      return Response.json({ ok: true, rows: Number(count.n), linked: Number(linked.n), released });
+      return Response.json({ ok: true, rows: Number(count.n), linked: Number(linked.n), skipped, changes, release_waiting: releaseWaiting });
     }
 
     // An upload given up on: its staged rows and its entry go.
