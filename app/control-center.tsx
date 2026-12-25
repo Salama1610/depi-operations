@@ -5,6 +5,7 @@ const searchKinds: Record<string, string> = { student: "Student", group: "Group"
 import { SearchableSelect } from "@/components/searchable-select";
 import { useState, useEffect } from "react";
 import { Download, LockKeyhole, RefreshCw, Search } from "lucide-react";
+import { failureText, reportsLoadView } from "@/lib/domain/followup-lists";
 import {
   Dialog,
   DialogContent,
@@ -153,128 +154,333 @@ export function ControlCenter() {
     </div>
   );
 }
-export function ReportsPanel({ canExport = false, showStaff = true }: { canExport?: boolean; showStaff?: boolean }) {
+/** A figure on the Reports page: its label (already translated), the figure, and a line under it. */
+type ReportFigure = { label: string; value: React.ReactNode; detail?: string };
+
+/**
+ * The Reports page (25 December 2026, UI wave): the current position first,
+ * graduation included (it is the portal's), then the coordinators,
+ * service-link quality and client-account capacity, then the activity in a
+ * chosen period, then the proof reviews of the service-recording process that
+ * stopped on 12 November 2026, labelled as such, and the definitions folded
+ * away. The exports sit together at the top. The figures are the ones the
+ * page showed before, worked out the same way; the console passes in those it
+ * works out itself.
+ */
+export function ReportsPanel({
+  canExport = false,
+  showStaff = true,
+  current = [],
+  retired = [],
+  coordinators,
+}: {
+  canExport?: boolean;
+  showStaff?: boolean;
+  current?: ReportFigure[];
+  retired?: ReportFigure[];
+  coordinators?: React.ReactNode;
+}) {
   const t = useT();
   const [data, setData] = useState<any>(null),
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
-    [error, setError] = useState("");
-  async function load() {
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    // The dates of the figures on screen, which the date fields may no longer show.
+    [shown, setShown] = useState({ from: "", to: "" });
+  async function load(range = { from, to }) {
+    setLoading(true);
     try {
-      const r = await fetch("/api/reports?from=" + from + "&to=" + to);
+      const r = await fetch("/api/reports?from=" + range.from + "&to=" + range.to);
       const x = await r.json();
       if (x.error) throw Error(x.error);
       setData(x);
+      setShown(range);
+      setError("");
     } catch (e: any) {
-      setError(e.message);
+      setError(failureText(e));
+    } finally {
+      setLoading(false);
     }
   }
+  // A failed first load is said at the top; a failed reload beside the dates,
+  // with the period's counts marked as from the dates loaded before.
+  const view = reportsLoadView({ hasData: Boolean(data), error, shown, from, to });
+  const failure = (
+    <div className="followup-state is-error" role="alert" aria-live="assertive">
+      <strong>{t("These figures could not be loaded.")}</strong>
+      <p>{t(error)}</p>
+      <button type="button" className="small-btn" onClick={() => void load()} disabled={loading}>
+        <RefreshCw size={14} aria-hidden="true" /> {t("Try again")}
+      </button>
+    </div>
+  );
+  const previous = view.previousDates ? <span className="badge amber">{t("From the dates loaded before")}</span> : null;
   useEffect(() => {
-    async function initialLoad() {
-      try {
-        const r = await fetch("/api/reports?from=&to=");
-        const x = await r.json();
-        if (x.error) throw Error(x.error);
-        setData(x);
-      } catch (e: any) {
-        setError(e.message);
-      }
-    }
-    void initialLoad();
+    void load({ from: "", to: "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return (
-    <section className="panel">
-      <div className="panel-heading">
-        <h2>{t("Period activity and capacity")}</h2>
+  const tiles = (rows: ReportFigure[]) => (
+    <div className="stats reports-stats">
+      {rows.map((s) => (
+        <div className="stat" key={s.label}>
+          <span>{s.label}</span>
+          <strong>{s.value}</strong>
+          {s.detail ? <small>{s.detail}</small> : null}
+        </div>
+      ))}
+    </div>
+  );
+  // The server's figures: the part itself, a pointer to the failure, or a loading line.
+  const fromServer = (part: (d: any) => React.ReactNode) =>
+    data ? (
+      part(data)
+    ) : error ? (
+      <p className="footnote reports-note">{t("Not loaded. The message at the top of the page says why.")}</p>
+    ) : (
+      <div className="followup-state is-loading" role="status" aria-live="polite">
+        <strong>{t("Loading the report figures…")}</strong>
       </div>
-      <div className="prose">
-        <div className="form-grid">
-          <label className="field">
-            {t("Activity from")}
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            {t("Activity through")}
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="detail-actions">
-          <button className="primary" onClick={load}>
-            {t("Apply period")}
-          </button>
-          {canExport && (<>
-          <a
-            className="small-btn"
-            href={"/api/reports?format=xlsx&from=" + from + "&to=" + to}
-          >
-            {t("Export group report")}
-          </a>
-          <a className="small-btn" href={"/api/reports?dataset=service_links&format=csv&from=" + from + "&to=" + to}>{t("Export service links CSV")}</a>
-          <a className="small-btn" href={"/api/reports?dataset=service_links&format=xlsx&from=" + from + "&to=" + to}>{t("Export service links XLSX")}</a>
-          </>)}
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {data && (
-          <>
-            <div className="mini-stats">
-              <span>
-                <strong>{data.activity.contacts}</strong>{t("Contacts in period")}
-              </span>
-              <span>
-                <strong>{data.activity.accepted_evidence}</strong>{t("Accepted in period")}
-              </span>
-              <span>
-                <strong>{data.metrics.sla_breaches}</strong>{t("Current SLA breaches")}
-              </span>
-              <span>
-                <strong>{data.metrics.available_accounts}</strong>{t("Accounts available")}
-              </span>
-            </div>
-            <h3>{t("Graduation scenarios")}</h3>
-            <p>
-              {data.graduation_scenarios.confirmed} {t("confirmed graduates.")}{" "}
-              {data.graduation_scenarios.with_all_pending_evidence_accepted}{" "}
-              {t("would qualify if every pending review in the scenario were accepted.")}
-            </p>
-            <p>{t(data.graduation_scenarios.description)}</p>
-            <h3>{t("Student service-link QC")}</h3>
-            <div className="mini-stats">
-              <span><strong>{data.service_links.submitted_percent}%</strong>{t("Submitted")}</span>
-              <span><strong>{data.service_links.fully_approved_percent}%</strong>{t("Fully approved")}</span>
-              <span><strong>{data.service_links.needs_correction_percent}%</strong>{t("Rejected")}</span>
-              <span><strong>{data.service_links.average_qc_turnaround_hours ?? "—"}</strong>{t("Average QC hours")}</span>
-              <span><strong>{data.service_links.automatic_failure_rate}%</strong>{t("Automatic failures")}</span>
-              <span><strong>{data.service_links.average_revisions}</strong>{t("Average revisions")}</span>
-            </div>
-            <div className="report-grid">
-              <div className="info-box"><strong>{t("Students by submitted links")}</strong>{data.service_links.students_by_link_count.map((row: any) => <span key={row.count}>{row.count} {t("links ·")}{" "}{row.students} {t("students")}</span>)}</div>
-              <div className="info-box"><strong>{t("Platform distribution")}</strong>{Object.entries(data.service_links.platform_distribution).map(([platform, count]: any) => <span key={platform}>{platform} · {count}</span>)}</div>
-              {showStaff && <div className="info-box"><strong>{t("Reviewer activity")}</strong>{Object.entries(data.service_links.reviewer_workload).map(([reviewer, count]: any) => <span key={reviewer}>{reviewer} · {count}</span>)}</div>}
-            </div>
-            <h3>{t("Account capacity by platform")}</h3>
-            {Object.entries(data.capacity).map(([platform, r]: any) => (
-              <div className="info-box" key={platform}>
-                <strong>{platform}</strong>
-                <span>{r.available} {t("available accounts")}</span>
-                <span>${r.credits} {t("credits")}</span>
-                <span>{r.requests} {t("pending requests")}</span>
-              </div>
+    );
+  const byCount = (o: Record<string, number>) => Object.entries(o || {}).sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]));
+  const countTable = (heading: string, first: string, rows: [string, number][]) => (
+    <div className="reports-list">
+      <h3>{heading}</h3>
+      {rows.length ? (
+        <table className="portal-table">
+          <thead>
+            <tr>
+              <th>{first}</th>
+              <th className="num">{t("Count")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([k, n]) => (
+              <tr key={k}>
+                <td>{k}</td>
+                <td className="num"><bdi dir="ltr">{n}</bdi></td>
+              </tr>
             ))}
-            <p>
-              {t("Activity counts use the selected period. Backlog, capacity and graduation show the current position.")}
+          </tbody>
+        </table>
+      ) : (
+        <p className="footnote">{t("Nothing yet.")}</p>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="reports-view">
+      {canExport && (
+        <div className="reports-exports" role="group" aria-label={t("Exports")}>
+          <span className="pick-label">{t("Exports")}</span>
+          <a className="small-btn" href={"/api/reports?format=xlsx&from=" + from + "&to=" + to}>
+            <Download size={14} aria-hidden="true" /> {t("Export group report")}
+          </a>
+          <a className="small-btn" href={"/api/reports?dataset=service_links&format=csv&from=" + from + "&to=" + to}>
+            <Download size={14} aria-hidden="true" /> {t("Export service links CSV")}
+          </a>
+          <a className="small-btn" href={"/api/reports?dataset=service_links&format=xlsx&from=" + from + "&to=" + to}>
+            <Download size={14} aria-hidden="true" /> {t("Export service links XLSX")}
+          </a>
+          {/* What the page toolbar's Export gave on this tab: the students list. */}
+          <a className="small-btn" href="/api/export?module=students&format=csv&search=">
+            <Download size={14} aria-hidden="true" /> {t("Export students CSV")}
+          </a>
+          <a className="small-btn" href="/api/export?module=students&format=xlsx&search=">
+            <Download size={14} aria-hidden="true" /> {t("Export students XLSX")}
+          </a>
+        </div>
+      )}
+
+      {view.alertAtTop && failure}
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>{t("Current position")}</h2>
+          <small>{t("Current assigned student scope")}</small>
+        </div>
+        <div className="reports-body">
+          {tiles(current)}
+          {/* Graduation is the portal's, so the confirmed graduates are current. */}
+          {fromServer((d) => (
+            <p className="reports-line">
+              <strong><bdi dir="ltr">{d.graduation_scenarios.confirmed}</bdi></strong> {t("confirmed graduates.")}
             </p>
-          </>
-        )}
-      </div>
-    </section>
+          ))}
+        </div>
+      </section>
+
+      {coordinators && (
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>{t("Coordinator performance")}</h2>
+          </div>
+          {coordinators}
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>{t("Student service-link QC")}</h2>
+        </div>
+        <div className="reports-body">
+          {fromServer((d) => (
+            <>
+              <div className="mini-stats reports-mini">
+                <span><strong><bdi dir="ltr">{d.service_links.submitted_percent}%</bdi></strong>{t("Submitted")}</span>
+                <span><strong><bdi dir="ltr">{d.service_links.fully_approved_percent}%</bdi></strong>{t("Fully approved")}</span>
+                <span><strong><bdi dir="ltr">{d.service_links.needs_correction_percent}%</bdi></strong>{t("Rejected")}</span>
+                <span><strong><bdi dir="ltr">{d.service_links.average_qc_turnaround_hours ?? "—"}</bdi></strong>{t("Average QC hours")}</span>
+                <span><strong><bdi dir="ltr">{d.service_links.automatic_failure_rate}%</bdi></strong>{t("Automatic failures")}</span>
+                <span><strong><bdi dir="ltr">{d.service_links.average_revisions}</bdi></strong>{t("Average revisions")}</span>
+              </div>
+              <div className="reports-lists">
+                {countTable(
+                  t("Students by submitted links"),
+                  t("Links submitted"),
+                  d.service_links.students_by_link_count.map((row: any) => [String(row.count), row.students] as [string, number]),
+                )}
+                {countTable(t("Platform distribution"), t("Platform"), byCount(d.service_links.platform_distribution))}
+                {showStaff && countTable(t("Reviewer activity"), t("Reviewer"), byCount(d.service_links.reviewer_workload))}
+              </div>
+            </>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>{t("Account capacity by platform")}</h2>
+        </div>
+        <div className="reports-body">
+          {fromServer((d) => (
+            <>
+              <p className="reports-line">
+                <strong><bdi dir="ltr">{d.metrics.available_accounts}</bdi></strong> {t("Accounts available")}
+              </p>
+              {Object.keys(d.capacity || {}).length ? (
+                <table className="portal-table">
+                  <thead>
+                    <tr>
+                      <th>{t("Platform")}</th>
+                      <th className="num">{t("available accounts")}</th>
+                      <th className="num">{t("credits")}</th>
+                      <th className="num">{t("pending requests")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(d.capacity).map(([platform, r]: any) => (
+                      <tr key={platform}>
+                        <td>{platform}</td>
+                        <td className="num"><bdi dir="ltr">{r.available}</bdi></td>
+                        <td className="num"><bdi dir="ltr">${r.credits}</bdi></td>
+                        <td className="num"><bdi dir="ltr">{r.requests}</bdi></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="footnote">{t("Nothing yet.")}</p>
+              )}
+            </>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>{t("Activity in a period")}</h2>
+        </div>
+        <div className="reports-body">
+          <p className="footnote reports-note">{t("Only the activity counts below use these dates. Everything else on this page shows the current position.")}</p>
+          <div className="reports-period">
+            <label className="field">
+              {t("Activity from")}
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </label>
+            <label className="field">
+              {t("Activity through")}
+              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            </label>
+            <button type="button" className="small-btn" onClick={() => void load()} disabled={loading}>
+              {t("Apply dates")}
+            </button>
+          </div>
+          {view.alertBesideDates && failure}
+          {fromServer((d) => (
+            <p className="reports-line">
+              <strong><bdi dir="ltr">{d.activity.contacts}</bdi></strong> {t("Contacts in period")} {previous}
+            </p>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel reports-retired">
+        <div className="panel-heading">
+          <h2>{t("Proof reviews of the old service-recording process")}</h2>
+          <span className="badge neutral">{t("Stopped on 12 November 2026")}</span>
+        </div>
+        <div className="reports-body">
+          <p className="footnote reports-note">
+            {t("The quality backlog, the SLA breaches, the proofs accepted in a period, the scenario and the policy below count the paid services recorded with proof and reviewed in stages. That recording stopped on 12 November 2026, so they are kept here for reference only.")}
+          </p>
+          {tiles([
+            ...retired,
+            ...(data
+              ? [
+                  { label: t("Current SLA breaches"), value: data.metrics.sla_breaches },
+                  {
+                    label: t("Accepted in period"),
+                    value: data.activity.accepted_evidence,
+                    detail: view.previousDates ? t("From the dates loaded before") : t("Uses the dates chosen above"),
+                  },
+                ]
+              : []),
+          ])}
+          {fromServer((d) => (
+            <>
+              <h3>{t("Graduation scenarios")}</h3>
+              {/* The confirmed graduates are under Current position: only this half is the old process. */}
+              <p>
+                <bdi dir="ltr">{d.graduation_scenarios.with_all_pending_evidence_accepted}</bdi>{" "}
+                {t("would qualify if every pending review in the scenario were accepted.")}
+              </p>
+              <p>{t(d.graduation_scenarios.description)}</p>
+            </>
+          ))}
+          <h3>{t("Graduation policy")}</h3>
+          <div className="rule-number">{t("3 services × $5 minimum")}</div>
+          <p>{t("Total qualifying value of at least $15, or one qualifying service of $300 or more.")}</p>
+          <p>
+            {t("Evidence must be Quality Accepted, and the service must be paid. Non-USD services count only after a separately approved rate is applied and stored with the service.")}
+          </p>
+          <span className="badge neutral">{t("Round 5 · v1")}</span>
+        </div>
+      </section>
+
+      <details className="panel reports-definitions">
+        <summary>{t("Metric definitions")}</summary>
+        <div className="prose">
+          <h3>{t("Contact compliance")}</h3>
+          <p>{t("Active students contacted this programme week (Friday to Thursday) ÷ active students.")}</p>
+          <h3>{t("Messaged this week")}</h3>
+          <p>{t("Active students with at least one contact logged this programme week, of any kind and with any outcome, a group message included ÷ active students.")}</p>
+          <h3>{t("Reached this week")}</h3>
+          <p>{t("Active students with at least one one-to-one contact this programme week that they answered (Responded, Follow-Up Required, Problem Identified or Escalated) ÷ active students. A group message never counts as reaching a student.")}</p>
+          {showStaff && (
+            <>
+              <h3>{t("Coordinator performance")}</h3>
+              <p>{t("In this table, Students is all of the coordinator's students, whatever their status, and Contact compliance is those of them with a contact on record who are not due for this week's contact ÷ all of them. A student who is no longer active is never due, so any contact on record counts for them. Messaged and Reached this week count only the coordinator's active students, as above.")}</p>
+            </>
+          )}
+          <h3>{t("Graduation rate")}</h3>
+          <p>{t("Students meeting the applicable graduation policy ÷ active students in the selected scope.")}</p>
+          <h3>{t("Forecast")}</h3>
+          <p>{t("No forecast published until approved weekly milestone and forecasting policies are configured.")}</p>
+        </div>
+      </details>
+    </div>
   );
 }
 /**

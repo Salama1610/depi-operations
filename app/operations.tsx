@@ -9,6 +9,9 @@ import {
 } from "./control-center";
 import { ProgramFlow } from "./program-flow";
 import { WeeklyProgress } from "./weekly-progress";
+import { CasesRegister, FollowupState, LocalSearch, openModuleEvent } from "./followup-ui";
+import { caseIsOverdue, failureText } from "@/lib/domain/followup-lists";
+import { actionName } from "@/lib/domain/action-names";
 import { acceptedServicePlatforms, buysServices } from "@/lib/domain/service-links";
 import { accountPlaces } from "@/lib/domain/account-places";
 import { filterServiceRows, followsServiceRow, rowCoordinator, rowSupervisor, seesEveryServiceRow } from "@/lib/domain/service-rows";
@@ -746,11 +749,26 @@ export default function Operations({ module: initialModule }: { module: string }
   async function loadWeekly() {
     try {
       const v = await (await fetch("/api/operations?part=weekly")).json();
-      if (!v.error) setWeeklyParts(v);
-    } catch {
-      // Weekly progress keeps saying it is loading; the next refresh tries again.
+      if (v.error) throw new Error(v.error);
+      setWeeklyParts(v);
+    } catch (e: any) {
+      // Weekly progress says it could not load, with a retry, instead of
+      // "Loading…" until the next refresh (25 December 2026). Parts already
+      // loaded stay on screen; the next refresh tries again either way. The
+      // server's sentence is shown as it is; a broken answer gets a plain one.
+      setWeeklyParts((current) => (current && !current.loadError ? current : { loadError: failureText(e) }));
     }
   }
+  // A link inside a tab (openModule in app/followup-ui.tsx) opens another tab
+  // through goTo, so the search and filter are reset as from the sidebar.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      e.preventDefault();
+      goTo(String((e as CustomEvent).detail));
+    };
+    window.addEventListener(openModuleEvent, onOpen);
+    return () => window.removeEventListener(openModuleEvent, onOpen);
+  }, []);
   async function loadServiceLinks() {
     try {
       const v = await (await fetch("/api/operations?part=service-links")).json();
@@ -5515,42 +5533,82 @@ See you there!`,
       </>
     );
   } else if (module === "cases") {
-    content = panel(
-      t("Incident & intervention register"),
-      generic(
-        (d.cases || []).filter(qMatch),
-        [
-          { key: "title", label: t("Case") },
-          studentCol,
-          {
-            key: "severity",
-            label: t("Severity"),
-            render: (r) => <Badge value={r.severity} />,
-          },
-          statusCol,
-          { key: "owner", label: t("Owner"), render: (r) => owner(r.owner) },
-          { key: "due", label: t("Due"), render: (r) => fmt(r.due) },
-        ],
-        (r) =>
-          // The server lets the owner or a leader move a case; a quality case only the Quality Lead.
-          (r.type === "Quality"
-            ? can(user.roles, ["Quality Lead", "Operations Systems / Admin"])
-            : r.owner === user.id || can(user.roles, ["Project Operations", "Team Supervisor", "Quality Lead", "Operations Systems / Admin"])) && (
-            <button
-              className="small-btn"
-              onClick={() => open("case_transition", r)}
-            >
-              {t("Update")}
-            </button>
-          ),
-      ),
+    // The register opens on the open cases, most severe and soonest due first,
+    // 25 to a page, with status, severity and owner filters; the search also
+    // finds a case by the student's name (25 December 2026, app/followup-ui.tsx).
+    const caseGroup = (r: Row) => r.group_id || index.studentsById.get(r.student_id)?.group_id || "";
+    content = (
+      <CasesRegister
+        cases={d.cases || []}
+        query={searchQuery}
+        userId={user.id}
+        ownerName={owner}
+        describe={(r) => [r.student_id ? name(r.student_id) : "", owner(r.owner), caseGroup(r)].join(" ")}
+      >
+        {(rows, pager, now) =>
+          paginate(
+            rows,
+            (pageRows) =>
+              generic(
+                pageRows,
+                [
+                  { key: "title", label: t("Case") },
+                  {
+                    key: "severity",
+                    label: t("Severity"),
+                    render: (r) => <Badge value={r.severity} />,
+                  },
+                  {
+                    key: "due",
+                    label: t("Due"),
+                    render: (r) => (
+                      <span className="case-due">
+                        {fmt(r.due)}
+                        {/* The same time the register's Overdue count used. */}
+                        {caseIsOverdue(r, now) && <span className="badge red">{t("Overdue")}</span>}
+                      </span>
+                    ),
+                  },
+                  // A case about a whole group has no student: a dash, not a button that opens nothing.
+                  { ...studentCol, render: (r: Row) => (r.student_id ? studentCol.render(r) : "—") },
+                  { key: "group_id", label: t("Group"), render: (r) => (caseGroup(r) ? <GroupId id={caseGroup(r)} /> : "—") },
+                  { key: "type", label: t("Type"), render: (r) => t(r.type || "—") },
+                  statusCol,
+                  { key: "owner", label: t("Owner"), render: (r) => owner(r.owner) },
+                ],
+                (r) =>
+                  // The server lets the owner or a leader move a case; a quality case only the Quality Lead.
+                  (r.type === "Quality"
+                    ? can(user.roles, ["Quality Lead", "Operations Systems / Admin"])
+                    : r.owner === user.id || can(user.roles, ["Project Operations", "Team Supervisor", "Quality Lead", "Operations Systems / Admin"])) && (
+                    <button
+                      className="small-btn"
+                      aria-label={t("Update case: {v0}", { v0: r.title })}
+                      onClick={() => open("case_transition", r)}
+                    >
+                      {t("Update")}
+                    </button>
+                  ),
+              ),
+            pager,
+          )
+        }
+      </CasesRegister>
     );
   } else if (module === "weekly") {
     // Weekly progress counts contacts and service links, which the light
     // workspace leaves out: it gets their few fields it reads, once loaded.
     content =
-      d.lite && !weeklyParts ? (
-        panel(t("Weekly progress"), <p className="footnote">{t("Loading…")}</p>)
+      d.lite && (!weeklyParts || weeklyParts.loadError) ? (
+        panel(
+          t("Weekly progress"),
+          weeklyParts?.loadError ? (
+            // Clearing the parts loads them again (the effect that loads them on this tab).
+            <FollowupState kind="error" title={t("This week's figures could not be loaded.")} text={t(weeklyParts.loadError)} onRetry={() => setWeeklyParts(null)} />
+          ) : (
+            <FollowupState kind="loading" title={t("Loading this week's figures…")} />
+          ),
+        )
       ) : (
         <WeeklyProgress
           data={d.lite ? { ...d, ...weeklyParts } : d}
@@ -5561,121 +5619,77 @@ See you there!`,
     // Messaged and Reached this week beside Contact compliance (25 December 2026, lib/domain/weekly-contact.ts).
     const weekContact = contactShares(students);
     const shareText = (v: number | null) => (v === null ? "—" : v + "%");
+    // The page reads from the current position down (25 December 2026): this
+    // week's contact and graduation first, then the coordinators, service-link
+    // quality and capacity, then a chosen period, then the proof reviews of the
+    // service-recording process that stopped on 12 November 2026, labelled as
+    // such. Graduation is the portal's (lib/server.ts), so it is current. Every
+    // figure is worked out exactly as before; only the order and labels changed.
     content = (
-      <>
-        <ReportsPanel canExport={canTransfer} showStaff={!coachesOnly} />
-        <div className="stats">
-          {[
-            { label: t("Contact compliance"), n: compliance + "%" },
-            { label: t("Reached this week"), n: <Cue tone={rateTone(weekContact.reachedPct)}>{shareText(weekContact.reachedPct)}</Cue> },
-            { label: t("Messaged this week"), n: shareText(weekContact.messagedPct) },
-            {
-              label: t("Graduation rate"),
-              n:
-                (students.length
-                  ? Math.round((graduates.length / students.length) * 100)
-                  : 0) + "%",
-            },
-            { label: t("Open actions"), n: openTasks.length },
-            { label: t("Quality backlog"), n: reviews.length },
-          ].map((s) => (
-            <div className="stat" key={s.label}>
-              <span>{t(s.label)}</span>
-              <strong>{s.n}</strong>
-              <small>{t("Current assigned student scope")}</small>
-            </div>
-          ))}
-        </div>
-        {!coachesOnly && panel(
-          t("Coordinator performance"),
-          generic(
-            staff
-              .filter((u: Row) => u.roles.includes("Operations Coordinator"))
-              // A supervisor's report covers their own groups, so only the
-              // coordinators of those groups; the programme-wide roles see all.
-              .filter(
-                (u: Row) =>
-                  can(user.roles, ["Project Operations", "Operations Systems / Admin", "Higher Board"]) ||
-                  groups.some((g) => g.coordinator === u.id),
-              )
-              .map((u: Row) => {
-                const s = students.filter((s) => s.coordinator === u.id);
-                return {
-                  id: u.id,
-                  name: u.name,
-                  title: u.title || "",
-                  students: s.length,
-                  contact: s.length
-                    ? Math.round(
-                        (s.filter((s) => s.last_contact && !s.contact_due)
-                          .length /
-                          s.length) *
-                          100,
-                      ) + "%"
-                    : "—",
-                  week: contactShares(s),
-                  overdue: overdue.filter((t) => t.owner === u.id).length,
-                  critical: s.filter((s) => s.risk.status === "Critical")
-                    .length,
-                  graduates: s.filter((s) => s.graduation.includes("Graduate"))
-                    .length,
-                };
-              }),
-            [
-              { key: "name", label: t("Coordinator"), render: (r: Row) => <span className="table-name">{r.name}{r.title && <small>{t(r.title)}</small>}</span> },
-              { key: "students", label: t("Students") },
-              { key: "contact", label: t("Contact compliance") },
-              { key: "reached", label: t("Reached this week"), render: (r: Row) => <Cue tone={rateTone(r.week.reachedPct)}>{shareText(r.week.reachedPct)}</Cue> },
-              { key: "messaged", label: t("Messaged this week"), render: (r: Row) => shareText(r.week.messagedPct) },
-              { key: "overdue", label: t("Overdue") },
-              { key: "critical", label: t("Critical") },
-              { key: "graduates", label: t("Graduated") },
-            ],
-          ),
+      <ReportsPanel
+        canExport={canTransfer}
+        showStaff={!coachesOnly}
+        current={[
+          { label: t("Contact compliance"), value: compliance + "%" },
+          { label: t("Reached this week"), value: <Cue tone={rateTone(weekContact.reachedPct)}>{shareText(weekContact.reachedPct)}</Cue> },
+          { label: t("Messaged this week"), value: shareText(weekContact.messagedPct) },
+          {
+            label: t("Graduation rate"),
+            value:
+              (students.length
+                ? Math.round((graduates.length / students.length) * 100)
+                : 0) + "%",
+          },
+          { label: t("Open actions"), value: openTasks.length },
+        ]}
+        retired={[{ label: t("Quality backlog"), value: reviews.length, detail: t("Proofs still in the old review stages") }]}
+        coordinators={!coachesOnly && generic(
+          staff
+            .filter((u: Row) => u.roles.includes("Operations Coordinator"))
+            // A supervisor's report covers their own groups, so only the
+            // coordinators of those groups; the programme-wide roles see all.
+            .filter(
+              (u: Row) =>
+                can(user.roles, ["Project Operations", "Operations Systems / Admin", "Higher Board"]) ||
+                groups.some((g) => g.coordinator === u.id),
+            )
+            .map((u: Row) => {
+              const s = students.filter((s) => s.coordinator === u.id);
+              return {
+                id: u.id,
+                name: u.name,
+                title: u.title || "",
+                students: s.length,
+                contact: s.length
+                  ? Math.round(
+                      (s.filter((s) => s.last_contact && !s.contact_due)
+                        .length /
+                        s.length) *
+                        100,
+                    ) + "%"
+                  : "—",
+                week: contactShares(s),
+                overdue: overdue.filter((t) => t.owner === u.id).length,
+                critical: s.filter((s) => s.risk.status === "Critical")
+                  .length,
+                graduates: s.filter((s) => s.graduation.includes("Graduate"))
+                  .length,
+              };
+            }),
+          [
+            { key: "name", label: t("Coordinator"), render: (r: Row) => <span className="table-name">{r.name}{r.title && <small>{t(r.title)}</small>}</span> },
+            { key: "students", label: t("Students") },
+            // Not the tile's figure: this one counts every student of the
+            // coordinator, whatever their status (see the definitions).
+            { key: "contact", label: t("Contact compliance, any status") },
+            { key: "reached", label: t("Reached this week"), render: (r: Row) => <Cue tone={rateTone(r.week.reachedPct)}>{shareText(r.week.reachedPct)}</Cue> },
+            { key: "messaged", label: t("Messaged this week"), render: (r: Row) => shareText(r.week.messagedPct) },
+            { key: "overdue", label: t("Overdue") },
+            { key: "critical", label: t("Critical") },
+            { key: "graduates", label: t("Graduated") },
+          ],
         )}
-        <div className="report-grid">
-          {panel(
-            t("Graduation policy"),
-            <div className="prose">
-              <div className="rule-number">{t("3 services × $5 minimum")}</div>
-              <p>
-                {t("Total qualifying value of at least $15, or one qualifying service of $300 or more.")}
-              </p>
-              <p>
-                {t("Evidence must be Quality Accepted, and the service must be paid. Non-USD services count only after a separately approved rate is applied and stored with the service.")}
-              </p>
-              <Badge value="Round 5 · v1" />
-            </div>,
-          )}
-          {panel(
-            t("Metric definitions"),
-            <div className="prose">
-              <h3>{t("Contact compliance")}</h3>
-              <p>
-                {t("Active students contacted this programme week (Friday to Thursday) ÷ active students.")}
-              </p>
-              <h3>{t("Messaged this week")}</h3>
-              <p>{t("Active students with at least one contact logged this programme week, of any kind and with any outcome, a group message included ÷ active students.")}</p>
-              <h3>{t("Reached this week")}</h3>
-              <p>{t("Active students with at least one one-to-one contact this programme week that they answered (Responded, Follow-Up Required, Problem Identified or Escalated) ÷ active students. A group message never counts as reaching a student.")}</p>
-              {!coachesOnly && (
-                <>
-                  <h3>{t("Coordinator performance")}</h3>
-                  <p>{t("In this table, Students is all of the coordinator's students, whatever their status, and Contact compliance is those of them with a contact on record who are not due for this week's contact ÷ all of them. A student who is no longer active is never due, so any contact on record counts for them. Messaged and Reached this week count only the coordinator's active students, as above.")}</p>
-                </>
-              )}
-              <h3>{t("Graduation rate")}</h3>
-              <p>
-                {t("Students meeting the applicable graduation policy ÷ active students in the selected scope.")}
-              </p>
-              <h3>{t("Forecast")}</h3>
-              <p>
-                {t("No forecast published until approved weekly milestone and forecasting policies are configured.")}
-              </p>
-            </div>,
-          )}
-        </div>
-      </>
+      />
     );
   } else if (module === "administration") {
     content = (
@@ -5693,8 +5707,16 @@ See you there!`,
         <TabsContent value="staff">
           {panel(
             t("Staff directory"),
-            generic(
-              staff,
+            // A search over name, email, title and roles (25 December 2026); the table is as before.
+            <LocalSearch
+              rows={staff}
+              label={t("Search staff")}
+              placeholder={t("Name, email or role")}
+              empty={t("Nobody on the staff list matches this search.")}
+              match={(r: Row, q) => [r.name, r.email, r.phone, r.title, r.roles].join(" ").toLowerCase().includes(q)}
+            >
+            {(shownStaff) => generic(
+              shownStaff,
               [
                 { key: "name", label: t("Staff member"), render: (r) => <span>{r.name}{r.title && <small className="table-subline">{t(r.title)}</small>}{(r.active === 0 || r.active === false) && <small className="table-subline"><span className="badge muted">{String(r.id).startsWith("system-unassigned") ? t("Placeholder · cannot sign in") : t("Inactive")}</span></small>}</span> },
                 { key: "email", label: t("Email"), render: (r) => <span>{r.email}<small className="table-subline">{r.phone || t("no phone number")}</small></span> },
@@ -5727,6 +5749,7 @@ See you there!`,
               (r) => (
                 <button
                   className="small-btn"
+                  aria-label={t("Edit access for {v0}", { v0: r.name })}
                   onClick={() =>
                     open("staff", {
                       ...r,
@@ -5738,7 +5761,8 @@ See you there!`,
                   {t("Edit access")}
                 </button>
               ),
-            ),
+            )}
+            </LocalSearch>,
           )}
           <p className="footnote">
             {t("A person signs in with the email listed here and their national ID as the first password. Whole teams are added from a sheet: the import workspace has a staff template with name, email and roles. Groups are then handed over by naming the person — their email or their name is enough, and the coordinator of a group reviews that group’s students.")}
@@ -5828,17 +5852,24 @@ See you there!`,
         <TabsContent value="audit">
           {panel(
             t("Immutable activity audit"),
-            generic(d.audit || [], [
-              {
-                key: "created_at",
-                label: t("When"),
-                render: (r) => new Date(r.created_at).toLocaleString(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB"),
-              },
-              { key: "actor", label: t("Actor"), render: (r) => owner(r.actor) },
-              { key: "action", label: t("Action"), render: (r) => t(r.action) },
-              { key: "entity_id", label: t("Record") },
-              { key: "reason", label: t("Reason") },
-            ]),
+            <>
+              {/* The server sends the latest 200 actions (lib/server.ts); say so (25 December 2026). */}
+              <p className="footnote audit-cap">
+                {t("The latest {v0} actions, newest first. The list stops at 200; older actions are kept but not listed here.", { v0: (d.audit || []).length })}
+              </p>
+              {generic(d.audit || [], [
+                {
+                  key: "created_at",
+                  label: t("When"),
+                  render: (r) => new Date(r.created_at).toLocaleString(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB"),
+                },
+                { key: "actor", label: t("Actor"), render: (r) => owner(r.actor) },
+                // The stored code in words (lib/domain/action-names.ts); the code itself stays in the database.
+                { key: "action", label: t("Action"), render: (r) => <span title={r.action}>{t(actionName(r.action))}</span> },
+                { key: "entity_id", label: t("Record") },
+                { key: "reason", label: t("Reason") },
+              ])}
+            </>,
           )}
         </TabsContent>
         <TabsContent value="connections">
