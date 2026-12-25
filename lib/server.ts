@@ -3,6 +3,7 @@ import { env } from "./env";
 import { database } from "./data/database";
 import { objectStore } from "./data/storage";
 import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
+import { holdsPrivateAccess, isPrivateBuild, PRIVATE_REFUSAL } from "./private-build";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
 import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
 import { proofKeySql } from "./domain/portal-review";
@@ -78,7 +79,11 @@ export async function actor() {
     u,
     "Your account has not been added to this staff workspace. Ask an administrator for access.",
   );
-  return { ...u, roles: JSON.parse(u.roles), scopes: JSON.parse(u.scopes) };
+  const member = { ...u, roles: JSON.parse(u.roles), scopes: JSON.parse(u.scopes) };
+  // A copy of the app that is not the main one is the owner's private
+  // version: only the "next-version" scope opens it (25 December 2026).
+  if (isPrivateBuild()) ensure(holdsPrivateAccess(member.scopes), PRIVATE_REFUSAL);
+  return member;
 }
 export async function studentByIdentity(i: { id: string; email: string }) {
   // Both lookups travel together; the one by id wins.
@@ -97,6 +102,8 @@ export async function studentByIdentity(i: { id: string; email: string }) {
 }
 export async function currentStudent() {
   const i = await identity();
+  // Students use the main address; the private version is for its owner only.
+  ensure(!isPrivateBuild(), PRIVATE_REFUSAL);
   const s: any = await studentByIdentity(i);
   ensure(
     s,

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { LocaleProvider } from "@/lib/i18n/context";
 import { dirFor } from "@/lib/i18n";
-import { getLocale } from "@/lib/i18n/server";
+import { getLocale, getT } from "@/lib/i18n/server";
+import { isPrivateBuild, MAIN_SITE } from "@/lib/private-build";
 
 export const metadata: Metadata = {
   title: "Freelance Yard Operations · DEPI Round 5",
@@ -20,6 +21,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const locale = await getLocale();
+  const privateVersion = isPrivateBuild();
+  const t = await getT();
   return (
     <html lang={locale} dir={dirFor(locale)}>
       <head>
@@ -37,6 +40,18 @@ export default async function RootLayout({
         />
       </head>
       <body className="antialiased">
+        {/* The owner's private version runs on the live records: the strip says
+            so on every page, so nobody takes it for a sandbox (25 December 2026). */}
+        {privateVersion && (
+          <div
+            role="note"
+            style={{ background: "#7a1f1f", color: "#fff", fontSize: 13, padding: "6px 14px", display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}
+          >
+            <strong>{t("Private version")}</strong>
+            <span>{t("Same live records as the main app: every change here is real.")}</span>
+            <a href={MAIN_SITE} style={{ color: "#fff", textDecoration: "underline" }}>{t("Go to the main version")}</a>
+          </div>
+        )}
         <LocaleProvider locale={locale}>{children}</LocaleProvider>
       </body>
     </html>

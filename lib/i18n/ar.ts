@@ -3374,4 +3374,12 @@ export const ar: Record<string, string> = {
   "At EUI": "عند EUI",
   "With us": "عندنا",
   "Management & ERP coaches are paid by the rule on the ERP tab (from the EUI Coaching workbook), not by these rules.": "مدربو الإدارة وERP يُحسب أجرهم بالقاعدة الموجودة في تبويب ERP (من ملف EUI Coaching) لا بهذه القواعد.",
+  // next: private
+  "PRIVATE VERSION": "نسخة خاصة",
+  "Private version": "نسخة خاصة",
+  "This version is not open yet": "هذه النسخة غير متاحة بعد",
+  "This is a private test version of the workspace. Your work is at the main address.": "هذه نسخة تجريبية خاصة من مساحة العمل. عملك على العنوان الرئيسي.",
+  "Go to the main version": "الذهاب إلى النسخة الرئيسية",
+  "Same live records as the main app: every change here is real.": "نفس البيانات الحية للتطبيق الرئيسي: كل تغيير هنا حقيقي.",
+  "This is a private test version of the workspace. Use the main address: depi-r5.vercel.app.": "هذه نسخة تجريبية خاصة من مساحة العمل. استخدم العنوان الرئيسي: depi-r5.vercel.app.",
 };

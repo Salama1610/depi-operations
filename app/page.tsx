@@ -5,11 +5,29 @@ import { getSupabaseUser } from '@/lib/supabase/server';
 import { actor, identity, stmt, studentByIdentity } from '@/lib/server';
 import { getT } from '@/lib/i18n/server';
 import { LanguageToggle } from '@/lib/i18n/context';
+import { isPrivateBuild, MAIN_SITE } from '@/lib/private-build';
 export const dynamic = "force-dynamic";
 
-async function AccessGate({ email }: { email?: string }) {
+async function AccessGate({ email, privateVersion = false }: { email?: string; privateVersion?: boolean }) {
   const t = await getT();
   const signedIn = Boolean(email);
+  // The private version: whoever lands here without its scope is sent to the main address.
+  if (privateVersion)
+    return (
+      <main className="student-shell">
+        <section className="student-card student-error auth-gate" role="status">
+          <div>
+            <span className="student-kicker">{t("PRIVATE VERSION")}</span>
+            <h1>{t("This version is not open yet")}</h1>
+            <p>{t("This is a private test version of the workspace. Your work is at the main address.")}</p>
+          </div>
+          <div className="student-actions">
+            <a className="student-primary" href={MAIN_SITE}>{t("Go to the main version")}</a>
+            <a className="student-secondary" href="/api/auth/logout">{t("Use another account")}</a>
+          </div>
+        </section>
+      </main>
+    );
   return (
     <main className="student-shell">
       <header className="student-header">
@@ -56,10 +74,11 @@ export default async function Page(){
       stmt("SELECT count(*) n FROM users WHERE id NOT LIKE 'system-unassigned-%'").first<{ n: number }>(),
     ]);
     if (!userCount?.n || staff) destination = "staff";
-    else if (pupil) destination = "student";
+    // Students work at the main address; the private version never opens for them.
+    else if (pupil && !isPrivateBuild()) destination = "student";
   } catch {}
 
   if (destination === "student") return <StudentServicesPage />;
   if (destination === "staff") return <Operations module="home"/>;
-  return <AccessGate email={authUser.email} />;
+  return <AccessGate email={authUser.email} privateVersion={isPrivateBuild()} />;
 }
