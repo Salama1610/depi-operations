@@ -36,7 +36,9 @@ export type InboxNav = {
   feedback: () => void;
 };
 
-const shownAtFirst = 10;
+// Five rows at first (25 December 2026): the list sits under the page heading now, and the
+// rest is one press away ("Show all"), so the page below it is not pushed down by ten rows.
+const shownAtFirst = 5;
 const levelOrder: Level[] = ["act", "watch", "none"];
 const levelWords: Record<Level, string> = { act: "Act now", watch: "To watch", none: "No warning", ok: "No warning" };
 const kindWords: Record<InboxItem["kind"], string> = {

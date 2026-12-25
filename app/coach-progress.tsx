@@ -153,15 +153,15 @@ export function CoachProgress() {
           {week !== 0 && <button type="button" className="small-btn" onClick={() => setWeek(0)}>{t("This week")}</button>}
         </div>
       </div>
+      {/* The last four figures are about the week shown: "this week" only while the navigator is on this week (25 December 2026). */}
       <div className="mini-stats">
         <span><strong>{shown.length}</strong>{t("Students")}</span>
         <span><strong>{graduated}</strong>{t("Graduated")}{byTrack > 0 && <small>{graduateSplit(t, graduated, byTrack)}</small>}</span>
-        <span><strong>{weekRows.filter((w) => w.attended === "yes").length}</strong>{t("Attended this week")}</span>
-        <span><strong>{weekRows.filter((w) => w.attended === "no").length}</strong>{t("Missed this week")}</span>
-        <span><strong>{weekRows.reduce((n, w) => n + w.approved, 0)}</strong>{t("Gigs accepted this week")}</span>
-        <span><strong>{weekRows.reduce((n, w) => n + w.rejected, 0)}</strong>{t("Gigs rejected this week")}</span>
+        <span><strong>{weekRows.filter((w) => w.attended === "yes").length}</strong>{week === 0 ? t("Attended this week") : t("Attended in {v0}", { v0: weekLabel })}</span>
+        <span><strong>{weekRows.filter((w) => w.attended === "no").length}</strong>{week === 0 ? t("Missed this week") : t("Missed in {v0}", { v0: weekLabel })}</span>
+        <span><strong>{weekRows.reduce((n, w) => n + w.approved, 0)}</strong>{week === 0 ? t("Gigs accepted this week") : t("Gigs accepted in {v0}", { v0: weekLabel })}</span>
+        <span><strong>{weekRows.reduce((n, w) => n + w.rejected, 0)}</strong>{week === 0 ? t("Gigs rejected this week") : t("Gigs rejected in {v0}", { v0: weekLabel })}</span>
       </div>
-      <GraduatesByGroup />
       {!shown.length ? (
         <section className="panel"><p className="footnote">{students.length ? t("No student matches this search.") : t("No students in your groups yet.")}</p></section>
       ) : (
@@ -263,6 +263,8 @@ export function CoachProgress() {
           ))}
         </section>
       )}
+      {/* After the coach's own students and closed until opened: the table is a second job (25 December 2026). */}
+      <GraduatesByGroup startOpen={false} />
     </div>
   );
 }
