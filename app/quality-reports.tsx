@@ -23,7 +23,10 @@ function HandleForm({ r, busy, send }: { r: Row; busy: boolean; send: (v: Row) =
   const [note, setNote] = useState("");
   return (
     <div className="qr-handle">
-      <input value={note} maxLength={1000} placeholder={t("What was done (optional)")} onChange={(e) => setNote(e.target.value)} />
+      <label className="qr-handle-field">
+        {t("What was done (optional)")}
+        <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+      </label>
       <button type="button" className="small-btn" disabled={busy} onClick={() => send({ action: "handle", id: r.id, status: "Handled", note })}>
         <Check size={14} /> {t("Mark handled")}
       </button>
@@ -136,14 +139,10 @@ export function QualityReports() {
               options={Object.keys(audienceLabel).map((v) => ({ value: v, label: t(audienceLabel[v]) }))}
             />
           </div>
-          <textarea
-            rows={3}
-            maxLength={2000}
-            required
-            placeholder={t("Describe the problem")}
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
+          <label className="fr-note-label">
+            {t("Describe the problem")}
+            <textarea rows={3} maxLength={2000} required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </label>
           <div className="qr-actions">
             <button type="submit" className="primary small" disabled={busy || !form.group_id || form.description.trim().length < 5}>
               <Send size={14} /> {t("Send report")}
@@ -159,7 +158,10 @@ export function QualityReports() {
       </div>
 
       <div className="fr-filters">
-        <input className="fr-search" type="search" placeholder={t("Search group, problem or person")} value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+        <label className="fr-date fr-search-field">
+          {t("Search group, problem or person")}
+          <input type="search" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
+        </label>
         <SearchableSelect
           label={t("Status")}
           value={filter.status}

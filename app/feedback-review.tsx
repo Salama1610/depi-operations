@@ -17,8 +17,8 @@
 // coach's own view is unchanged.
 
 import { rememberDates } from "@/lib/workspace-index";
-import { useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Shuffle, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Download, RefreshCw, Shuffle } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -29,6 +29,8 @@ import { feedbackReasons, needsALook, reviewDone, sampleWeek } from "@/lib/domai
 import { FeedbackScore, StudentFeedback, downloadCsv } from "./feedback-view";
 import { GroupId, groupLabel } from "./group-tag";
 import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
+import { FilterChips, MoreFiltersButton, MoreFiltersPanel } from "./filter-fold";
+import { activeFilterChips, foldedActiveCount } from "@/lib/domain/quality-view";
 
 type Row = Record<string, any>;
 
@@ -202,7 +204,9 @@ export function FeedbackReview() {
   const [note, setNote] = useState("");
   const [limit, setLimit] = useState(sessionsPage);
   const [view, setView] = useState<LookView>("look");
-
+  // The extra filters are folded away until asked for (25 December 2026); the ones in effect show as chips.
+  const [more, setMore] = useState(false);
+  const moreId = useId();
 
   async function load() {
     setLoading(true);
@@ -345,6 +349,20 @@ export function FeedbackReview() {
   };
   const opt = (all: string, values: { value: string; label: string }[]) => [{ value: "All", label: all }, ...values];
   const active = JSON.stringify(f) !== JSON.stringify(blank);
+  // Filters kept under "More filters", named when they are in effect so nothing filters out of sight.
+  const folded = ["provider", "track", "groups", "day", "time", "from", "to", ...(data.lead ? ["reviewer"] : [])];
+  const chips = activeFilterChips(f, blank, folded, (key, value) => {
+    switch (key) {
+      case "provider": return { label: t("Provider"), value: String(value) };
+      case "track": return { label: t("Track"), value: t(String(value)) };
+      case "groups": return { label: t("Groups"), value: String(value) };
+      case "day": return { label: t("Day"), value: t(String(value)) };
+      case "time": return { label: t("Time"), value: String(value) };
+      case "from": return { label: t("From"), value: String(value) };
+      case "to": return { label: t("To"), value: String(value) };
+      default: return { label: t("Reviewer"), value: (data.reviewers || []).find((p: Row) => p.id === value)?.name || String(value) };
+    }
+  });
 
   return (
     <div className="fr">
@@ -379,7 +397,16 @@ export function FeedbackReview() {
       </div>
 
       <div className="fr-filters">
-        <input className="fr-search" type="search" placeholder={t("Search session, group or coach")} value={f.q} onChange={(e) => set("q", e.target.value)} />
+        <label className="fr-date fr-search-field">
+          {t("Search session, group or coach")}
+          <input type="search" value={f.q} onChange={(e) => set("q", e.target.value)} />
+        </label>
+        {!data.coach && <SearchableSelect label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), [...coaches].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />}
+        <SearchableSelect label={t("Week")} value={f.week} onChange={(v) => set("week", v)} options={opt(t("Every week"), uniq(sessions.map((s) => String(s.week))).sort((a, b) => Number(a) - Number(b)).map((v) => ({ value: v, label: t("Week {v0}", { v0: v }) })))} />
+        {!data.coach && <SearchableSelect label={t("Review")} value={f.status} onChange={(v) => set("status", v)} options={opt(t("Pending and reviewed"), [{ value: "Pending", label: t("Waiting for review") }, { value: "Reviewed", label: t("Reviewed") }])} />}
+        <MoreFiltersButton open={more} onToggle={() => setMore(!more)} active={foldedActiveCount(f, blank, folded)} controls={moreId} />
+      </div>
+      <MoreFiltersPanel open={more} id={moreId}>
         <SearchableSelect label={t("Provider")} value={f.provider} onChange={(v) => set("provider", v)} options={opt(t("All providers"), uniq(sessions.map((s) => s.provider)).map((v) => ({ value: v, label: v })))} />
         <SearchableSelect label={t("Track")} value={f.track} onChange={(v) => set("track", v)} options={opt(t("Every track"), uniq(sessions.map((s) => s.track)).map((v) => ({ value: v, label: t(v) })))} />
         <SearchableSelect
@@ -389,8 +416,6 @@ export function FeedbackReview() {
           onChange={(v) => v && !f.groups.includes(v) && set("groups", [...f.groups, v])}
           options={uniq(sessions.filter((s) => f.track === "All" || s.track === f.track).map((s) => s.group_id)).map((v) => ({ value: v, label: groupLabel(v, t) }))}
         />
-        {!data.coach && <SearchableSelect label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), [...coaches].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />}
-        <SearchableSelect label={t("Week")} value={f.week} onChange={(v) => set("week", v)} options={opt(t("Every week"), uniq(sessions.map((s) => String(s.week))).sort((a, b) => Number(a) - Number(b)).map((v) => ({ value: v, label: t("Week {v0}", { v0: v }) })))} />
         <SearchableSelect label={t("Day")} value={f.day} onChange={(v) => set("day", v)} options={opt(t("Every day"), weekdays.filter((d) => sessions.some((s) => cairoParts(s.starts_at).weekday === d)).map((d) => ({ value: d, label: t(d) })))} />
         <SearchableSelect label={t("Time")} value={f.time} onChange={(v) => set("time", v)} options={opt(t("Any time"), uniq(sessions.map((s) => cairoParts(s.starts_at).time)).map((v) => ({ value: v, label: v })))} />
         <label className="fr-date">{t("From")}<input type="date" value={f.from} max={f.to || undefined} onChange={(e) => set("from", e.target.value)} /></label>
@@ -398,21 +423,9 @@ export function FeedbackReview() {
         {data.lead && (
           <SearchableSelect label={t("Reviewer")} value={f.reviewer} onChange={(v) => set("reviewer", v)} options={opt(t("Every reviewer"), (data.reviewers || []).map((p: Row) => ({ value: p.id, label: p.name })))} />
         )}
-        {!data.coach && <SearchableSelect label={t("Review")} value={f.status} onChange={(v) => set("status", v)} options={opt(t("Pending and reviewed"), [{ value: "Pending", label: t("Waiting for review") }, { value: "Reviewed", label: t("Reviewed") }])} />}
-      </div>
-      {(f.groups.length > 0 || active) && (
-        <div className="dash-chips">
-          {f.groups.map((g: string) => (
-            <button key={g} type="button" className="dash-chip" onClick={() => set("groups", f.groups.filter((x: string) => x !== g))}>
-              <bdi>{g}</bdi> <X size={12} />
-            </button>
-          ))}
-          {active && (
-            <button type="button" className="small-btn" onClick={() => setF(blank)}>
-              {t("Clear filters")}
-            </button>
-          )}
-        </div>
+      </MoreFiltersPanel>
+      {(chips.length > 0 || active) && (
+        <FilterChips chips={chips} onRemove={(chip) => { setF({ ...f, ...chip.remove }); setLimit(sessionsPage); }} onClear={active ? () => { setF(blank); setLimit(sessionsPage); } : undefined} />
       )}
 
       <div className="fr-kpis fr-kpis-top">
@@ -588,7 +601,12 @@ export function FeedbackReview() {
                 <tbody>
                   {breakdown.map((r) => (
                     <tr key={r.key} className="fr-pick" onClick={() => pick(r)}>
-                      <td><bdi>{r.name}</bdi></td>
+                      {/* The row still takes a click; the button is the way in for the keyboard and screen readers (25 December 2026). */}
+                      <td>
+                        <button type="button" className="text-link fr-pick-btn" aria-label={t("Narrow the results to {v0}", { v0: r.name })} onClick={(e) => { e.stopPropagation(); pick(r); }}>
+                          <bdi>{r.name}</bdi>
+                        </button>
+                      </td>
                       <td><bdi dir="ltr">{r.sessions}</bdi></td>
                       <td><bdi dir="ltr">{r.responses.length}</bdi></td>
                       <td><bdi dir="ltr">{r.satisfaction ?? "—"}</bdi></td>
@@ -625,12 +643,10 @@ export function FeedbackReview() {
                 </small>
                 {(data.lead || opened.reviewer === data.me) && (
                   <>
-                    <textarea
-                      value={note}
-                      maxLength={2000}
-                      placeholder={t("What stands out in this session's feedback, and anything to follow up")}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
+                    <label className="fr-note-label">
+                      {t("What stands out in this session's feedback, and anything to follow up")}
+                      <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+                    </label>
                     <div className="detail-actions">
                       <button type="button" className="primary" disabled={busy} onClick={() => send({ action: "review", session_id: opened.id, note, status: "Reviewed" })}>
                         {opened.status === "Reviewed" ? t("Save the note") : t("Mark reviewed")}

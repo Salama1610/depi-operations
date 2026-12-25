@@ -31,6 +31,8 @@ import { GraduationDots } from "./today";
 import { FeedbackAlertCard, FeedbackScore, FeedbackView } from "./feedback-view";
 import { CoachProgress } from "./coach-progress";
 import { CoachGigs, CoachGigsNotice } from "./coach-gigs";
+import { QualityTabs } from "./quality-tabs";
+import { oldProofsToAct, qualityTabs } from "@/lib/domain/quality-view";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { BuyNext } from "./buy-next";
@@ -5200,10 +5202,23 @@ See you there!`,
         )}
       </>
     );
+    // The page is three sections (25 December 2026), so the first thing a person
+    // sees is their own job and not four tables and three filter bars at once:
+    // reviewers open on the queue, everyone else on which of their students
+    // have not submitted or were rejected. Every control that was on the page is
+    // still in one of the three.
     content = (
       <>
-        {module === "quality" && (
-          <>
+        <QualityTabs
+          plan={qualityTabs({ seesQueue: canSeeServiceQueue, decides: canDecideServiceLinks })}
+          labels={{ review: t("To review"), status: t("Students' status"), older: t("Older proofs") }}
+          counts={{
+            review: canSeeServiceQueue && serviceListsReady ? serviceLinks.filter((r) => r.qc_status === "Pending").length : undefined,
+            // The older proofs this person may act on, by the queue's own button test; hidden at 0 (25 December 2026).
+            older: oldProofsToAct(evidence, { assignedOnly, userId: user.id, mayReview: mayReviewEvidence }) || undefined,
+          }}
+        >
+          <TabsContent value="review">
             {canSeeServiceQueue && !serviceListsReady && panel(t("Student service-link verification"), <p className="footnote">{t("Loading the service links…")}</p>)}
             {canSeeServiceQueue && serviceListsReady && (
             <>
@@ -5356,15 +5371,18 @@ See you there!`,
                       : <span className="dash-people">{!r.qc_actor || !staff.some((s: Row) => s.id === r.qc_actor) ? t("Waiting for a reviewer") : owner(r.qc_actor)}<small className="table-subline">{owner(r.coordinator)}</small></span> },
                   { key: "qc_status", label: t("Review state"), render: (r) => <span><Badge value={qcState(r.qc_status)} />{resubmitted(r) && <Badge value={t("Resubmitted")} />}<small className="table-subline">{Math.round((Date.now() - Date.parse(r.updated_at)) / 3600000)}{t("h · revision")}{" "}{r.revision}</small>{lastComment(r) && <small className="table-subline wrap-text qc-comment" title={t("Quality comment")}>“{lastComment(r)}”</small>}</span> },
                 ],
-                (r) => <div className="detail-actions">{canDecideServiceLinks && r.qc_status !== "Locked" && (r.qc_actor === user.id || isQualityLead) && <button className="small-btn" onClick={() => open("service_qc_review", { ...r, service_id: r.id, student_id: r.student_id, decision: r.qc_status === "Needs Correction" ? "Lock" : "" })}>{t("Review")}</button>}</div>,
+                (r) => <div className="detail-actions">{canDecideServiceLinks && r.qc_status !== "Locked" && (r.qc_actor === user.id || isQualityLead) && <button className="small-btn" onClick={() => open("service_qc_review", { ...r, service_id: r.id, student_id: r.student_id, decision: "" })}>{t("Review")}</button>}</div>,
               )),
             )}
             {panel(t("Reviewer activity"), reviewerWorkload.length ? <div className="mini-stats">{reviewerWorkload.map(([reviewer, count]: any) => <span key={reviewer}><strong>{count}</strong>{reviewer}</span>)}</div> : <Empty title={t("No service-link reviews yet")} />)}
             </>
             )}
-            {submissionPanel}
-          </>
-        )}
+          </TabsContent>
+          <TabsContent value="status">
+            {submissionPanel || panel(t("Students' status"), <p className="footnote">{t("There are no students to follow up here yet.")}</p>)}
+          </TabsContent>
+          <TabsContent value="older">
+        <p className="footnote">{t("Recording services and their proofs ended on 12 November 2026. These are the ones recorded before then: they stay readable and can still be reviewed.")}</p>
         <div className="mini-stats">
           <span>
             <strong>{reviews.length}</strong> {t("Awaiting review")}
@@ -5425,6 +5443,8 @@ See you there!`,
               ),
           ),
         )}
+          </TabsContent>
+        </QualityTabs>
       </>
     );
   } else if (module === "cases") {
@@ -7772,10 +7792,12 @@ See you there!`,
                         return <div className="info-box"><strong>{checkText(automatic.message)}</strong>{(automatic.checks || []).map((check: string) => <small key={check}>{checkText(check)}</small>)}</div>;
                       } catch { return null; }
                     })()}
+                    {/* Nothing is chosen for the reviewer (25 December 2026): an approval is final, so it is a deliberate pick. */}
                     {choice("decision", t("Review decision"), [
-                      { value: "Lock", label: t("Approve") },
-                      { value: "Needs Correction", label: t("Reject") },
+                      { value: "Lock", label: t("Approve (final)") },
+                      { value: "Needs Correction", label: t("Reject and send back") },
                     ])}
+                    {!form.decision && <p className="footnote">{t("Choose Approve (final) or Reject and send back first. Nothing is chosen for you.")}</p>}
                     {form.decision === "Needs Correction" && (
                       <Pick
                         label={t("Correction template")}
