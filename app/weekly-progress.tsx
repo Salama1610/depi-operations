@@ -9,6 +9,8 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { rememberDates } from "@/lib/workspace-index";
 import { SearchableSelect } from "@/components/searchable-select";
 import { GroupId } from "./group-tag";
+import { badgeColour, percentLevel } from "@/lib/domain/levels";
+import { reachesStudent } from "@/lib/domain/weekly-contact";
 
 type Row = Record<string, any>;
 
@@ -45,6 +47,11 @@ const within = (value: string | null | undefined, from: string, to: string) => {
   return day >= from && day <= to;
 };
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) + "%" : "—");
+// Reached carries the colour (25 December 2026): the share of students who
+// answered is the one to act on, Messaged only says a message went out.
+const reachedPill = (n: number, d: number) => (
+  <span className={"badge " + badgeColour[percentLevel(d ? Math.round((n / d) * 100) : null)]}>{pct(n, d)}</span>
+);
 const ATTENDED = ["Present"];
 const roleList = (person: Row): string[] => {
   try {
@@ -130,10 +137,15 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
     );
     const groupIds = new Set(inScopeGroups.map((g) => g.id));
     const scopedStudents = students.filter((s) => groupIds.has(s.group_id));
+    // Messaged: any contact logged in the week. Reached: a one-to-one contact
+    // the student answered; a group message never counts (25 December 2026,
+    // lib/domain/weekly-contact.ts).
     const contactedBy = new Map<string, string>();
+    const reachedBy = new Set<string>();
     for (const c of contacts) {
       const day = cairoDay(c.occurred_at);
       if (!contactedBy.has(c.student_id) || day > contactedBy.get(c.student_id)!) contactedBy.set(c.student_id, day);
+      if (reachesStudent(c)) reachedBy.add(c.student_id);
     }
     const attendanceBy = new Map<string, string>();
     for (const a of attendance) attendanceBy.set(a.student_id, a.status);
@@ -150,6 +162,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
       return {
         students: list.length,
         contacted: list.filter((s) => contactedBy.has(s.id)).length,
+        reached: list.filter((s) => reachedBy.has(s.id)).length,
         sessions: weekSessions.length,
         held,
         attendance: pct(marks.filter((a) => ATTENDED.includes(a.status)).length, marks.length),
@@ -216,6 +229,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
       mine,
       totals,
       contactedBy,
+      reachedBy,
       attendanceBy,
       linksBy,
       sessionsInWeek: sessions,
@@ -227,7 +241,8 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
 
   const { totals } = view;
   const stats = [
-    { label: "Students contacted", value: `${totals.contacted} / ${totals.students}`, detail: pct(totals.contacted, totals.students) },
+    { label: "Students messaged", value: `${totals.contacted} / ${totals.students}`, detail: pct(totals.contacted, totals.students) as React.ReactNode },
+    { label: "Students reached", value: `${totals.reached} / ${totals.students}`, detail: reachedPill(totals.reached, totals.students) },
     { label: "Sessions this week", value: `${totals.held} / ${totals.sessions}`, detail: t("held of scheduled") },
     { label: "Attendance", value: totals.attendance, detail: t("of recorded attendance") },
     { label: "Service links", value: String(totals.submitted), detail: t("{v0} links approved", { v0: totals.locked }) },
@@ -251,7 +266,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
         <Table>
           <TableHeader>
             <TableRow>
-              {[first, "Groups", "Students", "Contacted", "Sessions held", "Attendance", "Links submitted", "Links approved", "Services", "Overdue", "At risk"].map((h) => (
+              {[first, "Groups", "Students", "Messaged", "Reached", "Sessions held", "Attendance", "Links submitted", "Links approved", "Services", "Overdue", "At risk"].map((h) => (
                 <TableHead key={h}>{t(h)}</TableHead>
               ))}
             </TableRow>
@@ -271,6 +286,9 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
                   <TableCell>
                     {c.contacted} <small className="table-subline">{pct(c.contacted, c.students)}</small>
                   </TableCell>
+                  <TableCell>
+                    {c.reached} <small className="table-subline">{reachedPill(c.reached, c.students)}</small>
+                  </TableCell>
                   <TableCell>{c.held} / {c.sessions}</TableCell>
                   <TableCell>{c.attendance}</TableCell>
                   <TableCell>{c.submitted}</TableCell>
@@ -281,7 +299,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
                 </TableRow>
                 {open === c.id && (
                   <TableRow className="weekly-detail">
-                    <TableCell colSpan={11}>{detail(c)}</TableCell>
+                    <TableCell colSpan={12}>{detail(c)}</TableCell>
                   </TableRow>
                 )}
               </Fragment>
@@ -301,6 +319,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
     <StudentWeek
       students={rows}
       contactedBy={view.contactedBy}
+      reachedBy={view.reachedBy}
       attendanceBy={view.attendanceBy}
       linksBy={view.linksBy}
       sessions={view.sessionsInWeek}
@@ -485,6 +504,7 @@ function SessionWeek({
 function StudentWeek({
   students,
   contactedBy,
+  reachedBy,
   attendanceBy,
   linksBy,
   sessions,
@@ -492,6 +512,7 @@ function StudentWeek({
 }: {
   students: Row[];
   contactedBy: Map<string, string>;
+  reachedBy: Set<string>;
   attendanceBy: Map<string, string>;
   linksBy: Map<string, Row[]>;
   sessions: Row[];
@@ -499,9 +520,9 @@ function StudentWeek({
 }) {
   const t = useT();
   const withSession = new Set(sessions.map((s) => s.group_id));
-  const rows = [...students].sort(
-    (a, b) => Number(contactedBy.has(a.id)) - Number(contactedBy.has(b.id)) || a.name.localeCompare(b.name),
-  );
+  // Not contacted first, then messaged without an answer, then reached.
+  const contactRank = (id: string) => (reachedBy.has(id) ? 2 : contactedBy.has(id) ? 1 : 0);
+  const rows = [...students].sort((a, b) => contactRank(a.id) - contactRank(b.id) || a.name.localeCompare(b.name));
   return (
     <div className="weekly-students">
       <Table>
@@ -527,8 +548,13 @@ function StudentWeek({
                 </TableCell>
                 <TableCell><GroupId id={s.group_id} /></TableCell>
                 <TableCell>
-                  {contactedBy.has(s.id) ? (
+                  {reachedBy.has(s.id) ? (
                     <span className="badge green">{contactedBy.get(s.id)}</span>
+                  ) : contactedBy.has(s.id) ? (
+                    <>
+                      <span className="badge amber">{contactedBy.get(s.id)}</span>
+                      <small className="table-subline">{t("Messaged, no answer logged")}</small>
+                    </>
                   ) : (
                     <span className="badge red">{t("Not contacted")}</span>
                   )}

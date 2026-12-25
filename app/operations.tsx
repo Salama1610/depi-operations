@@ -36,6 +36,7 @@ import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
+import { contactShares, type ContactShares } from "@/lib/domain/weekly-contact";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { isOnlyCoach, isQualityOnly, keepsAccounts as keepsClientAccounts, sectionsFor, seesServiceQueue, tabsFor } from "@/lib/domain/access";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
@@ -1899,7 +1900,7 @@ See you there!`,
     const pct = (v: number | null) => (v === null ? "—" : v + "%");
     const share = (n: number, of: number) => (of ? Math.round((100 * n) / of) + "%" : "—");
     const active = students.filter((s) => s.lifecycle === "Active");
-    const contacted = active.filter((s) => !s.contact_due).length;
+    const contactAll = contactShares(active);
     const submissions = serviceSubmissionStatus.filter((r) => r.lifecycle === "Active" || !r.lifecycle);
     const linksIn = submissions.filter((r) => Number(r.links_submitted) > 0).length;
     // Complete as everywhere else: three approved Kafiil or Nafezly links, none waiting (and both marketplaces in a service group).
@@ -1919,11 +1920,20 @@ See you there!`,
         hd: held.filter((s) => gids.has(s.group_id)),
         sub,
         contacted: st.filter((s) => !s.contact_due).length,
+        contact: contactShares(st),
         linksIn: sub.filter((r) => Number(r.links_submitted) > 0).length,
         linksDone: sub.filter((r) => submissionComplete(r)).length,
         portal: sumPortalFigures(st.map((s) => s.portal)),
       };
     };
+    // This week's contact, told apart (25 December 2026, lib/domain/weekly-contact.ts):
+    // Reached carries the colour. Messaged, and the share no longer due for
+    // contact that these screens called "Contacted this week" until now, stay beside it.
+    const contactCells = (c: ContactShares) => ({ messaged: pct(c.messagedPct), reachedPct: c.reachedPct });
+    const contactColumns: { key: string; label: string; render?: (r: Row) => any }[] = [
+      { key: "reached", label: "Reached this week", render: (r) => <Cue tone={rateTone(r.reachedPct)}>{pct(r.reachedPct)}</Cue> },
+      { key: "messaged", label: "Messaged this week", render: (r) => <span>{r.messaged}<small className="table-subline">{t("Not due for contact: {v0}", { v0: r.contacted })}</small></span> },
+    ];
     // "N groups", and how many of those groups' students are not active (withdrawn, removed, closed), so the figures add up to the roster.
     const groupsDetail = (n: number, totals: { inactive: number }) =>
       totals.inactive ? t("{v0} groups · {v1} not active", { v0: n, v1: totals.inactive }) : t("{v0} groups", { v0: n });
@@ -1938,6 +1948,7 @@ See you there!`,
               group: id,
               students: f.st.length,
               contacted: share(f.contacted, f.st.length),
+              ...contactCells(f.contact),
               sessions: `${f.hd.length}/${f.wk.length}`,
               attendance: pct(attendanceOf(f.hd)),
               links: share(f.linksIn, f.sub.length),
@@ -1949,7 +1960,7 @@ See you there!`,
         [
           { key: "group", label: "Group", render: (r) => <strong><GroupId id={r.group} /></strong> },
           { key: "students", label: "Students" },
-          { key: "contacted", label: "Contacted this week" },
+          ...contactColumns,
           { key: "sessions", label: "Sessions held this week" },
           { key: "attendance", label: "Attendance this week" },
           { key: "links", label: "Service links submitted" },
@@ -1966,6 +1977,12 @@ See you there!`,
         <strong>{value}</strong>
         <small>{detail}</small>
       </div>
+    );
+    const contactTiles = (c: ContactShares) => (
+      <>
+        {tile("Reached this week", <Cue tone={rateTone(c.reachedPct)}>{pct(c.reachedPct)}</Cue>, t("{v0} of {v1} students answered a one-to-one contact", { v0: c.reached, v1: c.students }))}
+        {tile("Messaged this week", pct(c.messagedPct), t("{v0} of {v1} students · not due for contact: {v2}", { v0: c.messaged, v1: c.students, v2: pct(c.notDuePct) }))}
+      </>
     );
     // Orders placed through the Service Team's client accounts, by where they stand.
     const ordersRow = () => {
@@ -2041,6 +2058,7 @@ See you there!`,
               gigs: portal.approved,
               graduated: portal.graduated,
               contacted: share(st.filter((s) => !s.contact_due).length, st.length),
+              ...contactCells(contactShares(st)),
               sessions: `${ws.length}/${week.filter((s) => gs.has(s.group_id)).length}`,
               attendance: pct(attendanceOf(ws)),
               feedback: score(feedbackIn(ws)),
@@ -2052,7 +2070,7 @@ See you there!`,
         [
           { key: "name", label, render: (r) => <strong>{r.name}</strong> },
           { key: "students", label: "Students" },
-          ...(withContact ? [{ key: "contacted", label: "Contacted this week" }] : []),
+          ...(withContact ? contactColumns : []),
           { key: "sessions", label: "Sessions held this week" },
           { key: "attendance", label: "Attendance this week" },
           ...(readsFeedback ? [{ key: "feedback", label: "Feedback this week" }] : []),
@@ -2167,7 +2185,7 @@ See you there!`,
           {heading}
           <div className="stats">
             {tile("Your students", f.st.length, groupsDetail(gids.size, f.totals))}
-            {tile("Contacted this week", share(f.contacted, f.st.length), t("{v0} of {v1} students", { v0: f.contacted, v1: f.st.length }))}
+            {contactTiles(f.contact)}
             {tile("Attendance this week", pct(attendanceOf(f.hd)), withUnmarked(f.hd, t("{v0} sessions held", { v0: f.hd.length })))}
             {readsFeedback ? tile("Feedback this week", score(feedbackIn(f.hd)), t("Average of the three ratings")) : null}
             {tile("Service links submitted", share(f.linksIn, f.sub.length), t("{v0} students with 3 approved", { v0: f.linksDone }))}
@@ -2202,7 +2220,7 @@ See you there!`,
           {heading}
           <div className="stats">
             {tile("Your students", f.st.length, groupsDetail(gids.size, f.totals))}
-            {tile("Contacted this week", share(f.contacted, f.st.length), t("{v0} of {v1} students", { v0: f.contacted, v1: f.st.length }))}
+            {contactTiles(f.contact)}
             {tile("Attendance this week", pct(attendanceOf(f.hd)), withUnmarked(f.hd, t("{v0} of {v1} sessions held", { v0: f.hd.length, v1: f.wk.length })))}
             {readsFeedback ? tile("Feedback this week", score(feedbackIn(f.hd)), t("Average of the three ratings")) : null}
             {tile("Service links submitted", share(f.linksIn, f.sub.length), t("{v0} students with 3 approved", { v0: f.linksDone }))}
@@ -2262,7 +2280,7 @@ See you there!`,
         {heading}
         <div className="stats">
           {tile("Active students", active.length, t("{v0} groups", { v0: groups.length }))}
-          {tile("Contacted this week", share(contacted, active.length), t("{v0} of {v1} students", { v0: contacted, v1: active.length }))}
+          {contactTiles(contactAll)}
           {tile("Attendance this week", pct(attendanceOf(held)), withUnmarked(held, t("{v0} of {v1} sessions held", { v0: held.length, v1: week.length })))}
           {tile("Feedback this week", score(feedbackIn(held)), t("Average of the three ratings"))}
           {tile("Service links submitted", share(linksIn, submissions.length), t("{v0} students with 3 approved", { v0: linksDone }))}
@@ -5372,12 +5390,17 @@ See you there!`,
         />
       );
   } else if (module === "reports") {
+    // Messaged and Reached this week beside Contact compliance (25 December 2026, lib/domain/weekly-contact.ts).
+    const weekContact = contactShares(students);
+    const shareText = (v: number | null) => (v === null ? "—" : v + "%");
     content = (
       <>
         <ReportsPanel canExport={canTransfer} showStaff={!coachesOnly} />
         <div className="stats">
           {[
             { label: t("Contact compliance"), n: compliance + "%" },
+            { label: t("Reached this week"), n: <Cue tone={rateTone(weekContact.reachedPct)}>{shareText(weekContact.reachedPct)}</Cue> },
+            { label: t("Messaged this week"), n: shareText(weekContact.messagedPct) },
             {
               label: t("Graduation rate"),
               n:
@@ -5422,6 +5445,7 @@ See you there!`,
                           100,
                       ) + "%"
                     : "—",
+                  week: contactShares(s),
                   overdue: overdue.filter((t) => t.owner === u.id).length,
                   critical: s.filter((s) => s.risk.status === "Critical")
                     .length,
@@ -5433,6 +5457,8 @@ See you there!`,
               { key: "name", label: t("Coordinator"), render: (r: Row) => <span className="table-name">{r.name}{r.title && <small>{t(r.title)}</small>}</span> },
               { key: "students", label: t("Students") },
               { key: "contact", label: t("Contact compliance") },
+              { key: "reached", label: t("Reached this week"), render: (r: Row) => <Cue tone={rateTone(r.week.reachedPct)}>{shareText(r.week.reachedPct)}</Cue> },
+              { key: "messaged", label: t("Messaged this week"), render: (r: Row) => shareText(r.week.messagedPct) },
               { key: "overdue", label: t("Overdue") },
               { key: "critical", label: t("Critical") },
               { key: "graduates", label: t("Graduated") },
@@ -5460,6 +5486,10 @@ See you there!`,
               <p>
                 {t("Active students contacted this programme week (Friday to Thursday) ÷ active students.")}
               </p>
+              <h3>{t("Messaged this week")}</h3>
+              <p>{t("Active students with at least one contact logged this programme week, of any kind and with any outcome, a group message included ÷ active students.")}</p>
+              <h3>{t("Reached this week")}</h3>
+              <p>{t("Active students with at least one one-to-one contact this programme week that they answered (Responded, Follow-Up Required, Problem Identified or Escalated) ÷ active students. A group message never counts as reaching a student.")}</p>
               <h3>{t("Graduation rate")}</h3>
               <p>
                 {t("Students meeting the applicable graduation policy ÷ active students in the selected scope.")}
