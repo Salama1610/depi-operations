@@ -216,6 +216,55 @@ export const statusLevels = {
     watch: "watch",
     flag: "act",
   },
+  // The Program screens (app/program-flow.tsx). They used a rule of their own,
+  // looking for English words inside the value, and now read this table like
+  // every other screen (25 December 2026). Each word has the level the
+  // Operations screens give the same idea: Approved is green wherever it
+  // appears, Declined reads like Rejected, a verified record is grey like a
+  // verified case, and Active, the ordinary state, is grey.
+  applicationStatus: {
+    Submitted: "watch",
+    Screening: "none",
+    Waitlisted: "watch",
+    Eligible: "ok",
+    Ineligible: "act",
+    Admitted: "ok",
+  },
+  // groups.status
+  groupStatus: {
+    Active: "none",
+    Closed: "none",
+    Archived: "none",
+  },
+  certificateStatus: {
+    Issued: "ok",
+  },
+  // post_program_outcomes.status. Reported is not yet backed by proof.
+  outcomeStatus: {
+    Reported: "watch",
+    Verified: "none",
+    "Follow-up due": "none",
+    Closed: "none",
+  },
+  // The Ministry's decision on a withdrawal (withdrawal_decisions.decision).
+  withdrawalDecision: {
+    Approved: "ok",
+    Declined: "act",
+  },
+  // The launch-readiness checks of the Program screens.
+  readiness: {
+    Pass: "ok",
+    Warn: "watch",
+    Block: "act",
+  },
+  // report_definitions.status, and the word shown for an active format that
+  // nobody approved.
+  reportFormat: {
+    Draft: "none",
+    Active: "none",
+    Superseded: "none",
+    "Approval missing": "act",
+  },
   // A word the old colour rule knew that no screen passes as a status today.
   // It keeps its red in case a stored row or a later screen carries it.
   legacy: {
@@ -231,6 +280,26 @@ export type StatusKind = keyof typeof statusLevels;
  * Normal, High and Urgent; both now offer these three.
  */
 export const taskPriorities: readonly string[] = ["Normal", "High", "Urgent"];
+
+/**
+ * The priority to store on a task, from what a form or a spreadsheet row sent.
+ * One rule for the bulk-task action, the single-task action and the tasks
+ * import, which calls the single-task action (25 December 2026):
+ *
+ *   nothing sent     Normal, as every form did before
+ *   Critical         Urgent, the word the older bulk-task form used
+ *   Normal, High, Urgent   as sent
+ *   anything else    null: the caller refuses the request
+ *
+ * Before this the single-task action stored whatever text it was given, so a
+ * sheet row with "urgent" or "P1" put a priority on the task that no screen
+ * could colour or sort.
+ */
+export function taskPriority(value: unknown): string | null {
+  if (!value) return "Normal";
+  if (value === "Critical") return "Urgent";
+  return typeof value === "string" && taskPriorities.includes(value) ? value : null;
+}
 
 /**
  * Words that mean different things in different places. A caller that knows

@@ -18,7 +18,7 @@ import {
 import { isDemo, sameSide } from "@/lib/demo";
 import { can, dataTransferRefusal, dataTransferRoles, ensure } from "@/lib/domain/rules";
 import { cairoDay } from "@/lib/domain/programme-week";
-import { taskPriorities } from "@/lib/domain/levels";
+import { taskPriority } from "@/lib/domain/levels";
 import { mergeKey, mergeProblem } from "@/lib/domain/session-merge";
 import { toCSV, toXLSX } from "@/lib/spreadsheet";
 
@@ -1349,8 +1349,8 @@ export async function POST(req: Request) {
         // still carries it is taken as Urgent, the word the original app's
         // task form writes too. Tasks already stored as Critical are left as
         // they are and read as urgent (lib/domain/levels.ts).
-        const priority = x.priority === "Critical" ? "Urgent" : x.priority || "Normal";
-        ensure(taskPriorities.includes(priority), "Choose a priority: Normal, High or Urgent.");
+        const priority = taskPriority(x.priority);
+        ensure(priority, "Choose a priority: Normal, High or Urgent.");
         for (const studentId of studentIds) {
           requireWritableLearner(await student(u, studentId));
           jobs.push(stmt(

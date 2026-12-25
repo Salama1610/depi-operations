@@ -55,6 +55,7 @@ import { appliesTo, beforeSessionKeys, checklistItem, confirmWindowOpen, CONFIRM
 import { cairoDay } from "@/lib/domain/programme-week";
 import { whatsappInvite } from "@/lib/domain/whatsapp";
 import { recordsAccountOrders } from "@/lib/domain/access";
+import { taskPriority } from "@/lib/domain/levels";
 export const dynamic = "force-dynamic";
 const ops = ["Project Operations", "Operations Coordinator"];
 // Gig evidence passes three different people: a first check (the group's coach,
@@ -802,6 +803,10 @@ export async function POST(req: Request) {
           x.title?.trim() && x.owner && Date.parse(x.due),
           "Title, owner, and due date are required.",
         );
+        // The same priority rule as the bulk-task action; the tasks import
+        // reaches this case too (lib/domain/levels.ts, 25 December 2026).
+        const priority = taskPriority(x.priority);
+        ensure(priority, "Choose a priority: Normal, High or Urgent.");
         jobs.push(
           stmt(
             "INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -811,7 +816,7 @@ export async function POST(req: Request) {
             x.owner,
             x.due,
             x.category || "Follow-up",
-            x.priority || "Normal",
+            priority,
             "Open",
             key,
             t,

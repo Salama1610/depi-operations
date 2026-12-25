@@ -1,6 +1,6 @@
 "use client";
 import { dataTransferRoles } from "@/lib/domain/rules";
-import { taskPriorities } from "@/lib/domain/levels";
+import { badgeColour, statusLevel, taskPriorities } from "@/lib/domain/levels";
 import { useT } from "@/lib/i18n/context";
 
 import { useEffect, useMemo, useState } from "react";
@@ -76,18 +76,13 @@ const onboardingChecks = [
   "Evidence SLA and escalation process reviewed",
 ];
 
+// The colour comes from the app's one table of statuses (lib/domain/levels.ts,
+// 25 December 2026), by the stored value, as on the Operations screens. It
+// used to come from English words found inside the value, so "Waitlisted" was
+// amber only because it contains "Wait".
 function Badge({ value }: { value: string }) {
   const t = useT();
-  const color = /Block|Ineligible|Needs|Withdrawn|Archived|Approval missing/.test(value)
-    ? "red"
-    : /Warn|Wait|Pending|Submitted|Reported/.test(value)
-      ? "amber"
-      : /Pass|Eligible|Admitted|Complete|Issued|Verified|Active|Closed/.test(
-            value,
-          )
-        ? "green"
-        : "neutral";
-  return <span className={`badge ${color}`}>{t(value)}</span>;
+  return <span className={"badge " + badgeColour[statusLevel(value)]}>{t(value)}</span>;
 }
 
 function Empty({ text }: { text: string }) {

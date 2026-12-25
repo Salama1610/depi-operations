@@ -51,6 +51,12 @@ const pct = (part: number, whole: number) => (whole ? Math.round((100 * part) / 
 // A figure with a reason to differ passes its own.
 const tone = (value: number | null, good: number = percentCutoffs.ok, fair: number = percentCutoffs.watch) =>
   badgeColour[percentLevel(value, { ok: good, watch: fair })];
+// Data accuracy has its own cut-offs, named once because two screens show the
+// same figure: the coordinator's card and the supervisor's table of
+// coordinators. They used 95 and 85 on the card and 80 and 60 in the table, so
+// one number could be amber in one place and green in the other
+// (25 December 2026).
+const accuracyCutoffs = { good: 95, fair: 85 };
 const ended = (s: Row) => s.status !== "Cancelled" && sessionEnded(s as any);
 
 /** A KPI card: the figure, its word, and what it measures. */
@@ -142,7 +148,7 @@ function CoordinatorToday({ ctx }: { ctx: TodayContext }) {
         <Kpi label={t("Reviews within 48 hours")} value={k.reviews48} />
         {/* Their own cut-offs, on purpose: a record is either complete or it is not, so accuracy
             is held to 95 and 85; graduation builds up over the round, so 60 and 30 is already good going. */}
-        <Kpi label={t("Data accuracy")} value={k.accuracy} good={95} fair={85} />
+        <Kpi label={t("Data accuracy")} value={k.accuracy} good={accuracyCutoffs.good} fair={accuracyCutoffs.fair} />
         <Kpi label={t("Graduation progress")} value={k.graduation} good={60} fair={30} note={[t("{v0} of {v1}", { v0: k.graduated, v1: k.students }), graduateSplit(t, k.graduated, k.byTrack)].filter(Boolean).join(" · ")} />
       </div>
 
@@ -262,8 +268,9 @@ function SupervisorToday({ ctx }: { ctx: TodayContext }) {
                 <tr key={id}>
                   <td><strong>{ctx.owner(id)}</strong><small className="table-subline">{t("{v0} students", { v0: k.students })}</small></td>
                   <td><span className={"badge " + tone(score)}>{score === null ? "—" : score + "%"}</span></td>
+                  {/* The fourth figure is Data accuracy, coloured by the same cut-offs as the coordinator's card. */}
                   {[k.sameDay, k.reviews48, k.contact, k.accuracy].map((v, i) => (
-                    <td key={i}><span className={"badge " + tone(v)}>{v === null ? "—" : v + "%"}</span></td>
+                    <td key={i}><span className={"badge " + (i === 3 ? tone(v, accuracyCutoffs.good, accuracyCutoffs.fair) : tone(v))}>{v === null ? "—" : v + "%"}</span></td>
                   ))}
                   <td>{k.overdueReviews ? <strong className="credit-out">{k.overdueReviews}</strong> : 0}</td>
                   <td>

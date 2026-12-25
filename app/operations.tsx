@@ -411,7 +411,6 @@ function Cue({ tone, children, title }: { tone: "ok" | "warn" | "bad" | "info"; 
  * The cut-offs are the app's one pair (lib/domain/levels.ts, 25 December 2026).
  */
 const rateTone = (pct: number | null) => cueTone[percentLevel(pct)];
-/** A 1-5 rating average: 4 and up is good, 3 to 3.9 to watch, below 3 a problem. */
 const pctOf = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 
 // The colour comes from the app's one table of statuses (lib/domain/levels.ts,
@@ -1335,7 +1334,7 @@ export default function Operations({ module: initialModule }: { module: string }
                   {fixComment && <small className="wrap-text task-comment">“{fixComment}”</small>}
                   {task.progress && (
                     <small className="task-progress">
-                      <Badge value={t(task.progress.status)} /> {task.progress.updated_by_name} · {fmt(task.progress.updated_at)}
+                      <Badge value={task.progress.status} /> {task.progress.updated_by_name} · {fmt(task.progress.updated_at)}
                     </small>
                   )}
                 </>
