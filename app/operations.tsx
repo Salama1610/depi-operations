@@ -33,6 +33,7 @@ import { CoachProgress } from "./coach-progress";
 import { CoachGigs, CoachGigsNotice } from "./coach-gigs";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
+import { BuyNext } from "./buy-next";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
@@ -4328,6 +4329,7 @@ See you there!`,
     } else
     content = (
       <>
+        <BuyNext onStudent={(id) => setSelected(students.find((x) => x.id === id) || null)} onAccount={(label) => setSearch(label)} nameOf={owner} />
         <div className="mini-stats account-stats">
           <span><strong>{accounts.filter((a) => a.status === "Available").length}</strong>{t("Available accounts")}</span>
           <span><strong>{money(accounts.filter((a) => a.status === "Available").reduce((n, a) => n + Number(a.credits || 0), 0))}</strong>{t("Credit available")}</span>
