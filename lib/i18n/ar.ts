@@ -3375,8 +3375,8 @@ export const ar: Record<string, string> = {
   "With us": "عندنا",
   "Management & ERP coaches are paid by the rule on the ERP tab (from the EUI Coaching workbook), not by these rules.": "مدربو الإدارة وERP يُحسب أجرهم بالقاعدة الموجودة في تبويب ERP (من ملف EUI Coaching) لا بهذه القواعد.",
   // next: levels
-  "Set by the supervisor": "يحددها المشرف",
-  "Worked out from attendance, contact and progress": "محسوبة من الحضور والتواصل والتقدم",
+  "Set by hand": "تُحدَّد يدويًا",
+  "Worked out by the system from the student's records": "يحسبها النظام من سجلات الطالب",
   "Too few answers to flag": "الردود أقل من أن تُعدّ إنذارًا",
   "Below 3, but from fewer than {v0} answers: too few to flag": "أقل من 3، لكن من أقل من {v0} ردود: لا تكفي لإنذار",
   "A session that at least {v0} students rated, below 3 out of 5 on average. It stays open until Coach Operations records what was done.": "جلسة قيّمها {v0} طلاب على الأقل بمتوسط أقل من 3 من 5. تبقى مفتوحة حتى يسجّل فريق عمليات المدربين ما تم اتخاذه.",

@@ -2232,7 +2232,7 @@ See you there!`,
           {panel(t("Coach not confirmed within 27 hours"), sessionList(soon, "Every coach has confirmed"))}
           {away.length > 0 && panel(t("Coaches who cannot attend this week"), sessionList(away, "Nobody reported"))}
           {lowFeedback.length > 0 && panel(t("Sessions with low feedback this week"), sessionList(lowFeedback, "No low scores", (s) => (
-            <button className="text-link" onClick={() => setFeedbackFor(s.id)}><FeedbackScore score={scoreOf(feedbackOf(s.id) as any)} /></button>
+            <button className="text-link" onClick={() => setFeedbackFor(s.id)}><FeedbackScore score={scoreOf(feedbackOf(s.id) as any)} responses={feedbackOf(s.id).length} /></button>
           )))}
           {panel(
             t("Coaches this week"),
@@ -3364,7 +3364,7 @@ See you there!`,
                     if (!given.length) return Date.parse(r.starts_at) <= Date.now() && r.status !== "Cancelled" ? <small>{t("None yet")}</small> : "—";
                     return (
                       <button className="text-link" onClick={() => setFeedbackFor(r.id)}>
-                        <FeedbackScore score={scoreOf(given)} />
+                        <FeedbackScore score={scoreOf(given)} responses={given.length} />
                         <small className="table-subline">{t("{v0} responses", { v0: given.length })}</small>
                       </button>
                     );
@@ -4752,7 +4752,7 @@ See you there!`,
                       render: (r) =>
                         r.coordinator_state ? (
                           <span>
-                            <Badge value={t(r.coordinator_state)} />
+                            <Badge value={r.coordinator_state} />
                             {r.coordinator_note && <small className="table-subline wrap-text">{r.coordinator_note}</small>}
                             <small className="table-subline">{owner(r.coordinator_state_by)} · {fmt(r.coordinator_state_at)}</small>
                           </span>
@@ -6309,7 +6309,7 @@ See you there!`,
                   <small>{t("Engagement")}</small>
                   <Badge value={selectedStudent.engagement} />
                   {/* Engagement and the risk status below use the same words; each says where it comes from (25 December 2026). */}
-                  <small style={{ marginBlockStart: 6, marginBlockEnd: 0 }}>{t("Set by the supervisor")}</small>
+                  <small style={{ marginBlockStart: 6, marginBlockEnd: 0 }}>{t("Set by hand")}</small>
                 </div>
                 <div>
                   <small>{t("Coaching")}</small>
@@ -6408,7 +6408,7 @@ See you there!`,
                       <strong>
                         {t("System recommendation:")}{" "}{t(selectedStudent.risk.status)}
                       </strong>
-                      <small style={{ display: "block", marginBlockStart: 3 }}>{t("Worked out from attendance, contact and progress")}</small>
+                      <small style={{ display: "block", marginBlockStart: 3 }}>{t("Worked out by the system from the student's records")}</small>
                       <p>
                         {selectedStudent.risk.reasons.map(riskReason).join(" · ") ||
                           t("No active risk triggers")}

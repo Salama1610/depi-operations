@@ -86,9 +86,12 @@ test("the week's contact task is due when the programme week ends, at normal pri
   assert.equal(plan[0].priority, "Normal");
   assert.equal(plan[0].due, "2026-12-31T21:59:59.000Z", "Thursday 23:59:59 in Cairo, not 24 hours from the check");
   assert.ok(Date.parse(plan[0].due) > planAt + 24 * 3600000);
-  // Run on the Thursday itself, it is still that Thursday night.
+  // Run on Wednesday night, more than a day before the week ends, it is still that Thursday night.
+  const midweek = planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [], cases: [] }, Date.parse("2026-12-30T20:00:00Z"));
+  assert.equal(midweek[0].due, "2026-12-31T21:59:59.000Z");
+  // Run late on the Thursday itself, the coordinator still gets a full day.
   const late = planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [], cases: [] }, Date.parse("2026-12-31T20:00:00Z"));
-  assert.equal(late[0].due, "2026-12-31T21:59:59.000Z");
+  assert.equal(late[0].due, "2027-01-01T20:00:00.000Z");
   // An open contact or follow-up task still stands in for a new one.
   for (const category of ["Contact", "Follow-up"])
     assert.deepEqual(planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [{ student_id: "S1", status: "Open", category }], cases: [] }, planAt), []);
@@ -100,6 +103,12 @@ test("a student at risk only for missing contact gets the contact task, not a re
   assert.deepEqual(planPolicyActions({ students: [silent], tasks: [], cases: [] }, planAt).map((a) => a.category), ["Contact"]);
   // The contact task is already open: nothing more.
   assert.deepEqual(planPolicyActions({ students: [silent], tasks: [{ student_id: "S1", status: "Open", category: "Contact" }], cases: [] }, planAt), []);
+  // Open and not yet due: still nothing more.
+  assert.deepEqual(planPolicyActions({ students: [silent], tasks: [{ student_id: "S1", status: "Open", category: "Contact", due: "2026-12-31T21:59:59.000Z" }], cases: [] }, planAt), []);
+  // Left open past its date: the missed contact is raised again as a recovery plan.
+  const ignored = planPolicyActions({ students: [silent], tasks: [{ student_id: "S1", status: "Open", category: "Contact", due: "2026-12-24T21:59:59.000Z" }], cases: [] }, planAt);
+  assert.deepEqual(ignored.map((a) => [a.category, a.priority]), [["Recovery", "High"]]);
+  assert.equal(ignored[0].due, new Date(planAt + 24 * 3600000).toISOString());
   // Another reason beside it still gets its recovery plan, and the plan names both.
   const behind = planStudent("S2", { contact_due: true, risk: { status: "At Risk", reasons: ["Attendance 60%", noContact] } });
   const both = planPolicyActions({ students: [behind], tasks: [], cases: [] }, planAt);

@@ -120,6 +120,8 @@ const changes = {
   Major: ["neutral", "amber"],
   Blocking: ["neutral", "red"],
   "Proof Uploaded": ["neutral", "green"],
+  // A coordinator's word on a client account (Client accounts table). The pill
+  // is given the stored word, so it is red in Arabic as well as English.
   "Needs a new account": ["neutral", "red"],
   "Does not work": ["neutral", "red"],
 };
