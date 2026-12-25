@@ -54,6 +54,7 @@ import { seed } from "@/lib/seed";
 import { appliesTo, beforeSessionKeys, checklistItem, confirmWindowOpen, CONFIRM_WINDOW_HOURS } from "@/lib/domain/session-checklist";
 import { cairoDay } from "@/lib/domain/programme-week";
 import { whatsappInvite } from "@/lib/domain/whatsapp";
+import { recordsAccountOrders } from "@/lib/domain/access";
 export const dynamic = "force-dynamic";
 const ops = ["Project Operations", "Operations Coordinator"];
 // Gig evidence passes three different people: a first check (the group's coach,
@@ -3511,8 +3512,10 @@ export async function POST(req: Request) {
         // account's coordinators, its keepers and the leaders can do this.
         // A coordinator acts for their own groups' students on any account
         // (orderStudent checks the student is theirs), whoever is written on it.
+        // The role part is lib/domain/access (25 December 2026): /api/files asks
+        // the same before it takes an order's proof.
         const mayOrder = (a: any) =>
-          can(u.roles, ["Project Operations", "Operations Systems / Admin", "Operations Coordinator", "Team Supervisor"]) || keepsAccounts(u) || a.coordinator_id === u.id || a.coordinator_2_id === u.id;
+          recordsAccountOrders(u) || a.coordinator_id === u.id || a.coordinator_2_id === u.id;
         if (x.action === "account_service_status") {
           // The status picker on a service row: it sets where the service's
           // current order stands, any of the four, and starts a new order when
