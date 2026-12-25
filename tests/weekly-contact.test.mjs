@@ -219,8 +219,9 @@ test("Weekly progress shows Messaged and Reached apart", () => {
     tasks: [],
   };
   const html = renderToStaticMarkup(React.createElement(LocaleProvider, { locale: "en" }, React.createElement(WeeklyProgress, { data, onStudent: () => {} })));
-  assert.match(html, /Students messaged<\/span><strong>2 \/ 3<\/strong><small>67%<\/small>/);
-  assert.match(html, /Students reached<\/span><strong>1 \/ 3<\/strong><small><span class="badge red">33%<\/span><\/small>/);
+  // The figure sits in a left-to-right <bdi> so it reads the same in Arabic (Follow-up slice, 25 December 2026).
+  assert.match(html, /Students messaged<\/span><strong><bdi dir="ltr">2 \/ 3<\/bdi><\/strong><small>67%<\/small>/);
+  assert.match(html, /Students reached<\/span><strong><bdi dir="ltr">1 \/ 3<\/bdi><\/strong><small><span class="badge red">33%<\/span><\/small>/);
   assert.match(html, /Messaged, no answer logged/, "S2 was only in the group message");
   assert.doesNotMatch(html, /Students contacted/);
 });
