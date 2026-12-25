@@ -80,7 +80,9 @@ async function onOwnStudentsGig(u: any, link: URL) {
   // link: a sheet cell with spaces or Arabic letters is rewritten by the
   // browser, and a gig whose own link is a portal file is opened here too.
   const wanted = keyOf(link.href);
-  const rows = await all(`SELECT z.proof_url,z.url ${from} LIMIT 5000`, ...args);
+  // No cap: the list is already only this person's own students' gigs, and a cap
+  // without an order would refuse a different link on each request.
+  const rows = await all(`SELECT z.proof_url,z.url ${from}`, ...args);
   return rows.some((r: any) => (r.proof_url && keyOf(r.proof_url) === wanted) || portalFileKey(r.url) === wanted);
 }
 

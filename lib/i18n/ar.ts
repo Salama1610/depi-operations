@@ -3378,4 +3378,6 @@ export const ar: Record<string, string> = {
   "My day": "يومي",
   "People": "الأشخاص",
   "Services and accounts": "الخدمات والحسابات",
+  "An order's proof is uploaded by the people who record the order: the account's coordinator, a supervisor, Project Operations or the people who keep the accounts.": "يرفع إثبات الطلب من يسجّل الطلب: منسق الحساب أو مشرف أو عمليات المشروع أو القائمون على الحسابات.",
+  "This proof is not on a gig of one of your students in the current portal sheet. Reload the page and open it from there.": "هذا الإثبات ليس على خدمة لأحد طلابك في شيت البوابة الحالي. أعد تحميل الصفحة وافتحه من هناك.",
 };

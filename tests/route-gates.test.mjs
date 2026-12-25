@@ -15,7 +15,8 @@ import ts from "typescript";
 // named in the table below with its reason. A new route that is in neither
 // fails here, with what to do about it.
 //
-// This proves a route asks who the caller is. It does not prove the role or
+// This proves a route asks who the caller is, somewhere in the handler. It
+// does not prove the call comes before the first read, or that the role or
 // scope check after it is the right one: tests/access-gates.test.mjs and the
 // integration suite do that route by route.
 
@@ -33,7 +34,10 @@ const openOnPurpose = {
 };
 
 const methods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
-const asksWho = /\b(actor|currentStudent|identity)\(\)/;
+// Real calls only: the handler is read as a syntax tree, so the name in a
+// comment or a string, or a method of the same name on some other object
+// (`something.actor()`), does not count.
+const asksWho = new Set(["actor", "currentStudent", "identity"]);
 
 function routeFiles(dir = appDir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -44,9 +48,8 @@ function routeFiles(dir = appDir) {
 }
 const relative = (file) => path.relative(appDir, file).replaceAll("\\", "/");
 
-/** The handlers a route file exports, each with whether it asks who the caller is. */
-function handlers(file) {
-  const source = fs.readFileSync(file, "utf8");
+/** The handlers a piece of route source exports, each with whether it asks who the caller is. */
+function handlersIn(source, file = "route.ts") {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const isFunction = (node) => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
   // Every function declared at the top of the file, by name, and what each export points at.
@@ -55,30 +58,51 @@ function handlers(file) {
   for (const statement of sf.statements) {
     const isExport = statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) || false;
     if (ts.isFunctionDeclaration(statement) && statement.name) {
-      local.set(statement.name.text, statement.getText(sf));
-      if (isExport) exported.push({ name: statement.name.text, text: statement.getText(sf) });
+      local.set(statement.name.text, statement);
+      if (isExport) exported.push({ name: statement.name.text, node: statement });
     } else if (ts.isVariableStatement(statement)) {
       for (const d of statement.declarationList.declarations) {
         if (!ts.isIdentifier(d.name) || !d.initializer) continue;
-        if (isFunction(d.initializer)) local.set(d.name.text, d.initializer.getText(sf));
+        if (isFunction(d.initializer)) local.set(d.name.text, d.initializer);
         // `export const GET = logout` points at a function of the file.
-        if (isExport) exported.push({ name: d.name.text, text: d.initializer.getText(sf), alias: ts.isIdentifier(d.initializer) ? d.initializer.text : null });
+        if (isExport) exported.push({ name: d.name.text, node: d.initializer, alias: ts.isIdentifier(d.initializer) ? d.initializer.text : null });
       }
     }
   }
-  const asks = (text, seen = new Set()) => {
-    if (asksWho.test(text)) return true;
-    for (const [name, body] of local) {
-      if (seen.has(name) || !new RegExp(`\\b${name}\\(`).test(text)) continue;
+  /** The plain names this code calls: `actor()` counts, `x.actor()` does not. */
+  const called = (node, names = new Set()) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) names.add(node.expression.text);
+    // A block body: forEachChild stops at the first callback that returns something.
+    ts.forEachChild(node, (child) => {
+      called(child, names);
+    });
+    return names;
+  };
+  const asks = (node, seen = new Set()) => {
+    const names = called(node);
+    for (const name of names) if (asksWho.has(name)) return true;
+    for (const name of names) {
+      if (seen.has(name) || !local.has(name)) continue;
       seen.add(name);
-      if (asks(body, seen)) return true;
+      if (asks(local.get(name), seen)) return true;
     }
     return false;
   };
   return exported
     .filter((e) => methods.has(e.name))
-    .map((e) => ({ method: e.name, asks: asks(e.alias && local.has(e.alias) ? local.get(e.alias) : e.text) }));
+    .map((e) => ({ method: e.name, asks: asks(e.alias && local.has(e.alias) ? local.get(e.alias) : e.node) }));
 }
+const handlers = (file) => handlersIn(fs.readFileSync(file, "utf8"), file);
+
+test("a name in a comment, a string or another object's method is not a check", () => {
+  const open = (body) => handlersIn(`export async function GET() { ${body} }`)[0].asks;
+  assert.equal(open("// TODO: call actor() here\n return Response.json([]);"), false);
+  assert.equal(open('const note = "actor()"; return Response.json([note]);'), false);
+  assert.equal(open("await something.actor(); return Response.json([]);"), false);
+  assert.equal(open("const u = await actor(); return Response.json([u.id]);"), true);
+  assert.equal(handlersIn("async function who() { return currentStudent(); }\nexport const POST = async () => Response.json(await who());")[0].asks, true);
+  assert.equal(handlersIn("async function out() { return Response.json({}); }\nexport const GET = out;")[0].asks, false);
+});
 
 test("every route asks who is calling, or is open on purpose with a reason", () => {
   const files = routeFiles();
