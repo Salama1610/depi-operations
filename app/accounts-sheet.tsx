@@ -10,14 +10,18 @@ import { Download, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n/context";
 import { readAllSheets, toXLSX } from "@/lib/spreadsheet";
-import { accountSheetHeader } from "@/lib/domain/accounts-sheet";
+import { accountSheetColumns, accountSheetHeader } from "@/lib/domain/accounts-sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Tab = { name: string; rows: string[][]; use: boolean };
 type Summary = Record<string, any>;
 
-/** A tab holds accounts when its first row has "Password" in the second column. */
-const holdsAccounts = (rows: string[][]) => /password/i.test(String(rows[0]?.[1] || ""));
+/**
+ * A tab holds accounts when its first row has "Password" in the second column,
+ * or the accounts headings wherever they are (25 December 2026: a column added
+ * before Password no longer hides the tab).
+ */
+const holdsAccounts = (rows: string[][]) => /password/i.test(String(rows[0]?.[1] || "")) || !!accountSheetColumns(rows[0]);
 /** Depi Industry was dropped from Round 5, so its tab is left out unless chosen. */
 const industry = (name: string) => /\bIND\b/i.test(name);
 
@@ -34,10 +38,13 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [differences, setDifferences] = useState<Record<string, any>[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const rows = () => tabs.filter((tab) => tab.use).flatMap((tab) => tab.rows.slice(1).map((cells) => ({ sheet: tab.name, cells })));
+  // Each tab goes with its first row: the server finds every field by its
+  // heading there, so a column added or moved does not shift the values.
+  const rows = () => tabs.filter((tab) => tab.use).flatMap((tab) => tab.rows.map((cells) => ({ sheet: tab.name, cells })));
 
   async function send(apply: boolean) {
     setBusy(true);
@@ -53,11 +60,20 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
       const value = await response.json().catch(() => null);
       if (!response.ok || !value || value.error) throw new Error(value?.error || t("Unable to read the sheet."));
       setSummary(value.summary);
+      if (!apply) setDifferences(Array.isArray(value.differences) ? value.differences : []);
       if (apply) {
-        toast.success(t("The accounts now match the sheet."));
+        // What the upload did, in its own counts. It only adds: it never made
+        // the accounts "match the sheet", as this message used to say.
+        toast.success(
+          t("{v0} accounts added. {v1} were already in the app and were left as they are.", {
+            v0: Number(value.summary?.new || 0),
+            v1: Number(value.summary?.already_in_app || 0),
+          }),
+        );
         setOpen(false);
         setTabs([]);
         setSummary(null);
+        setDifferences([]);
         onDone();
       }
     } catch (reason) {
@@ -70,6 +86,7 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
   async function choose(file: File) {
     setError("");
     setSummary(null);
+    setDifferences([]);
     try {
       const all = await readAllSheets(file);
       const found = all.filter((s) => holdsAccounts(s.rows)).map((s) => ({ ...s, use: !industry(s.name) }));
@@ -87,7 +104,24 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
     ["password_added", "Already in the app but missing their password: it is added"],
     ["repeated_in_sheet", "Listed twice in the sheet"],
     ["only_in_app", "In the app but not in the sheet (left alone)"],
+    ["differs_from_sheet", "Already in the app with a state or credit that differs from the sheet (nothing is changed)"],
   ];
+  // The accounts whose state or credit differs, for the keeper to go through. No passwords.
+  const downloadDifferences = () =>
+    save(
+      toXLSX(
+        differences.map((d) => ({
+          Account: d.label,
+          Marketplace: d.platform,
+          "State in the app": d.status_in_app,
+          "State in the sheet": d.status_in_sheet,
+          "Credit in the app": d.credit_in_app,
+          "Credit in the sheet": d.credit_in_sheet,
+        })),
+        "Differences",
+      ),
+      "depi-accounts-differences.xlsx",
+    );
 
   return (
     <>
@@ -124,6 +158,7 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
                     checked={tab.use}
                     onChange={(e) => {
                       setSummary(null);
+                      setDifferences([]);
                       setTabs(tabs.map((x, j) => (j === i ? { ...x, use: e.target.checked } : x)));
                     }}
                   />
@@ -146,6 +181,11 @@ export function AccountsSheetUpload({ onDone }: { onDone: () => void }) {
                   <li key={why}><strong>{String(count)}</strong> {t("skipped: {v0}", { v0: t(why) })}</li>
                 ))}
               </ul>
+              {differences.length > 0 && (
+                <button type="button" className="small-btn" onClick={downloadDifferences}>
+                  <Download size={15} /> {t("Download the {v0} accounts that differ", { v0: differences.length })}
+                </button>
+              )}
             </div>
           )}
           <div className="form-footer">

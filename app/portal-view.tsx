@@ -22,6 +22,9 @@ import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
 type Draft = { sheet: PortalSheet; fileName: string; headers: string[]; rows: Row[]; mapping: Record<string, string>; nidColumn: string | null };
+// An upload whose rows are all in, waiting for the person's yes: it would take
+// records away from the sheet in use (25 December 2026).
+type Held = { batch: string; sheet: PortalSheet; changes: Row; reasons: { code: string; text: string }[] };
 
 const CHUNK = 800;
 
@@ -30,7 +33,12 @@ async function call(body: Row, failed: string) {
   const r = await fetch("/api/portal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   // A gateway error page is HTML; it must not surface as a parser message.
   const v = await r.json().catch(() => null);
-  if (!r.ok || !v || v.error) throw new Error(v?.error || failed);
+  if (!r.ok || !v || v.error) {
+    // The answer goes with the error: a refusal can carry figures to show.
+    const refusal: Error & { answer?: Row | null } = new Error(v?.error || failed);
+    refusal.answer = v;
+    throw refusal;
+  }
   return v;
 }
 
@@ -143,6 +151,9 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
   const [gigs, setGigs] = useState<Record<string, Row[]>>({});
   const [gigErrors, setGigErrors] = useState<Record<string, string>>({});
   const [shown, setShown] = useState(100);
+  const [held, setHeld] = useState<Held | null>(null);
+  const [releaseAsked, setReleaseAsked] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   async function load() {
     setError("");
@@ -200,20 +211,72 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         await call({ action: "chunk", batch, rows: mapped.slice(i, i + CHUNK) }, failed);
         setProgress({ sent: Math.min(i + CHUNK, mapped.length), total: mapped.length });
       }
-      const done = await call({ action: "commit", batch }, failed);
-      setNotice(
-        draft.sheet === "students"
-          ? t("Students sheet updated: {v0} students, {v1} linked to our records.", { v0: done.rows, v1: done.linked })
-          : t("Gigs sheet updated: {v0} gigs, {v1} belong to students in the students sheet.", { v0: done.rows, v1: done.linked }),
-      );
-      setDraft(null);
-      setGigs({});
-      await load();
+      let done: Row;
+      try {
+        done = await call({ action: "commit", batch }, failed);
+      } catch (e: any) {
+        // The file would take records away: its rows stay staged, and the
+        // person reads why before replacing the sheet or cancelling.
+        if (e?.answer?.needs_confirmation) {
+          setHeld({ batch, sheet: draft.sheet, changes: e.answer.changes || {}, reasons: e.answer.reasons || [] });
+          return;
+        }
+        throw e;
+      }
+      await finish(draft.sheet, done);
     } catch (e: any) {
       setError(e.message);
       if (batch) call({ action: "cancel", batch }, failed).catch(() => {});
     } finally {
       setProgress(null);
+    }
+  }
+
+  async function finish(sheet: PortalSheet, done: Row) {
+    setNotice(
+      (sheet === "students"
+        ? t("Students sheet updated: {v0} students, {v1} linked to our records.", { v0: done.rows, v1: done.linked })
+        : t("Gigs sheet updated: {v0} gigs, {v1} belong to students in the students sheet.", { v0: done.rows, v1: done.linked })) +
+        (Number(done.skipped) > 0 ? " " + t("{v0} rows of the file were left out: they have no ID.", { v0: done.skipped }) : ""),
+    );
+    setDraft(null);
+    setHeld(null);
+    setGigs({});
+    await load();
+  }
+
+  // The held upload, replaced after all or given up.
+  async function settleHeld(replace: boolean) {
+    if (!held) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (replace) await finish(held.sheet, await call({ action: "commit", batch: held.batch, confirm: true }, t("The upload failed.")));
+      else {
+        await call({ action: "cancel", batch: held.batch }, t("The upload failed.")).catch(() => {});
+        setHeld(null);
+        setDraft(null);
+      }
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // An account keeper frees the account places of the graduated students.
+  async function releaseGraduates() {
+    setBusy(true);
+    setError("");
+    try {
+      const done = await call({ action: "release_graduates" }, t("The accounts were not released."));
+      setNotice(t("{v0} account places released: they are back in the pool.", { v0: done.released }));
+      setReleaseAsked(false);
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -298,6 +361,19 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
     setShown(100);
   }
 
+  const reasonText = (h: Held, r: { code: string; text: string }) =>
+    r.code === "rows"
+      ? h.sheet === "students"
+        ? t("This file has {v0} students; the sheet in use has {v1}. That is more than 5% fewer.", { v0: h.changes.rows_now, v1: h.changes.rows_before })
+        : t("This file has {v0} gigs; the sheet in use has {v1}. That is more than 5% fewer.", { v0: h.changes.rows_now, v1: h.changes.rows_before })
+      : r.code === "graduates"
+        ? t("This file has {v0} graduates; the sheet in use has {v1}.", { v0: h.changes.graduates_now ?? 0, v1: h.changes.graduates_before ?? 0 })
+        : r.code === "ungraduated"
+          ? t("{v0} students who are Graduated in the sheet in use are not Graduated in this file, or are not in it.", { v0: h.changes.no_longer_graduated })
+          : r.text;
+  const waiting = Number(data?.releaseWaiting || 0);
+  const apart = Number(data?.sheetCheck?.apart_hours || 0);
+  const orphans = Number(data?.sheetCheck?.orphan_gigs || 0);
   const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(tag, { timeZone: "Africa/Cairo", day: "numeric", month: "short", hour: "numeric", hour12: true, minute: "2-digit" }) : "—");
   const problems = draft ? mappingProblems(draft.sheet, draft.mapping) : [];
 
@@ -330,18 +406,78 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
                 </div>
                 <label className="small-btn portal-file">
                   <FileUp size={15} /> {active ? t("Upload a new version") : t("Upload")}
-                  <input type="file" accept=".xlsx,.csv" hidden disabled={!!progress} onChange={(e) => { choose(sheet, e.target.files?.[0]); e.target.value = ""; }} />
+                  <input type="file" accept=".xlsx,.csv" hidden disabled={!!progress || !!held || busy} onChange={(e) => { choose(sheet, e.target.files?.[0]); e.target.value = ""; }} />
                 </label>
               </div>
             );
           })}
         </div>
       )}
-      {draft && (
+      {waiting > 0 && (
+        <div className="info-box portal-notice">
+          <span>{t("{v0} client account places are still held by students the students sheet marks Graduated.", { v0: waiting })}</span>
+          {!data?.canRelease ? (
+            <small>{t("An account keeper releases them.")}</small>
+          ) : !releaseAsked ? (
+            <button type="button" className="small-btn" disabled={busy} onClick={() => setReleaseAsked(true)}>{t("Release their accounts…")}</button>
+          ) : (
+            <>
+              <span>
+                {t("Releasing {v0} account places: these students' open orders are cancelled, the credit of those orders goes back to the accounts, and the accounts go back to the pool for other students. This is not undone from here.", { v0: waiting })}
+              </span>
+              <button type="button" className="primary small" disabled={busy} onClick={releaseGraduates}>{t("Release {v0} account places", { v0: waiting })}</button>
+              <button type="button" className="small-btn" disabled={busy} onClick={() => setReleaseAsked(false)}>{t("Cancel")}</button>
+            </>
+          )}
+        </div>
+      )}
+      {apart > 6 && (
+        <div className="info-box portal-notice">
+          {apart >= 48
+            ? t("The students sheet and the gigs sheet were uploaded {v0} days apart. Figures that read both may not agree until the older one is uploaded again.", { v0: Math.round(apart / 24) })
+            : t("The students sheet and the gigs sheet were uploaded {v0} hours apart. Figures that read both may not agree until the older one is uploaded again.", { v0: Math.round(apart) })}
+        </div>
+      )}
+      {orphans > 0 && (
+        <div className="info-box portal-notice">
+          {t("{v0} gigs in the gigs sheet name a student who is not in the students sheet. Upload the students sheet exported at the same time.", { v0: orphans })}
+        </div>
+      )}
+      {held && (
+        <div className="panel portal-mapping">
+          <div className="portal-mapping-head">
+            <strong>{held.sheet === "students" ? t("Students sheet") : t("Gigs sheet")}: {draft?.fileName}</strong>
+            <small>{t("Nothing has been replaced yet. This file would take records away from the sheet in use:")}</small>
+          </div>
+          <div className="form-error" role="alert">
+            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+              {held.reasons.map((r) => (
+                <li key={r.code}>{reasonText(held, r)}</li>
+              ))}
+              {Number(held.changes.missing_now) > 0 && (
+                <li>
+                  {held.sheet === "students"
+                    ? t("{v0} students in the sheet in use are not in this file.", { v0: held.changes.missing_now })
+                    : t("{v0} gigs in the sheet in use are not in this file.", { v0: held.changes.missing_now })}
+                </li>
+              )}
+            </ul>
+          </div>
+          <div className="detail-actions">
+            <button type="button" className="small-btn" disabled={busy} onClick={() => settleHeld(false)}>{t("Cancel this upload")}</button>
+            <button type="button" className="primary small" disabled={busy} onClick={() => settleHeld(true)}>{t("Replace anyway")}</button>
+          </div>
+        </div>
+      )}
+      {draft && !held && (
         <div className="panel portal-mapping">
           <div className="portal-mapping-head">
             <strong>{draft.sheet === "students" ? t("Students sheet") : t("Gigs sheet")}: {draft.fileName}</strong>
-            <small>{t("{v0} rows. Check which column fills each field; this is remembered for the next upload.", { v0: draft.rows.length })}</small>
+            <small>
+              {data?.setsMapping
+                ? t("{v0} rows. Check which column fills each field; this is remembered for the next upload.", { v0: draft.rows.length })
+                : t("{v0} rows. Check which column fills each field. Your choice is used for this upload only: the mapping remembered for everyone is set by Project Operations and administrators.", { v0: draft.rows.length })}
+            </small>
             {draft.sheet === "students" && (
               <small className={draft.nidColumn || Object.values(draft.mapping).includes("national_id") ? "portal-nid is-ok" : "portal-nid"}>
                 {draft.nidColumn || Object.values(draft.mapping).includes("national_id")

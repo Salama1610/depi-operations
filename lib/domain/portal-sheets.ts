@@ -129,6 +129,49 @@ export function mappingProblems(sheet: PortalSheet, mapping: Record<string, stri
   return missing;
 }
 
+/** What a new upload changes against the sheet it replaces: counts only, never names. */
+export type SheetChanges = {
+  /** No sheet was in use, so there is nothing to compare with. */
+  first: boolean;
+  rows_before: number;
+  rows_now: number;
+  /** Students (or gigs) the sheet in use has and this file does not. */
+  missing_now: number;
+  graduates_before?: number;
+  graduates_now?: number;
+  /** Graduated in the sheet in use, and not Graduated (or not listed) in this file. */
+  no_longer_graduated?: number;
+};
+
+/** A new upload may have this share fewer rows than the sheet in use before a person is asked. */
+export const rowsDropAllowed = 0.05;
+
+/**
+ * Why a new upload needs a person's yes before it replaces the sheet in use
+ * (25 December 2026). The portal's exports only grow and a graduate stays a
+ * graduate, so a file with clearly fewer rows, fewer graduates, or a graduate
+ * who no longer is one is most often the wrong file, a filtered export or a
+ * column mapped wrongly. Each reason has a code the page translates and the
+ * same sentence in plain English. An empty list means it replaces at once.
+ */
+export function replaceReasons(sheet: PortalSheet, c: SheetChanges) {
+  const reasons: { code: "rows" | "graduates" | "ungraduated"; text: string }[] = [];
+  if (c.first) return reasons;
+  const what = sheet === "students" ? "students" : "gigs";
+  if (c.rows_before > 0 && c.rows_now < c.rows_before * (1 - rowsDropAllowed))
+    reasons.push({ code: "rows", text: `This file has ${c.rows_now} ${what}; the sheet in use has ${c.rows_before}. That is more than 5% fewer.` });
+  if (sheet === "students") {
+    if (Number(c.graduates_now || 0) < Number(c.graduates_before || 0))
+      reasons.push({ code: "graduates", text: `This file has ${c.graduates_now || 0} graduates; the sheet in use has ${c.graduates_before}.` });
+    if (Number(c.no_longer_graduated || 0) > 0)
+      reasons.push({
+        code: "ungraduated",
+        text: `${c.no_longer_graduated} students who are Graduated in the sheet in use are not Graduated in this file, or are not in it.`,
+      });
+  }
+  return reasons;
+}
+
 const text = (v: unknown, max = 500) => {
   const s = String(v ?? "").trim();
   return s ? s.slice(0, max) : null;

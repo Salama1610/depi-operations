@@ -57,27 +57,39 @@ export const studentsPerAccount = 2;
  */
 export const studentAccountsSql = `SELECT id account_id FROM accounts WHERE student_id=? AND status<>'Retired' UNION SELECT l.account_id FROM service_links l JOIN accounts a ON a.id=l.account_id WHERE l.student_id=? AND l.account_id IS NOT NULL AND a.status<>'Retired'`;
 
+/**
+ * The account places that students the Active students sheet marks Graduated
+ * still hold: one row per account and student. Read-only. It is the one
+ * selection behind both the count a person is shown and the release itself,
+ * so what is released is what was counted (25 December 2026).
+ */
+export async function graduatedAccountPlaces() {
+  const graduates = `SELECT p.student_id FROM portal_students p
+    JOIN portal_uploads b ON b.batch_id=p.batch_id AND b.sheet='students' AND b.status='Active'
+    JOIN students s ON s.id=p.student_id
+    WHERE lower(trim(coalesce(p.final_status,'')))='graduated' AND s.lifecycle='Active' AND s.group_id NOT LIKE 'DEMO-%'`;
+  return (await all(
+    `SELECT a.id account_id,a.label,a.student_id FROM accounts a WHERE a.status<>'Retired' AND a.student_id IN (${graduates})
+     UNION ALL
+     SELECT a.id,a.label,l.student_id FROM service_links l JOIN accounts a ON a.id=l.account_id
+     WHERE a.status<>'Retired' AND l.student_id IN (${graduates}) AND l.student_id<>coalesce(a.student_id,'')`,
+  )) as { account_id: string; label: string; student_id: string }[];
+}
+
 /** How many students an account buys from, as SQL on an accounts alias. */
 /**
  * Frees the account places of students who have graduated on the portal
  * (13 November 2026): the accounts are there to get a student to three gigs,
  * so once the latest students sheet says Graduated they go back to the pool for
- * someone still working towards them. Runs after each students-sheet upload.
+ * someone still working towards them. An account keeper runs it from the
+ * portal view after seeing how many places it will free; an upload no longer
+ * runs it by itself (25 December 2026).
  * Each place is one save: its open orders are cancelled (with the credit they
  * took back on the account), the services and the account are unlinked, the
  * coordinator is told, and it is audited.
  */
 export async function releaseGraduatedAccounts(actor: any) {
-  const graduates = `SELECT p.student_id FROM portal_students p
-    JOIN portal_uploads b ON b.batch_id=p.batch_id AND b.sheet='students' AND b.status='Active'
-    JOIN students s ON s.id=p.student_id
-    WHERE lower(trim(coalesce(p.final_status,'')))='graduated' AND s.lifecycle='Active' AND s.group_id NOT LIKE 'DEMO-%'`;
-  const places = await all(
-    `SELECT a.id account_id,a.label,a.student_id FROM accounts a WHERE a.status<>'Retired' AND a.student_id IN (${graduates})
-     UNION ALL
-     SELECT a.id,a.label,l.student_id FROM service_links l JOIN accounts a ON a.id=l.account_id
-     WHERE a.status<>'Retired' AND l.student_id IN (${graduates}) AND l.student_id<>coalesce(a.student_id,'')`,
-  );
+  const places = await graduatedAccountPlaces();
   const t = now();
   let released = 0;
   for (const place of places as any[]) {

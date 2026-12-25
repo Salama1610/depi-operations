@@ -160,12 +160,14 @@ const required: Record<string, string[]> = {
     "delivery_model",
     "start_date",
   ],
+  // No proof_id: a screenshot has been optional for a contact since 10 October
+  // 2026 (validateContact in lib/domain/rules), but this list still demanded
+  // one, so every contact row without it was rejected (25 December 2026).
   contacts: [
     "student_id",
     "channel",
     "outcome",
     "occurred_at",
-    "proof_id",
     "next_action",
     "owner",
     "due",
@@ -631,6 +633,10 @@ export async function POST(req: Request) {
       `Import between 1 and ${limit.toLocaleString("en-US")} rows at a time.`,
     );
     if (x.mode === "update") return await updateRecords(u, x);
+    // Gigs and their screenshots are no longer recorded in the app (12 November
+    // 2026: /api/operations refuses them). Refused here with the same words,
+    // before a sheet is checked row by row only to fail on commit (25 December 2026).
+    ensure(!["gigs", "evidence"].includes(x.module), "Gigs now come from the portal sheets; they are not recorded here.");
     ensure(
       allowed[x.module],
       "Import is not enabled for this module. Calculated and protected records are export-only.",
