@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { createServer } from "vite";
 
-import { activeFilterChips, foldedActiveCount, qualityTabs } from "../lib/domain/quality-view.ts";
+import { activeFilterChips, foldedActiveCount, oldProofsToAct, qualityTabs } from "../lib/domain/quality-view.ts";
 import { firstVerdict, gigLists, waitsForCoach } from "../lib/domain/coach-gigs-view.ts";
 
 // The Quality and portal screens (25 December 2026): the Quality tab in three
@@ -93,6 +93,78 @@ test("the Quality page in operations.tsx has the three sections and no pre-selec
   assert.match(source, /open\("service_qc_review", \{ \.\.\.r, service_id: r\.id, student_id: r\.student_id, decision: "" \}\)/);
   assert.match(source, /label: t\("Approve \(final\)"\)/);
   assert.match(source, /label: t\("Reject and send back"\)/);
+});
+
+// ---- the count on "Older proofs" -------------------------------------------------
+
+const proof = (status, qc_actor = null, recorder = "someone-else") => ({ status, qc_actor, recorder });
+
+test("the Older proofs count is the proofs this person may act on, by the queue's own button test", () => {
+  const rows = [
+    proof("Coordinator L1"),
+    proof("Quality Review", "me"),
+    proof("Quality Review", "them"),
+    proof("L3 Review"),
+    proof("Accepted"),
+    proof("Rejected"),
+  ];
+  // Someone who may act on everything waiting: the three waiting steps, not the finished or rejected ones.
+  assert.equal(oldProofsToAct(rows, { assignedOnly: false, userId: "me", mayReview: () => true }), 4);
+  // The permission test decides row by row, and it is the page's own function that is asked.
+  assert.equal(oldProofsToAct(rows, { assignedOnly: false, userId: "me", mayReview: (r) => r.status === "Quality Review" }), 2);
+  // A reviewer whose only authority is quality review acts on what is assigned to them.
+  assert.equal(oldProofsToAct(rows, { assignedOnly: true, userId: "me", mayReview: (r) => r.status === "Quality Review" }), 1);
+  assert.equal(oldProofsToAct(rows, { assignedOnly: true, userId: "me", mayReview: () => true }), 1);
+  // Nobody may act on any: no number.
+  assert.equal(oldProofsToAct(rows, { assignedOnly: false, userId: "me", mayReview: () => false }), 0);
+  assert.equal(oldProofsToAct([], { assignedOnly: false, userId: "me", mayReview: () => true }), 0);
+  // A proof's own recorder never reviews it: that stays in the page's function, which sees the row.
+  const mine = proof("Coordinator L1", null, "me");
+  assert.equal(oldProofsToAct([mine, proof("Coordinator L1")], { assignedOnly: false, userId: "me", mayReview: (r) => r.recorder !== "me" }), 1);
+});
+
+test("the Older proofs tab shows its count only above zero and the page uses the queue's own rule", async () => {
+  const labels = { review: "To review", status: "Students' status", older: "Older proofs" };
+  const { TabsContent } = await vite.ssrLoadModule("/components/ui/tabs.tsx");
+  const panes = ["review", "status", "older"].map((id) => React.createElement(TabsContent, { key: id, value: id }, "PANE-" + id));
+  const plan = qualityTabs({ seesQueue: true, decides: true });
+  const withCount = await renderIn("en", "/app/quality-tabs.tsx", "QualityTabs", { plan, labels, counts: { review: 2, older: 5 } }, panes);
+  const older = withCount.split("<button").find((chunk) => chunk.includes("Older proofs"));
+  assert.match(older, /<span class="count"><bdi dir="ltr">5<\/bdi><\/span>/);
+  // Zero is passed as nothing (`|| undefined`), so the tab carries no badge.
+  const none = await renderIn("en", "/app/quality-tabs.tsx", "QualityTabs", { plan, labels, counts: { review: 2, older: undefined } }, panes);
+  assert.doesNotMatch(none.split("<button").find((chunk) => chunk.includes("Older proofs")), /class="count"/);
+  // The role still opens on the same section, with or without the number.
+  assert.match(withCount.split("<button").find((chunk) => chunk.includes('aria-selected="true"')), /To review/);
+  assert.match(none.split("<button").find((chunk) => chunk.includes('aria-selected="true"')), /To review/);
+
+  const source = await read("app/operations.tsx");
+  assert.match(source, /older: oldProofsToAct\(evidence, \{ assignedOnly, userId: user\.id, mayReview: mayReviewEvidence \}\) \|\| undefined/);
+  // The queue's buttons still use the very test the number is built from.
+  assert.ok(source.includes("(!assignedOnly || r.qc_actor === user.id) && mayReviewEvidence(r) && ("));
+});
+
+// ---- the review dialog's words ----------------------------------------------------
+
+test("the review dialog's footnote and the server's refusal are in Arabic and use the buttons' words", async () => {
+  const { ar } = await vite.ssrLoadModule("/lib/i18n/ar.ts");
+  const source = await read("app/operations.tsx");
+  // The footnote names the two buttons by their own labels.
+  const footnote = source.match(/!form\.decision && <p className="footnote">\{t\("([^"]+)"\)\}/)?.[1];
+  assert.ok(footnote, "the footnote is there");
+  assert.ok(footnote.includes("Approve (final)") && footnote.includes("Reject and send back"), footnote);
+  assert.ok(source.includes('label: t("Approve (final)")') && source.includes('label: t("Reject and send back")'));
+  assert.ok(typeof ar[footnote] === "string" && ar[footnote].includes(ar["Approve (final)"]) && ar[footnote].includes(ar["Reject and send back"]), "its Arabic names the same two buttons");
+  assert.ok(!("Choose Approve or Reject first. Nothing is chosen for you." in ar), "the old wording is not left behind");
+  // The server's own sentence, read from the route (which is not changed), has an Arabic entry.
+  const route = await read("app/api/operations/route.ts");
+  const sentence = route.match(/\["Lock", "Needs Correction"\]\.includes\(x\.decision\),\s*"([^"]+)"/)?.[1];
+  assert.equal(sentence, "Choose Lock or Needs Correction.");
+  assert.ok(typeof ar[sentence] === "string" && ar[sentence].length > 0);
+  assert.ok(ar[sentence].includes(ar["Approve (final)"]) && ar[sentence].includes(ar["Reject and send back"]), "it names the buttons the Arabic reader sees");
+  // The key is defined once in the file: a second one would be a silent override.
+  const raw = await readFile(new URL("../lib/i18n/ar.ts", import.meta.url), "utf8");
+  assert.equal(raw.split('"' + sentence + '":').length - 1, 1);
 });
 
 // ---- the folded filters ---------------------------------------------------
@@ -199,12 +271,44 @@ test("the portal's cohort table comes before its analysis panels, and every pane
 
 test("the sheet upload can be reached with the keyboard and a failed read offers a retry", async () => {
   const view = await read("app/portal-view.tsx");
-  assert.doesNotMatch(view, /type="file"[^>]*\bhidden\b/, "a hidden file input cannot be tabbed to");
-  assert.match(view, /type="file" className="sr-only"/);
+  const button = await read("app/sheet-upload-button.tsx");
+  assert.doesNotMatch(view + button, /type="file"[^>]*\bhidden\b/, "a hidden file input cannot be tabbed to");
+  assert.match(button, /type="file"\s+className="sr-only"/);
   const css = await read("app/globals.css");
-  assert.match(css, /\.portal-file:focus-within\{outline:3px solid/);
+  // The ring is for keyboard focus only (not after a click); focus-within would draw it for a mouse click too.
+  assert.match(css, /\.portal-file:has\(:focus-visible\)\{outline:3px solid/);
+  assert.doesNotMatch(css, /\.portal-file:focus-within/);
   assert.match(view, /loadFailed && \(/);
   assert.match(view, /onClick=\{load\}>\{t\("Try again"\)\}/);
+});
+
+test("the two upload fields of the portal are told apart by name, in English and Arabic", async () => {
+  const names = (html) => [...html.matchAll(/<input[^>]*type="file"[^>]*>/g)].map((m) => m[0].match(/aria-label="([^"]*)"/)?.[1]);
+  const run = (locale, sheet, hasVersion) => renderIn(locale, "/app/sheet-upload-button.tsx", "SheetUploadButton", { sheet, hasVersion, disabled: false, onFile() {} });
+  const en = [await run("en", "Students sheet", false), await run("en", "Gigs sheet", false)];
+  assert.deepEqual(names(en[0]), ["Upload the Students sheet"]);
+  assert.deepEqual(names(en[1]), ["Upload the Gigs sheet"]);
+  const again = [await run("en", "Students sheet", true), await run("en", "Gigs sheet", true)];
+  assert.deepEqual(names(again[0]), ["Upload a new version of the Students sheet"]);
+  assert.deepEqual(names(again[1]), ["Upload a new version of the Gigs sheet"]);
+  // The name starts with the words that are shown on the button.
+  assert.match(en[0], /Upload<input/);
+  assert.match(again[0], /Upload a new version<input/);
+  const { ar } = await vite.ssrLoadModule("/lib/i18n/ar.ts");
+  const arabic = [await run("ar", ar["Students sheet"], false), await run("ar", ar["Gigs sheet"], true)];
+  assert.deepEqual(names(arabic[0]), ["رفع " + ar["Students sheet"]]);
+  assert.deepEqual(names(arabic[1]), ["رفع نسخة جديدة من " + ar["Gigs sheet"]]);
+  assert.notEqual(names(arabic[0])[0], names(arabic[1])[0]);
+  // Still a real file field, visually hidden, that can be reached and is not disabled.
+  assert.match(en[0], /<input type="file" class="sr-only" accept="\.xlsx,\.csv"/);
+  assert.doesNotMatch(en[0], /disabled/);
+  assert.match(en[0], /<label class="small-btn portal-file">/);
+  // While an upload is running the field is switched off, as it was.
+  const busy = await renderIn("en", "/app/sheet-upload-button.tsx", "SheetUploadButton", { sheet: "Gigs sheet", hasVersion: true, disabled: true, onFile() {} });
+  assert.match(busy, /<input[^>]*type="file"[^>]*disabled/);
+  // The portal page hands each button its own sheet's name.
+  const view = await read("app/portal-view.tsx");
+  assert.match(view, /<SheetUploadButton\s+sheet=\{sheet === "students" \? t\("Students sheet"\) : t\("Gigs sheet"\)\}/);
 });
 
 // ---- the coach's Gigs tab ------------------------------------------------------
@@ -287,7 +391,7 @@ test("what these screens add uses logical properties and no direction word", asy
 test("every string these screens add has an Arabic translation with the same placeholders", async () => {
   const { ar } = await vite.ssrLoadModule("/lib/i18n/ar.ts");
   const keys = new Set();
-  for (const file of ["app/quality-tabs.tsx", "app/filter-fold.tsx", "app/operations.tsx", "app/feedback-review.tsx", "app/attendance-check.tsx", "app/quality-reports.tsx", "app/portal-view.tsx", "app/portal-qc.tsx", "app/coach-gigs.tsx"]) {
+  for (const file of ["app/quality-tabs.tsx", "app/filter-fold.tsx", "app/operations.tsx", "app/feedback-review.tsx", "app/attendance-check.tsx", "app/quality-reports.tsx", "app/portal-view.tsx", "app/portal-qc.tsx", "app/coach-gigs.tsx", "app/sheet-upload-button.tsx"]) {
     const sf = parse(file, await read(file));
     const visit = (node) => {
       if (ts.isCallExpression(node) && node.expression.getText(sf) === "t" && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) keys.add(node.arguments[0].text);
@@ -301,7 +405,7 @@ test("every string these screens add has an Arabic translation with the same pla
   const start = mine.findIndex((line) => line.trim() === "// next: ui-quality");
   assert.ok(start > 0, "the block has its name");
   const entries = mine.slice(start + 1).filter((line) => /^\s+"/.test(line));
-  assert.ok(entries.length >= 13);
+  assert.ok(entries.length >= 16);
   for (const line of entries) {
     const [, key, value] = line.match(/^\s+"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?\s*$/) || [];
     assert.ok(key && value, "a well-formed entry: " + line.slice(0, 60));

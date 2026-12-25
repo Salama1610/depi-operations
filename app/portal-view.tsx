@@ -7,13 +7,14 @@
 // away. Coordinators see their own linked students.
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, ExternalLink, FileUp, RefreshCw, Link2 } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, Link2 } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { QcThread } from "@/components/qc-thread";
 import { PortalGap } from "./portal-gap";
 import { PortalCoachStudents } from "./portal-coach-students";
 import { GraduatesByGroup } from "./graduates-by-group";
+import { SheetUploadButton } from "./sheet-upload-button";
 import { readSheet, toWorkbook } from "@/lib/spreadsheet";
 import { mappingProblems, portalMappingFor, nationalIdColumn, type PortalSheet } from "@/lib/domain/portal-sheets";
 import { safeHref } from "@/lib/safe-href";
@@ -436,11 +437,13 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
                       : t("Not uploaded yet")}
                   </small>
                 </div>
-                <label className="small-btn portal-file">
-                  <FileUp size={15} /> {active ? t("Upload a new version") : t("Upload")}
-                  {/* Visually hidden, not display:none, so Tab reaches it and Enter opens the file chooser; the label shows the focus ring (25 December 2026). */}
-                  <input type="file" className="sr-only" accept=".xlsx,.csv" disabled={!!progress || !!held || busy} onChange={(e) => { choose(sheet, e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
+                {/* Each upload field is named for its sheet, so two of them are told apart (25 December 2026). */}
+                <SheetUploadButton
+                  sheet={sheet === "students" ? t("Students sheet") : t("Gigs sheet")}
+                  hasVersion={!!active}
+                  disabled={!!progress || !!held || busy}
+                  onFile={(file) => choose(sheet, file)}
+                />
               </div>
             );
           })}

@@ -32,7 +32,7 @@ import { FeedbackAlertCard, FeedbackScore, FeedbackView } from "./feedback-view"
 import { CoachProgress } from "./coach-progress";
 import { CoachGigs, CoachGigsNotice } from "./coach-gigs";
 import { QualityTabs } from "./quality-tabs";
-import { qualityTabs } from "@/lib/domain/quality-view";
+import { oldProofsToAct, qualityTabs } from "@/lib/domain/quality-view";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { BuyNext } from "./buy-next";
@@ -5160,7 +5160,11 @@ See you there!`,
         <QualityTabs
           plan={qualityTabs({ seesQueue: canSeeServiceQueue, decides: canDecideServiceLinks })}
           labels={{ review: t("To review"), status: t("Students' status"), older: t("Older proofs") }}
-          counts={{ review: canSeeServiceQueue && serviceListsReady ? serviceLinks.filter((r) => r.qc_status === "Pending").length : undefined }}
+          counts={{
+            review: canSeeServiceQueue && serviceListsReady ? serviceLinks.filter((r) => r.qc_status === "Pending").length : undefined,
+            // The older proofs this person may act on, by the queue's own button test; hidden at 0 (25 December 2026).
+            older: oldProofsToAct(evidence, { assignedOnly, userId: user.id, mayReview: mayReviewEvidence }) || undefined,
+          }}
         >
           <TabsContent value="review">
             {canSeeServiceQueue && !serviceListsReady && panel(t("Student service-link verification"), <p className="footnote">{t("Loading the service links…")}</p>)}
@@ -7744,7 +7748,7 @@ See you there!`,
                       { value: "Lock", label: t("Approve (final)") },
                       { value: "Needs Correction", label: t("Reject and send back") },
                     ])}
-                    {!form.decision && <p className="footnote">{t("Choose Approve or Reject first. Nothing is chosen for you.")}</p>}
+                    {!form.decision && <p className="footnote">{t("Choose Approve (final) or Reject and send back first. Nothing is chosen for you.")}</p>}
                     {form.decision === "Needs Correction" && (
                       <Pick
                         label={t("Correction template")}

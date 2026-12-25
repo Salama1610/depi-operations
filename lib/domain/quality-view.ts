@@ -22,6 +22,34 @@ export function qualityTabs(who: { seesQueue: boolean; decides: boolean }): { ta
   return { tabs, first: who.seesQueue && who.decides ? "review" : "status" };
 }
 
+/**
+ * The steps an older proof (recorded before 12 November 2026) waits at for a
+ * review. The same three the page counts as "Awaiting review" above its queue:
+ * an accepted proof is finished and a rejected one is back with the student, so
+ * neither is waiting for anyone.
+ */
+export const OLD_PROOF_WAITING_STATUSES = ["Coordinator L1", "Quality Review", "L3 Review"];
+
+/**
+ * How many older proofs THIS person may act on, for the number on the "Older
+ * proofs" tab (25 December 2026). It is the queue's own button test and nothing
+ * new: the button shows when `(!assignedOnly || row.qc_actor === userId)` and
+ * `mayReview(row)` hold, so a number on the tab and the buttons inside it can
+ * never disagree. `mayReview` is the page's permission function, passed in so
+ * this stays a pure count and the rules stay where they were.
+ */
+export function oldProofsToAct<R extends { status?: string; qc_actor?: string | null }>(
+  rows: R[],
+  who: { assignedOnly: boolean; userId: string; mayReview: (row: R) => boolean },
+): number {
+  return rows.filter(
+    (row) =>
+      OLD_PROOF_WAITING_STATUSES.includes(String(row.status)) &&
+      (!who.assignedOnly || row.qc_actor === who.userId) &&
+      who.mayReview(row),
+  ).length;
+}
+
 /** One filter that is in effect, as a chip the person can take off. */
 export type FilterChip = {
   /** Stable key for the chip: the filter, and the value for a multiple choice. */
