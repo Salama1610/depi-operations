@@ -17,7 +17,7 @@ import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { levelOf, scoreOf } from "@/lib/domain/feedback";
+import { levelFor, scoreOf } from "@/lib/domain/feedback";
 import { FeedbackScore, StudentFeedback, downloadCsv } from "./feedback-view";
 import { GroupId, groupLabel } from "./group-tag";
 
@@ -150,7 +150,7 @@ function FormSummary({ responses, sessions }: { responses: Row[]; sessions?: num
       <div className="fr-kpis">
         <div><span>{t("Responses")}</span><strong><bdi dir="ltr">{responses.length}</bdi></strong></div>
         {sessions !== undefined && <div><span>{t("Sessions")}</span><strong><bdi dir="ltr">{sessions}</bdi></strong></div>}
-        <div><span>{t("Overall score")}</span><strong><FeedbackScore score={score} /></strong></div>
+        <div><span>{t("Overall score")}</span><strong><FeedbackScore score={score} responses={responses.length} /></strong></div>
         <div><span>{t("Searched for a gig")}</span><strong><bdi dir="ltr">{Math.round((100 * searched) / responses.length)}%</bdi></strong></div>
       </div>
       <div className="fr-cards">
@@ -312,7 +312,8 @@ export function FeedbackReview() {
   if (!data) return <div className="dash-loading">{t("Loading…")}</div>;
 
   const pending = shown.filter((s) => s.status === "Pending").length;
-  const flagged = shown.filter((s) => levelOf(scoreOfSession(s.id)) === "flag").length;
+  // A red flag needs at least three answers (lib/domain/feedback.ts, 25 December 2026).
+  const flagged = shown.filter((s) => levelFor(scoreOfSession(s.id), (bySession.get(s.id) || []).length) === "flag").length;
   const set = (k: string, v: any) => {
     setF({ ...f, [k]: v });
     setLimit(sessionsPage);
@@ -394,7 +395,7 @@ export function FeedbackReview() {
         {!data.coach && <div><span>{t("Waiting for review")}</span><strong><bdi dir="ltr">{pending}</bdi></strong></div>}
         {!data.coach && <div><span>{t("Reviewed")}</span><strong><bdi dir="ltr">{shown.length - pending}</bdi></strong></div>}
         <div><span>{t("Responses")}</span><strong><bdi dir="ltr">{shownResponses.length}</bdi></strong></div>
-        <div><span>{t("Overall score")}</span><strong><FeedbackScore score={scoreOf(shownResponses as any)} /></strong></div>
+        <div><span>{t("Overall score")}</span><strong><FeedbackScore score={scoreOf(shownResponses as any)} responses={shownResponses.length} /></strong></div>
         <div className={flagged ? "is-bad" : ""}><span>{t("Red flags")}</span><strong><bdi dir="ltr">{flagged}</bdi></strong></div>
       </div>
 
@@ -453,7 +454,7 @@ export function FeedbackReview() {
                         <td>{when(s.starts_at)}</td>
                         <td>{s.coach_name || "—"}</td>
                         <td><bdi dir="ltr">{(bySession.get(s.id) || []).length}</bdi></td>
-                        <td><FeedbackScore score={scoreOfSession(s.id)} /></td>
+                        <td><FeedbackScore score={scoreOfSession(s.id)} responses={(bySession.get(s.id) || []).length} /></td>
                         {data.lead && <td>{s.reviewer_name || "—"}</td>}
                         {!data.coach && (
                           <td>
@@ -552,7 +553,7 @@ export function FeedbackReview() {
                       <td><bdi dir="ltr">{r.satisfaction ?? "—"}</bdi></td>
                       <td><bdi dir="ltr">{r.clarity ?? "—"}</bdi></td>
                       <td><bdi dir="ltr">{r.usefulness ?? "—"}</bdi></td>
-                      <td><FeedbackScore score={r.score} /></td>
+                      <td><FeedbackScore score={r.score} responses={r.responses.length} /></td>
                     </tr>
                   ))}
                 </tbody>

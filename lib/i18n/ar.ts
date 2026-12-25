@@ -3388,4 +3388,12 @@ export const ar: Record<string, string> = {
   "Services and accounts": "الخدمات والحسابات",
   "An order's proof is uploaded by the people who record the order: the account's coordinator, a supervisor, Project Operations or the people who keep the accounts.": "يرفع إثبات الطلب من يسجّل الطلب: منسق الحساب أو مشرف أو عمليات المشروع أو القائمون على الحسابات.",
   "This proof is not on a gig of one of your students in the current portal sheet. Reload the page and open it from there.": "هذا الإثبات ليس على خدمة لأحد طلابك في شيت البوابة الحالي. أعد تحميل الصفحة وافتحه من هناك.",
+  // next: levels
+  "Set by hand": "تُحدَّد يدويًا",
+  "Worked out by the system from the student's records": "يحسبها النظام من سجلات الطالب",
+  "Too few answers to flag": "الردود أقل من أن تُعدّ إنذارًا",
+  "Below 3, but from fewer than {v0} answers: too few to flag": "أقل من 3، لكن من أقل من {v0} ردود: لا تكفي لإنذار",
+  "A session that at least {v0} students rated, below 3 out of 5 on average. It stays open until Coach Operations records what was done.": "جلسة قيّمها {v0} طلاب على الأقل بمتوسط أقل من 3 من 5. تبقى مفتوحة حتى يسجّل فريق عمليات المدربين ما تم اتخاذه.",
+  "Only a session rated below 3 out of 5 by at least three students is a flag to handle.": "الإنذار يخص فقط الجلسات التي قيّمها ثلاثة طلاب على الأقل بأقل من 3 من 5.",
+  "Choose a priority: Normal, High or Urgent.": "اختر الأولوية: عادي أو مرتفع أو عاجل.",
 };

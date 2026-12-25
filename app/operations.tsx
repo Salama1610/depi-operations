@@ -35,6 +35,7 @@ import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
+import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { isOnlyCoach, isQualityOnly, keepsAccounts as keepsClientAccounts, sectionsFor, seesServiceQueue, tabsFor } from "@/lib/domain/access";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
@@ -405,26 +406,21 @@ const shownStatus: Record<string, string> = { Locked: "Approved", Lock: "Approve
 function Cue({ tone, children, title }: { tone: "ok" | "warn" | "bad" | "info"; children: React.ReactNode; title?: string }) {
   return <span className={"cue is-" + tone} title={title}>{children}</span>;
 }
-/** A percentage: 80% and up is good, 60-79% to watch, below 60% a problem. */
-const rateTone = (pct: number | null) => (pct === null ? "info" : pct >= 80 ? "ok" : pct >= 60 ? "warn" : "bad");
+/**
+ * A percentage: 80% and up is good, 60-79% to watch, below 60% a problem.
+ * The cut-offs are the app's one pair (lib/domain/levels.ts, 25 December 2026).
+ */
+const rateTone = (pct: number | null) => cueTone[percentLevel(pct)];
 /** A 1-5 rating average: 4 and up is good, 3 to 3.9 to watch, below 3 a problem. */
 const pctOf = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 
+// The colour comes from the app's one table of statuses (lib/domain/levels.ts,
+// 25 December 2026), by the stored value. It used to come from English words
+// found inside the value, which made "Non-Graduate Closed" green.
 function Badge({ value }: { value: any }) {
   const t = useT();
   return (
-    <span
-      className={
-        "badge " +
-        (/Critical|Rejected|Overdue|Blocked|S1|S2|Unresponsive|Access Issue|Revoked/.test(value)
-          ? "red"
-          : /Risk|Pending|Submitted|Review|Waiting|Delayed|Funding|Cooldown|Reserved/.test(value)
-            ? "amber"
-            : /Accepted|Graduat|Complete|Available|Present|On Track/.test(value)
-              ? "green"
-              : "neutral")
-      }
-    >
+    <span className={"badge " + badgeColour[statusLevel(value)]}>
       {typeof value === "string" ? t(shownStatus[value] || value) : value}
     </span>
   );
@@ -2130,7 +2126,7 @@ See you there!`,
           {panel(t("Coach not confirmed within 27 hours"), sessionList(soon, "Every coach has confirmed"))}
           {away.length > 0 && panel(t("Coaches who cannot attend this week"), sessionList(away, "Nobody reported"))}
           {lowFeedback.length > 0 && panel(t("Sessions with low feedback this week"), sessionList(lowFeedback, "No low scores", (s) => (
-            <button className="text-link" onClick={() => setFeedbackFor(s.id)}><FeedbackScore score={scoreOf(feedbackOf(s.id) as any)} /></button>
+            <button className="text-link" onClick={() => setFeedbackFor(s.id)}><FeedbackScore score={scoreOf(feedbackOf(s.id) as any)} responses={feedbackOf(s.id).length} /></button>
           )))}
           {panel(
             t("Coaches this week"),
@@ -3262,7 +3258,7 @@ See you there!`,
                     if (!given.length) return Date.parse(r.starts_at) <= Date.now() && r.status !== "Cancelled" ? <small>{t("None yet")}</small> : "—";
                     return (
                       <button className="text-link" onClick={() => setFeedbackFor(r.id)}>
-                        <FeedbackScore score={scoreOf(given)} />
+                        <FeedbackScore score={scoreOf(given)} responses={given.length} />
                         <small className="table-subline">{t("{v0} responses", { v0: given.length })}</small>
                       </button>
                     );
@@ -4650,7 +4646,7 @@ See you there!`,
                       render: (r) =>
                         r.coordinator_state ? (
                           <span>
-                            <Badge value={t(r.coordinator_state)} />
+                            <Badge value={r.coordinator_state} />
                             {r.coordinator_note && <small className="table-subline wrap-text">{r.coordinator_note}</small>}
                             <small className="table-subline">{owner(r.coordinator_state_by)} · {fmt(r.coordinator_state_at)}</small>
                           </span>
@@ -6208,6 +6204,8 @@ See you there!`,
                 <div>
                   <small>{t("Engagement")}</small>
                   <Badge value={selectedStudent.engagement} />
+                  {/* Engagement and the risk status below use the same words; each says where it comes from (25 December 2026). */}
+                  <small style={{ marginBlockStart: 6, marginBlockEnd: 0 }}>{t("Set by hand")}</small>
                 </div>
                 <div>
                   <small>{t("Coaching")}</small>
@@ -6306,6 +6304,7 @@ See you there!`,
                       <strong>
                         {t("System recommendation:")}{" "}{t(selectedStudent.risk.status)}
                       </strong>
+                      <small style={{ display: "block", marginBlockStart: 3 }}>{t("Worked out by the system from the student's records")}</small>
                       <p>
                         {selectedStudent.risk.reasons.map(riskReason).join(" · ") ||
                           t("No active risk triggers")}

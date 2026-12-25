@@ -18,6 +18,7 @@ import {
 import { isDemo, sameSide } from "@/lib/demo";
 import { can, dataTransferRefusal, dataTransferRoles, ensure } from "@/lib/domain/rules";
 import { cairoDay } from "@/lib/domain/programme-week";
+import { taskPriorities } from "@/lib/domain/levels";
 import { mergeKey, mergeProblem } from "@/lib/domain/session-merge";
 import { toCSV, toXLSX } from "@/lib/spreadsheet";
 
@@ -1343,12 +1344,19 @@ export async function POST(req: Request) {
         ensure(x.title?.trim() && x.owner && x.due && !Number.isNaN(Date.parse(x.due)), "Task title, owner and due date are required.");
         ensure(x.reason?.trim(), "Record why this bulk action is required.");
         ensure(await stmt("SELECT id FROM users WHERE id=? AND active=1", x.owner).first(), "Choose an active task owner.");
+        // One priority list for every task (25 December 2026): Normal, High or
+        // Urgent. This form offered "Critical" until then, so a request that
+        // still carries it is taken as Urgent, the word the original app's
+        // task form writes too. Tasks already stored as Critical are left as
+        // they are and read as urgent (lib/domain/levels.ts).
+        const priority = x.priority === "Critical" ? "Urgent" : x.priority || "Normal";
+        ensure(taskPriorities.includes(priority), "Choose a priority: Normal, High or Urgent.");
         for (const studentId of studentIds) {
           requireWritableLearner(await student(u, studentId));
           jobs.push(stmt(
             "INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)",
             uid("TSK"), studentId, x.title.trim(), x.owner, new Date(x.due).toISOString(),
-            x.category || "Follow-up", x.priority || "Normal", "Open", null, t,
+            x.category || "Follow-up", priority, "Open", null, t,
           ));
         }
         entity = studentIds.join(",");

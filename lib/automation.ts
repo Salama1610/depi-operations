@@ -48,6 +48,10 @@ export async function policyChecks(u: any, requestId: string) {
   });
   const dismissed = new Set(kept);
   const plan = planPolicyActions(snapshot).filter((action) => !(action.category === "Recovery" && dismissed.has(`recovery:${action.student_id}`)));
+  // The plan arrives most urgent first (cases for Critical students, then
+  // review stages past their time, then recovery, then the week's contact), so
+  // the hundred written in one run are the hundred that matter most
+  // (25 December 2026). It used to be the first hundred in student order.
   const batch = plan.slice(0, 100);
   const jobs = [];
   for (const action of batch) {

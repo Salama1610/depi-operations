@@ -11,6 +11,11 @@
  *   3 up to 4        watch (orange)
  *   below 3          flag (red): it stays on Coach Operations' first screen
  *                    until someone records what was done about it
+ *
+ * A red flag needs at least three answers (25 December 2026). Below 3 from one
+ * or two students is orange, with a note that there are too few answers to
+ * flag: one unhappy student used to flag a whole session. A flag someone has
+ * already recorded stays a flag, however many answers there are.
  */
 
 export type FeedbackLevel = "good" | "watch" | "flag";
@@ -19,6 +24,8 @@ export type FeedbackLevel = "good" | "watch" | "flag";
 export const watchBelow = 4;
 /** Scores below this are red flags. */
 export const flagBelow = 3;
+/** A red flag needs at least this many responses. */
+export const minFlagResponses = 3;
 
 export type Ratings = { satisfaction: number | string; clarity: number | string; usefulness: number | string };
 
@@ -39,6 +46,8 @@ export type SessionSummary = {
   responses: number;
   score: number;
   level: FeedbackLevel;
+  /** Below 3, but from too few answers to be a red flag: shown orange with a note. */
+  too_few: boolean;
 };
 
 /** A rating as stored, if it is one: a whole number from 1 to 5. */
@@ -71,6 +80,29 @@ export function levelOf(score: number | null | undefined): FeedbackLevel | null 
   return score < flagBelow ? "flag" : score < watchBelow ? "watch" : "good";
 }
 
+/** Whether a score is below 3 from fewer answers than a red flag needs. */
+export function tooFewToFlag(score: number | null | undefined, responses: number): boolean {
+  return levelOf(score) === "flag" && responses < minFlagResponses;
+}
+
+/**
+ * The level of a score that came from this many responses: the colour rule
+ * above, except that a red flag needs at least three answers. Every place that
+ * decides whether a session is a flag asks this, so they agree.
+ */
+export function levelFor(score: number | null | undefined, responses: number): FeedbackLevel | null {
+  return tooFewToFlag(score, responses) ? "watch" : levelOf(score);
+}
+
+/**
+ * Whether a session is a red flag on the screens that list them: flagged by
+ * the rule, or already recorded as handled when the rule would now call it too
+ * few answers (a record in feedback_flags is never hidden).
+ */
+export function isFlag(summary: Pick<SessionSummary, "session_id" | "level" | "too_few">, handled: Set<string>): boolean {
+  return summary.level === "flag" || (summary.too_few && handled.has(summary.session_id));
+}
+
 /** Every rated session with its score and level, newest first. */
 export function sessionSummaries<R extends Ratings & { session_id: string }>(
   sessions: FeedbackSession[],
@@ -95,7 +127,8 @@ export function sessionSummaries<R extends Ratings & { session_id: string }>(
       starts_at: session.starts_at,
       responses: given.length,
       score,
-      level: levelOf(score)!,
+      level: levelFor(score, given.length)!,
+      too_few: tooFewToFlag(score, given.length),
     });
   }
   return out.sort((a, b) => b.starts_at.localeCompare(a.starts_at));
@@ -181,24 +214,25 @@ export function weeklyBlocks(
       }
       const coachRows: CoachWeek[] = [...coaches.entries()].map(([coach, sessions]) => {
         const coachScore = scoreOf(sessions.flatMap((s) => rowsBySession.get(s.session_id) || []))!;
-        const flagged = sessions.filter((s) => s.level === "flag");
+        const flagged = sessions.filter((s) => isFlag(s, handled));
+        const coachResponses = sessions.reduce((n, s) => n + s.responses, 0);
         return {
           coach_id: coach || null,
           sessions: sessions.length,
-          responses: sessions.reduce((n, s) => n + s.responses, 0),
+          responses: coachResponses,
           score: coachScore,
-          level: levelOf(coachScore)!,
+          level: levelFor(coachScore, coachResponses)!,
           flags: flagged.length,
           open_flags: flagged.filter((s) => !handled.has(s.session_id)).length,
         };
       });
       // Lowest first, so the coach who needs attention leads the week.
       coachRows.sort((a, b) => a.score - b.score || b.responses - a.responses);
-      const flags = list.filter((s) => s.level === "flag");
+      const flags = list.filter((s) => isFlag(s, handled));
       return {
         week,
         score,
-        level: levelOf(score)!,
+        level: levelFor(score, weekRows.length)!,
         sessions: list.length,
         responses: weekRows.length,
         flags: flags.length,

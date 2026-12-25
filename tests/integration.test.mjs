@@ -1630,6 +1630,24 @@ test("safe bulk controls are atomic and dangerous approvals stay individual", as
     (await dbRow("SELECT count(*) n FROM tasks WHERE title='Prepare weekly evidence package'")).n,
     2,
   );
+  // One priority list (25 December 2026): Normal, High or Urgent. The form
+  // offered "Critical" before; a request that still carries it is stored as Urgent.
+  await programCheck("bulk_tasks", {
+    student_ids: ["S10002"],
+    title: "Sent from the older form",
+    owner: "staff-sara",
+    due: "2027-01-15T10:00:00Z",
+    priority: "Critical",
+    reason: "Older priority word",
+  });
+  assert.equal((await dbRow("SELECT priority FROM tasks WHERE title='Sent from the older form'")).priority, "Urgent");
+  await programCheck("bulk_tasks", { student_ids: ["S10002"], title: "No priority chosen", owner: "staff-sara", due: "2027-01-15T10:00:00Z", reason: "Default priority" });
+  assert.equal((await dbRow("SELECT priority FROM tasks WHERE title='No priority chosen'")).priority, "Normal");
+  assert.match(
+    (await programPost("bulk_tasks", { student_ids: ["S10002"], title: "Made-up priority", owner: "staff-sara", due: "2027-01-15T10:00:00Z", priority: "Whenever", reason: "Not a priority" })).error,
+    /Normal, High or Urgent/,
+  );
+  assert.equal((await dbRow("SELECT count(*) n FROM tasks WHERE title='Made-up priority'")).n, 0);
   await programCheck("bulk_classification", {
     student_ids: ["S10002", "S10003"],
     status: "At Risk",
@@ -3331,7 +3349,7 @@ test("a demo account cannot open a programme-wide case or read real applicants",
   assert.ok(!real.cases.some((c) => c.title === "Planted"), "real users never see the demo case");
 });
 
-test("a session rated below 3 is a red flag that Coach Operations handles, and each role sees only its own groups", async () => {
+test("a session rated below 3 by at least three students is a red flag that Coach Operations handles, and each role sees only its own groups", async () => {
   await dbExec("DELETE FROM rate_limits");
   current = { id: "owner", email: "owner@example.com" };
   const groups = await dbRows(
@@ -3351,7 +3369,7 @@ test("a session rated below 3 is a red flag that Coach Operations handles, and e
         `SFB-${session}-${i}`, session, learners[i].id, s, c, 1, u, null, i ? null : "Too fast", new Date().toISOString(),
       );
   };
-  await rate("SES-FLAG-A", a.id, [[2, 2, 3], [3, 2, 2]]); // 2.3: a red flag
+  await rate("SES-FLAG-A", a.id, [[2, 2, 3], [3, 2, 2]]); // 2.3 from two students: too few to flag (25 December 2026)
   await rate("SES-FLAG-B", b.id, [[5, 4, 4]]); // 4.3: good
   const feedbackApi = await route("feedback");
   const get = async (query = "") => (await feedbackApi.GET(new Request("https://test.local/api/feedback" + query))).json();
@@ -3379,9 +3397,20 @@ test("a session rated below 3 is a red flag that Coach Operations handles, and e
     }
     // Coach Operations sees the open flag, handles it once, and may open a case.
     current = { id: "staff-coach-ops", email: "staff-coach-ops@example.invalid" };
+    // Two students' answers do not flag a session: it is not counted, and there is nothing to handle.
+    const tooFew = await get("?summary=1");
+    assert.match((await handle({ session_id: "SES-FLAG-A", note: "Only two students answered" })).error, /at least three students/);
+    assert.equal((await dbRow("SELECT count(*) n FROM feedback_flags WHERE session_id='SES-FLAG-A'")).n, 0);
+    // A third student answers and the average stays at 2.3: now it is a red flag.
+    const third = (await dbRows("SELECT id FROM students WHERE group_id=? AND lifecycle='Active' ORDER BY id LIMIT 3", a.id))[2];
+    assert.ok(third, "the group has a third active student");
+    await dbExec(
+      "INSERT INTO session_feedback(id,session_id,student_id,satisfaction,clarity,searched_gig,usefulness,liked,comments,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      "SFB-SES-FLAG-A-2", "SES-FLAG-A", third.id, 2, 3, 1, 2, null, null, new Date().toISOString(),
+    );
     const summary = await get("?summary=1");
     assert.equal(summary.handles, true);
-    assert.ok(summary.open >= 1);
+    assert.equal(summary.open, tooFew.open + 1);
     assert.match((await handle({ session_id: "SES-FLAG-B", note: "Nothing to fix here" })).error, /below 3 out of 5/);
     assert.match((await handle({ session_id: "SES-FLAG-A", note: "ok" })).error, /5 to 2,000/);
     const done = await handle({ session_id: "SES-FLAG-A", note: "Called the coach; agreed a slower pace next week.", open_case: true });
