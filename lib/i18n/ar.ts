@@ -3551,4 +3551,18 @@ export const ar: Record<string, string> = {
   "The sessions' red flags could not be loaded.": "تعذّر تحميل الإنذارات الحمراء للجلسات.",
   "reported {v0}": "أُبلغ عنه في {v0}",
   "In this table, Students is all of the coordinator's students, whatever their status, and Contact compliance is those of them with a contact on record who are not due for this week's contact ÷ all of them. A student who is no longer active is never due, so any contact on record counts for them. Messaged and Reached this week count only the coordinator's active students, as above.": "في هذا الجدول، الطلاب هم كل طلاب المنسق أيًّا كانت حالتهم، والالتزام بالتواصل هو من لهم منهم تواصل مسجّل ولا يستحقون تواصل هذا الأسبوع ÷ كل طلاب المنسق. الطالب غير النشط لا يستحق التواصل أبدًا، فيُحتسب له أي تواصل مسجّل. أما تمت مراسلتهم وتم الوصول إليهم هذا الأسبوع فلا يعدّان إلا طلاب المنسق النشطين، كما سبق.",
+  // next: ui-quality
+  "To review": "للمراجعة",
+  "Students' status": "حالة الطلاب",
+  "Older proofs": "الإثباتات القديمة",
+  "There are no students to follow up here yet.": "لا يوجد طلاب للمتابعة هنا بعد.",
+  "Recording services and their proofs ended on 12 November 2026. These are the ones recorded before then: they stay readable and can still be reviewed.": "انتهى تسجيل الخدمات وإثباتاتها في 12 نوفمبر 2026. هذه هي الخدمات المسجّلة قبل هذا التاريخ: تبقى مقروءة ويمكن مراجعتها.",
+  "Approve (final)": "اعتماد (نهائي)",
+  "Reject and send back": "رفض وإعادته للطالب",
+  "Choose Approve or Reject first. Nothing is chosen for you.": "اختر الاعتماد أو الرفض أولاً. لا يُختار شيء نيابةً عنك.",
+  "Quality review sections": "أقسام مراجعة الجودة",
+  "Active filters": "الفلاتر المطبّقة",
+  "Remove the filter {v0}": "إزالة الفلتر {v0}",
+  "Narrow the results to {v0}": "حصر النتائج في {v0}",
+  "Waiting for you · {v0}": "تنتظرك · {v0}",
 };

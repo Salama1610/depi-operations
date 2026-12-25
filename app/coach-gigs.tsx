@@ -14,6 +14,7 @@ import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { QcThread } from "@/components/qc-thread";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
+import { firstVerdict, gigLists, waitsForCoach, type Verdict } from "@/lib/domain/coach-gigs-view";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
 import { GroupId, groupLabel } from "./group-tag";
@@ -43,7 +44,7 @@ export function CoachGigsNotice({ onOpen }: { onOpen: () => void }) {
   const [waiting, setWaiting] = useState<number | null>(null);
   useEffect(() => {
     loadGigs()
-      .then((gigs) => setWaiting(gigs.filter((g) => g.waiting && g.qc_status !== "Pending").length))
+      .then((gigs) => setWaiting(gigs.filter(waitsForCoach).length))
       .catch(() => setWaiting(null));
   }, []);
   if (!waiting) return null;
@@ -63,7 +64,9 @@ export function CoachGigs() {
   const day = (value?: string) => (value ? new Date(value).toLocaleDateString(tag, { timeZone: "Africa/Cairo", day: "numeric", month: "short" }) : "—");
   const [gigs, setGigs] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
-  const [verdict, setVerdict] = useState<"Approved" | "Rejected" | "Pending" | "All">("Approved");
+  // Opens on everything that waits for the coach, approved and rejected together,
+  // the same number the Overview notice shows (25 December 2026).
+  const [verdict, setVerdict] = useState<Verdict>(firstVerdict);
   const [state, setState] = useState<"waiting" | "all">("waiting");
   const [group, setGroup] = useState("All");
   const [query, setQuery] = useState("");
@@ -104,10 +107,8 @@ export function CoachGigs() {
       (group === "All" || g.student.group_id === group) &&
       (!q || [g.student.name, g.student.portal_name, g.student.id, g.student.portal_id, g.student.email, g.student.phone, g.title].some((v) => String(v || "").toLowerCase().includes(q))),
   );
-  const approved = base.filter((g) => g.qc_status === "Approved");
-  const rejected = base.filter((g) => g.qc_status === "Rejected");
-  const notChecked = base.filter((g) => g.qc_status === "Pending");
-  const list = verdict === "All" ? base : verdict === "Approved" ? approved : verdict === "Rejected" ? rejected : notChecked;
+  const lists = gigLists(base);
+  const list = lists[verdict];
 
   return (
     <div className="coach-gigs">
@@ -142,9 +143,10 @@ export function CoachGigs() {
       <div className="coach-qc-tabs" role="group" aria-label={t("Our QC")}>
         {(
           [
-            ["Approved", t("Approved by QC · {v0}", { v0: approved.length })],
-            ["Rejected", t("Rejected by QC · {v0}", { v0: rejected.length })],
-            ["Pending", t("Not checked yet · {v0}", { v0: notChecked.length })],
+            ["Waiting", t("Waiting for you · {v0}", { v0: lists.Waiting.length })],
+            ["Approved", t("Approved by QC · {v0}", { v0: lists.Approved.length })],
+            ["Rejected", t("Rejected by QC · {v0}", { v0: lists.Rejected.length })],
+            ["Pending", t("Not checked yet · {v0}", { v0: lists.Pending.length })],
             ["All", t("All · {v0}", { v0: base.length })],
           ] as const
         ).map(([value, label]) => (

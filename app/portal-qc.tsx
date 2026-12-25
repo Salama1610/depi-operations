@@ -114,13 +114,10 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
       <QcThread notes={g.notes} />
       {editing && canDecide ? (
         <div className="pqc-decide">
-          <textarea
-            rows={2}
-            maxLength={2000}
-            placeholder={t("Comment for the coach (required to reject)")}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
+          <label className="fr-note-label">
+            {t("Comment for the coach (required to reject)")}
+            <textarea rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} />
+          </label>
           {needsProof && <small className="pqc-proof-hint">{t("Open the proof first. Approve and Reject unlock once you have opened it.")}</small>}
           <div className="pqc-actions">
             <button type="button" className="small-btn pqc-approve" disabled={busy || needsProof} onClick={() => decide("Approved")}>
@@ -163,7 +160,10 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
           )}
           {noting && (
             <div className="pqc-decide">
-              <textarea rows={2} maxLength={2000} placeholder={t("A new comment, kept with the earlier ones")} value={note} onChange={(e) => setNote(e.target.value)} />
+              <label className="fr-note-label">
+                {t("A new comment, kept with the earlier ones")}
+                <textarea rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+              </label>
               <div className="pqc-actions">
                 <button type="button" className="small-btn" disabled={busy} onClick={addNote}>
                   <Check size={14} /> {t("Save comment")}
@@ -367,7 +367,10 @@ export function PortalQc() {
       {data.lead && <PortalGap open />}
 
       <div className="fr-filters">
-        <input className="fr-search" type="search" placeholder={t("Search student, gig, group or link")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="fr-date fr-search-field">
+          {t("Search student, gig, group or link")}
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
         <SearchableSelect
           label={t("Review")}
           value={status}

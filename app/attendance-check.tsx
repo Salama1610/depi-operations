@@ -13,8 +13,8 @@
 // session that is not listed.
 
 import { rememberDates } from "@/lib/workspace-index";
-import { useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -23,6 +23,8 @@ import { attendanceReasons, checkDone, needsALook, sampleWeek } from "@/lib/doma
 import { sessionEnd } from "@/lib/domain/session-time";
 import { GroupId, groupLabel } from "./group-tag";
 import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
+import { FilterChips, MoreFiltersButton, MoreFiltersPanel } from "./filter-fold";
+import { activeFilterChips, foldedActiveCount } from "@/lib/domain/quality-view";
 
 type Row = Record<string, any>;
 
@@ -72,6 +74,9 @@ export function AttendanceCheck() {
   const [registerError, setRegisterError] = useState("");
   const [note, setNote] = useState("");
   const [view, setView] = useState<LookView>("look");
+  // The extra filters are folded away until asked for (25 December 2026); the ones in effect show as chips.
+  const [more, setMore] = useState(false);
+  const moreId = useId();
   // When the list was loaded: the reasons are as of then.
   const [loadedAt, setLoadedAt] = useState(0);
 
@@ -188,6 +193,20 @@ export function AttendanceCheck() {
   const active = JSON.stringify(f) !== JSON.stringify(blank);
   const statusLabel = (status: string) => t(status);
   const unmarked = (s: Row) => Math.max(0, s.enrolled - s.marked);
+  // Filters kept under "More filters", named when they are in effect so nothing filters out of sight.
+  const folded = ["provider", "track", "groups", "day", "time", "from", "to", "checker"];
+  const chips = activeFilterChips(f, blank, folded, (key, value) => {
+    switch (key) {
+      case "provider": return { label: t("Provider"), value: String(value) };
+      case "track": return { label: t("Track"), value: t(String(value)) };
+      case "groups": return { label: t("Groups"), value: String(value) };
+      case "day": return { label: t("Day"), value: t(String(value)) };
+      case "time": return { label: t("Time"), value: clock(String(value)) };
+      case "from": return { label: t("From"), value: String(value) };
+      case "to": return { label: t("To"), value: String(value) };
+      default: return { label: t("Checked by"), value: checkers.get(String(value)) || String(value) };
+    }
+  });
   // "Needs a look" is for the people who check; Coach Operations and Project
   // Operations read every check, so their list stays as it was.
   const looks = checks && view === "look";
@@ -219,7 +238,21 @@ export function AttendanceCheck() {
       </div>
 
       <div className="fr-filters">
-        <input className="fr-search" type="search" placeholder={t("Search session, group, coach or comment")} value={f.q} onChange={(e) => set("q", e.target.value)} />
+        <label className="fr-date fr-search-field">
+          {t("Search session, group, coach or comment")}
+          <input type="search" value={f.q} onChange={(e) => set("q", e.target.value)} />
+        </label>
+        <SearchableSelect label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), [...coaches].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />
+        <SearchableSelect label={t("Week")} value={f.week} onChange={(v) => set("week", v)} options={opt(t("Every week"), uniq(sessions.map((s) => String(s.week))).sort((a, b) => Number(a) - Number(b)).map((v) => ({ value: v, label: t("Week {v0}", { v0: v }) })))} />
+        <SearchableSelect
+          label={t("Check")}
+          value={f.status}
+          onChange={(v) => set("status", v)}
+          options={opt(t("Every check"), ["Not checked", "Valid", "Has problems"].map((v) => ({ value: v, label: statusLabel(v) })))}
+        />
+        <MoreFiltersButton open={more} onToggle={() => setMore(!more)} active={foldedActiveCount(f, blank, folded)} controls={moreId} />
+      </div>
+      <MoreFiltersPanel open={more} id={moreId}>
         <SearchableSelect label={t("Provider")} value={f.provider} onChange={(v) => set("provider", v)} options={opt(t("All providers"), uniq(sessions.map((s) => s.provider)).map((v) => ({ value: v, label: v })))} />
         <SearchableSelect label={t("Track")} value={f.track} onChange={(v) => set("track", v)} options={opt(t("Every track"), uniq(sessions.map((s) => s.track)).map((v) => ({ value: v, label: t(v) })))} />
         <SearchableSelect
@@ -229,33 +262,14 @@ export function AttendanceCheck() {
           onChange={(v) => v && !f.groups.includes(v) && set("groups", [...f.groups, v])}
           options={uniq(sessions.filter((s) => f.track === "All" || s.track === f.track).map((s) => s.group_id)).map((v) => ({ value: v, label: groupLabel(v, t) }))}
         />
-        <SearchableSelect label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), [...coaches].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />
-        <SearchableSelect label={t("Week")} value={f.week} onChange={(v) => set("week", v)} options={opt(t("Every week"), uniq(sessions.map((s) => String(s.week))).sort((a, b) => Number(a) - Number(b)).map((v) => ({ value: v, label: t("Week {v0}", { v0: v }) })))} />
         <SearchableSelect label={t("Day")} value={f.day} onChange={(v) => set("day", v)} options={opt(t("Every day"), weekdays.filter((d) => sessions.some((s) => cairoParts(s.starts_at).weekday === d)).map((d) => ({ value: d, label: t(d) })))} />
         <SearchableSelect label={t("Time")} value={f.time} onChange={(v) => set("time", v)} options={opt(t("Any time"), uniq(sessions.map((s) => cairoParts(s.starts_at).time)).map((v) => ({ value: v, label: clock(v) })))} />
         <label className="fr-date">{t("From")}<input type="date" value={f.from} max={f.to || undefined} onChange={(e) => set("from", e.target.value)} /></label>
         <label className="fr-date">{t("To")}<input type="date" value={f.to} min={f.from || undefined} onChange={(e) => set("to", e.target.value)} /></label>
         <SearchableSelect label={t("Checked by")} value={f.checker} onChange={(v) => set("checker", v)} options={opt(t("Anyone"), [...checkers].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label)))} />
-        <SearchableSelect
-          label={t("Check")}
-          value={f.status}
-          onChange={(v) => set("status", v)}
-          options={opt(t("Every check"), ["Not checked", "Valid", "Has problems"].map((v) => ({ value: v, label: statusLabel(v) })))}
-        />
-      </div>
-      {(f.groups.length > 0 || active) && (
-        <div className="dash-chips">
-          {f.groups.map((g: string) => (
-            <button key={g} type="button" className="dash-chip" onClick={() => set("groups", f.groups.filter((x: string) => x !== g))}>
-              <bdi>{g}</bdi> <X size={12} />
-            </button>
-          ))}
-          {active && (
-            <button type="button" className="small-btn" onClick={() => { setF(blank); setLimit(page); }}>
-              {t("Clear filters")}
-            </button>
-          )}
-        </div>
+      </MoreFiltersPanel>
+      {(chips.length > 0 || active) && (
+        <FilterChips chips={chips} onRemove={(chip) => { setF({ ...f, ...chip.remove }); setLimit(page); }} onClear={active ? () => { setF(blank); setLimit(page); } : undefined} />
       )}
 
       <div className="fr-kpis fr-kpis-top">
@@ -432,12 +446,10 @@ export function AttendanceCheck() {
                 {!checks && (opened.check_note ? <p className="ac-note">{opened.check_note}</p> : <small>{t("No comment.")}</small>)}
                 {checks && (
                   <>
-                    <textarea
-                      value={note}
-                      maxLength={2000}
-                      placeholder={t("What is wrong with this register, or anything to note (required for Has problems)")}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
+                    <label className="fr-note-label">
+                      {t("What is wrong with this register, or anything to note (required for Has problems)")}
+                      <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+                    </label>
                     <div className="detail-actions">
                       <button type="button" className="primary" disabled={busy} onClick={() => send({ action: "check", session_id: opened.id, status: "Valid", note })}>
                         {t("Mark Valid")}

@@ -184,7 +184,10 @@ export function StudentFeedback({ sessions, responses, name = "feedback-by-stude
         </button>
       </header>
       <div className="fs-tools">
-        <input className="fr-search" type="search" placeholder={t("Search student, ID or group")} value={q} onChange={(e) => { setQ(e.target.value); setShown(100); }} />
+        <label className="fr-date fr-search-field">
+          {t("Search student, ID or group")}
+          <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setShown(100); }} />
+        </label>
         <SearchableSelect
           label={t("Sort by")}
           value={sort}

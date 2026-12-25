@@ -145,6 +145,8 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
   const tag = useLocale() === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
+  // The last read of the sheets failed: the error then offers a retry (25 December 2026).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
   const [notice, setNotice] = useState("");
@@ -161,6 +163,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
 
   async function load() {
     setError("");
+    setLoadFailed(false);
     try {
       const r = await fetch("/api/portal", { cache: "no-store" });
       const v = await r.json().catch(() => null);
@@ -168,6 +171,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       setData(v);
     } catch (e: any) {
       setError(e.message);
+      setLoadFailed(true);
     }
   }
   useEffect(() => {
@@ -416,11 +420,6 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       <p className="portal-lede">
         {t("The DEPI portal's students and gigs sheets are the cohort's official record. Services coordinators record in this app are internal validation.")}
       </p>
-      <PortalDuplicates />
-      {/* A new gigs sheet starts it afresh. */}
-      {data?.seesGraduateGroups && <GraduatesByGroup key={data?.active?.students?.batch_id || "none"} />}
-      {data?.seesCoachGap && <PortalGap key={data?.active?.gigs?.batch_id || "none"} />}
-      {data?.seesCoachStudents && <PortalCoachStudents key={data?.active?.students?.batch_id || "none"} />}
       {data?.canUpload && (
         <div className="portal-uploads">
           {(["students", "gigs"] as PortalSheet[]).map((sheet) => {
@@ -439,7 +438,8 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
                 </div>
                 <label className="small-btn portal-file">
                   <FileUp size={15} /> {active ? t("Upload a new version") : t("Upload")}
-                  <input type="file" accept=".xlsx,.csv" hidden disabled={!!progress || !!held || busy} onChange={(e) => { choose(sheet, e.target.files?.[0]); e.target.value = ""; }} />
+                  {/* Visually hidden, not display:none, so Tab reaches it and Enter opens the file chooser; the label shows the focus ring (25 December 2026). */}
+                  <input type="file" className="sr-only" accept=".xlsx,.csv" disabled={!!progress || !!held || busy} onChange={(e) => { choose(sheet, e.target.files?.[0]); e.target.value = ""; }} />
                 </label>
               </div>
             );
@@ -570,7 +570,17 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         </div>
       )}
       {notice && <div className="info-box portal-notice">{notice}</div>}
-      {error && <div className="form-error" role="alert">{t(error)}</div>}
+      {error && (
+        <div className="form-error" role="alert">
+          {t(error)}
+          {loadFailed && (
+            <>
+              {" "}
+              <button type="button" className="small-btn" onClick={load}>{t("Try again")}</button>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="mini-stats">
         <span>
@@ -593,7 +603,10 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         <span><strong>{gigTotals.pending}</strong>{t("Awaiting the auditor")}</span>
       </div>
       <div className="filter-row">
-        <input className="portal-search" placeholder={t("Search name, email, phone or round")} value={query} onChange={(e) => { setQuery(e.target.value); setShown(100); }} />
+        <label className="portal-filter portal-search-field">
+          <small>{t("Search name, email, phone or round")}</small>
+          <input className="portal-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(100); }} />
+        </label>
         {[
           ["final", "Final status", "final_status"],
           ["type", "Graduate type", "graduate_type"],
@@ -743,6 +756,15 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
           </div>
         )}
       </div>
+      {/* The cohort table comes first, because looking a student up is what most people open this page for; the analysis panels follow, each folded until opened (25 December 2026). */}
+      <section className="portal-analysis" aria-labelledby="portal-analysis-title">
+        <h3 id="portal-analysis-title">{t("Analysis")}</h3>
+        <PortalDuplicates />
+        {/* A new gigs sheet starts it afresh. */}
+        {data?.seesGraduateGroups && <GraduatesByGroup key={data?.active?.students?.batch_id || "none"} />}
+        {data?.seesCoachGap && <PortalGap key={data?.active?.gigs?.batch_id || "none"} />}
+        {data?.seesCoachStudents && <PortalCoachStudents key={data?.active?.students?.batch_id || "none"} />}
+      </section>
       {data?.history?.length > 0 && (
         <details className="panel portal-history">
           <summary>{t("Sheets in use")}</summary>
@@ -860,6 +882,7 @@ function PortalRow({
                 dir="ltr"
                 inputMode="numeric"
                 maxLength={20}
+                aria-label={t("14-digit national ID")}
                 placeholder={t("14-digit national ID")}
                 value={nid}
                 onChange={(e) => setNid(e.target.value)}

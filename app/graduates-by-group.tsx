@@ -76,7 +76,7 @@ export function GraduatesByGroup() {
   }
 
   return (
-    <details className="panel portal-gap" open>
+    <details className="panel portal-gap">
       <summary>{t(data?.coach_only ? "Graduates per group" : "Graduates per person and group")}</summary>
       {!data ? (
         <small>{t("Loading…")}</small>
