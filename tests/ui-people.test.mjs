@@ -428,7 +428,9 @@ test("every string the new pieces show has its Arabic, with the same placeholder
   const file = await read("lib/i18n/ar.ts");
   const start = file.indexOf("// next: ui-people");
   assert.ok(start > 0, "the block is in lib/i18n/ar.ts");
-  const keys = [...file.slice(start).matchAll(/^ {2}("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),\r?$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]);
+  // The block ends where the next slice's block begins (other slices append after it).
+  const stop = file.indexOf("// next:", start + 10);
+  const keys = [...file.slice(start, stop > 0 ? stop : undefined).matchAll(/^ {2}("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),\r?$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]);
   assert.ok(keys.length >= 30, "the block holds the slice's strings");
   assert.ok(!keys.some(([key]) => key === "Mine"), "\"Mine\" is another slice's key (my cases); this slice says \"My actions\"");
   assert.ok(keys.some(([key]) => key === "My actions"));
