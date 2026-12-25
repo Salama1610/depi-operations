@@ -1,4 +1,8 @@
-export const roles = [
+// The nine staff roles, once. `Role` is the type of exactly these names, so a
+// misspelt role in new code is a compile error (lib/domain/access.ts has a
+// named constant for each). `roles` stays a plain list of text for the code
+// that checks text typed by a person or read from a sheet (25 December 2026).
+export const roleNames = [
   "Project Operations",
   "Team Supervisor",
   "Operations Coordinator",
@@ -8,7 +12,9 @@ export const roles = [
   "Quality Lead",
   "Higher Board",
   "Operations Systems / Admin",
-];
+] as const;
+export type Role = (typeof roleNames)[number];
+export const roles: string[] = [...roleNames];
 export const controlledPlatforms = ["Kafeel", "Nafezly", "Khamsat"];
 export const policy = {
   contactDays: 7,

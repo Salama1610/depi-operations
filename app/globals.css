@@ -534,6 +534,15 @@ input:focus-visible {
 .app-sidebar [data-slot="sidebar-group"] {
   padding: 8px 12px;
 }
+/* The sidebar lists its tabs under six headings (25 December 2026): capitals
+   in English, like the one WORKSPACE heading they replace, and no doubled
+   space between one section and the next. */
+.app-sidebar [data-slot="sidebar-group-label"] {
+  text-transform: uppercase;
+}
+.app-sidebar [data-slot="sidebar-group"] + [data-slot="sidebar-group"] {
+  padding-top: 0;
+}
 .app-sidebar [data-slot="sidebar-footer"] {
   padding: 10px 18px 16px;
 }

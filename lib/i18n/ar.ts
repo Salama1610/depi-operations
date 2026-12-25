@@ -3382,4 +3382,10 @@ export const ar: Record<string, string> = {
   "Go to the main version": "الذهاب إلى النسخة الرئيسية",
   "Same live records as the main app: every change here is real.": "نفس البيانات الحية للتطبيق الرئيسي: كل تغيير هنا حقيقي.",
   "This is a private test version of the workspace. Use the main address: depi-r5.vercel.app.": "هذه نسخة تجريبية خاصة من مساحة العمل. استخدم العنوان الرئيسي: depi-r5.vercel.app.",
+  // next: access
+  "My day": "يومي",
+  "People": "الأشخاص",
+  "Services and accounts": "الخدمات والحسابات",
+  "An order's proof is uploaded by the people who record the order: the account's coordinator, a supervisor, Project Operations or the people who keep the accounts.": "يرفع إثبات الطلب من يسجّل الطلب: منسق الحساب أو مشرف أو عمليات المشروع أو القائمون على الحسابات.",
+  "This proof is not on a gig of one of your students in the current portal sheet. Reload the page and open it from there.": "هذا الإثبات ليس على خدمة لأحد طلابك في شيت البوابة الحالي. أعد تحميل الصفحة وافتحه من هناك.",
 };

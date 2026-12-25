@@ -1,11 +1,17 @@
 import { failure } from "@/lib/errors";
-import { actor, auditStmt, rateLimit } from "@/lib/server";
+import { actor, auditStmt, permit, rateLimit } from "@/lib/server";
 import { report } from "@/lib/reports";
 import { toCSV, toXLSX } from "@/lib/spreadsheet";
 import { can, dataTransferRefusal, dataTransferRoles, ensure } from "@/lib/domain/rules";
+import { reportReaders } from "@/lib/domain/access";
 export async function GET(req: Request) {
   try {
     const u = await actor();
+    // The same people the Reports tab is shown to (lib/domain/access). Until 25
+    // December 2026 any signed-in member of staff could ask for the figures by
+    // typing this address. The weekly automation does not come through here:
+    // it calls report() itself after its own check.
+    permit(u, reportReaders);
     await rateLimit("reports:" + u.id, 60, 60);
     const q = new URL(req.url).searchParams;
     const data = await report(

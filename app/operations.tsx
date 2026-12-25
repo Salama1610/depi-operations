@@ -36,8 +36,7 @@ import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
-import { roundReportRoles } from "@/lib/domain/round-report";
-import { roundPaymentRoles } from "@/lib/domain/round-payments";
+import { isOnlyCoach, isQualityOnly, keepsAccounts as keepsClientAccounts, sectionsFor, seesServiceQueue, tabsFor } from "@/lib/domain/access";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
@@ -874,15 +873,7 @@ export default function Operations({ module: initialModule }: { module: string }
   // Published services are reviewed by the quality team. Everyone else with a
   // stake — the coordinator of the group, their supervisor, Project Operations
   // — watches the queue and the coverage without deciding on it.
-  const canSeeServiceQueue = can(user.roles, [
-    "Coach Operations",
-    "Quality Member",
-    "Quality Lead",
-    "Operations Coordinator",
-    "Team Supervisor",
-    "Project Operations",
-    "Operations Systems / Admin",
-  ]);
+  const canSeeServiceQueue = seesServiceQueue(user);
   const isQualityLead = can(user.roles, ["Quality Lead", "Operations Systems / Admin"]);
   // A reviewer whose only authority is quality review acts on what is assigned to them.
   const assignedOnly =
@@ -905,16 +896,14 @@ export default function Operations({ module: initialModule }: { module: string }
   // role keeps the rest of it.
   // A demo sign-in (see lib/demo.ts) works on made-up groups and can reset them.
   const demoAccount = String(user.id || "").startsWith("DEMO-");
-  const qualityOnly =
-    heldRoles(user).length > 0 &&
-    heldRoles(user).every((role) => role === "Quality Member" || role === "Quality Lead");
+  const qualityOnly = isQualityOnly(user);
   // Spreadsheets in and out are for leaders, supervisors and administrators;
   // the server refuses everyone else, so the buttons are not offered either.
   const canTransfer = can(user.roles, dataTransferRoles);
   // Coach Operations follows every student, group and coach, but not how the
   // coordinators, supervisors or quality reviewers themselves are performing.
   // Someone whose only role is Coach: services are not theirs to see.
-  const onlyCoach = heldRoles(user).length > 0 && heldRoles(user).every((role) => role === "Coach");
+  const onlyCoach = isOnlyCoach(user);
   // Students' feedback after their sessions: Coach Operations follows it and
   // handles the red flags; the group's coordinator, its supervisor and Project
   // Operations read their own groups'. Coaches and the quality team do not see
@@ -925,121 +914,26 @@ export default function Operations({ module: initialModule }: { module: string }
     !can(user.roles, ["Project Operations", "Operations Systems / Admin", "Higher Board", "Team Supervisor"]);
   // The people who keep the client accounts (top-ups and status changes): the
   // Service Team's supervisor, Project Operations, Higher Board and
-  // administrators (the server checks the same).
-  const keepsAccounts =
-    can(user.roles, ["Higher Board", "Project Operations", "Operations Systems / Admin"]) ||
-    (can(user.roles, ["Team Supervisor"]) && user.team === "Service Team");
+  // administrators. One rule, shared with the server (lib/domain/access).
+  const keepsAccounts = keepsClientAccounts(user);
   // Revoking a student (they vanish for everyone else): administrators and the
   // account-owner keeper, as the server checks in revokesStudents.
   const revokes =
     !demoAccount &&
     (can(user.roles, ["Operations Systems / Admin"]) ||
       (Array.isArray(user.scopes) && (user.scopes.includes("account-owner") || user.scopes.includes("revoke-students"))));
-  const shownNav = nav.filter(([m]) =>
-    qualityOnly
-      ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount)
-      : m === "feedback-review"
-        ? // Students' session feedback, given out to the quality team to review;
-          // a coach reads their own sessions' feedback there, read-only.
-          can(user.roles, ["Quality Lead", "Quality Member", "Operations Systems / Admin", "Coach"])
-      : m === "quality-reports"
-        ? // The quality team reports a group's problems; Coach and Project
-          // Operations read the ones sent to them (the server checks the same).
-          !demoAccount && can(user.roles, ["Quality Lead", "Quality Member", "Coach Operations", "Project Operations", "Operations Systems / Admin"])
-      : m === "work"
-        ? // Coaches have no task list (20 October 2026).
-          !onlyCoach
-      : m === "attendance-check"
-        ? // The quality team checks each held session's register; Coach and
-          // Project Operations read their checks and notes.
-          can(user.roles, ["Quality Lead", "Quality Member", "Coach Operations", "Project Operations", "Operations Systems / Admin"])
-      : m === "coach-gigs"
-        ? // The coach's portal gigs our quality team approved or rejected.
-          can(user.roles, ["Coach"]) && !demoAccount
-      : m === "portal-qc"
-        ? // Our quality team's check of the portal gigs before the coach decides.
-          // Coaches and coordinators read the verdicts in their own views.
-          !demoAccount && can(user.roles, ["Quality Lead", "Quality Member", "Operations Systems / Admin"])
-      : m === "coaches"
-        ? // Every coach with their free and booked hours, to find who is free when.
-          can(user.roles, ["Coach Operations", "Operations Systems / Admin"])
-      : m === "round-payments"
-        ? // What each coach, coordinator and supervisor is owed: the administrators only (12 December 2026).
-          can(user.roles, roundPaymentRoles) && !demoAccount
-      : m === "round-report"
-        ? // The post-round report, money included: the administrators only (12 December 2026).
-          can(user.roles, roundReportRoles) && !demoAccount
-      : m === "dashboard"
-        ? // Every tracker and what everyone did: the administrator's view.
-          can(user.roles, ["Operations Systems / Admin"]) && !demoAccount
-      : m === "administration"
-        ? can(user.roles, ["Operations Systems / Admin"])
-        : m === "gigs" && onlyCoach
-          ? false
-        : m === "portal"
-          ? // The portal sheets hold real students, so demo sign-ins do not open them.
-            !demoAccount && can(user.roles, [
-              "Team Supervisor",
-              "Project Operations",
-              "Coach Operations",
-              "Quality Lead",
-              "Quality Member",
-              "Higher Board",
-              "Operations Systems / Admin",
-              "Operations Coordinator",
-            ])
-        : m === "opportunities"
-          ? // Jobs found for a track's students: the Target Team's coordinators,
-            // every supervisor, the coaches and Project Operations post and read them.
-            can(user.roles, ["Team Supervisor", "Coach", "Project Operations", "Operations Systems / Admin"]) ||
-            (can(user.roles, ["Operations Coordinator"]) && user.team === "Target Team")
-        : m === "progress"
-          ? // A coach's read-only view of their own students' gigs. A coach-only
-            // account has it as its Students page instead.
-            can(user.roles, ["Coach"]) && !onlyCoach
-        : m === "program"
-          ? can(user.roles, ["Project Operations", "Coach Operations", "Operations Systems / Admin"])
-        : m === "weekly"
-          ? can(user.roles, [
-              "Operations Coordinator",
-              "Team Supervisor",
-              "Project Operations",
-              "Coach Operations",
-              "Operations Systems / Admin",
-              "Higher Board",
-            ])
-        : m === "reports"
-          ? can(user.roles, [
-              "Team Supervisor",
-              "Project Operations",
-              "Coach Operations",
-              "Operations Systems / Admin",
-              "Higher Board",
-            ])
-        : m === "quality"
-          ? canSeeServiceQueue || can(user.roles, ["Higher Board"])
-          : m === "service-operations"
-            ? // Buying the service groups' gigs through the client accounts (16
-              // November 2026): coordinators for their own students, their
-              // supervisors, Project Operations and the people who keep the accounts.
-              can(user.roles, ["Project Operations", "Operations Systems / Admin"]) ||
-              keepsAccounts ||
-              (can(user.roles, ["Team Supervisor"]) && (d.accounts || []).length > 0) ||
-              (can(user.roles, ["Operations Coordinator"]) &&
-                (groups.some((g) => g.coordinator === user.id && g.supervisor_team === "Service Team") ||
-                  (d.accounts || []).some((a: Row) => a.coordinator_id === user.id || a.coordinator_2_id === user.id)))
-          : m === "accounts"
-            ? // Freelance client accounts only, for the Service Team's coordinators,
-              // the people who keep the accounts, and the leaders. A session's
-              // sign-in accounts stay on the session.
-              can(user.roles, ["Higher Board", "Project Operations", "Operations Systems / Admin"]) ||
-              keepsAccounts ||
-              (can(user.roles, ["Team Supervisor"]) && (d.accounts || []).length > 0) ||
-              (can(user.roles, ["Operations Coordinator"]) &&
-                (groups.some((g) => g.coordinator === user.id && g.supervisor_team === "Service Team") ||
-                  (d.accounts || []).some((a: Row) => a.coordinator_id === user.id || a.coordinator_2_id === user.id)))
-            : true,
-  );
+  // Which tabs this person sees is decided in lib/domain/access (tabsFor), the
+  // one place the server's gates read too. Until 25 December 2026 it was a
+  // hundred-line condition here; tests/access.test.mjs keeps that condition
+  // and proves the answer is the same for every combination of roles.
+  const shownTabs = tabsFor(user, { accounts: d.accounts, groups });
+  const shownNav = nav.filter(([m]) => shownTabs.includes(m));
+  // The sidebar lists the tabs under six headings; one with nothing in it for
+  // this person is left out.
+  const shownSections = sectionsFor(shownTabs).map((section) => ({
+    ...section,
+    items: section.tabs.flatMap((tab) => nav.filter(([m]) => m === tab)),
+  }));
   // The service-link list lives on the quality page. Its reviewers call it
   // Quality review; for everyone else following their students' links
   // (coordinators, supervisors, Project Operations) it is "Service links".
@@ -5869,10 +5763,11 @@ See you there!`,
           </div>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>{t("WORKSPACE")}</SidebarGroupLabel>
+          {shownSections.map((section) => (
+          <SidebarGroup key={section.id}>
+            <SidebarGroupLabel>{t(section.label)}</SidebarGroupLabel>
             <SidebarMenu>
-              {shownNav.map(([id, label, Icon]) => (
+              {section.items.map(([id, label, Icon]) => (
                 <SidebarMenuItem key={id}>
                   <SidebarMenuButton asChild isActive={module === id}>
                     <a href={id === "home" ? "/" : "/" + id} onClick={(event) => goTo(id, event)}>
@@ -5887,6 +5782,7 @@ See you there!`,
               ))}
             </SidebarMenu>
           </SidebarGroup>
+          ))}
         </SidebarContent>
         <SidebarFooter>
           {/* Bugs, access problems and error messages; how-to questions go to the team leader. */}
