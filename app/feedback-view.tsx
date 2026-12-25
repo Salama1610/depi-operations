@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchableSelect } from "@/components/searchable-select";
-import { isFlag, levelFor, levelOf, minFlagResponses, openFlags, scoreOf, sessionSummaries, tooFewToFlag, totals, trendByWeek, weeklyBlocks } from "@/lib/domain/feedback";
+import { isFlag, levelFor, levelOf, minFlagResponses, redFlags, scoreOf, tooFewToFlag, totals, trendByWeek, weeklyBlocks } from "@/lib/domain/feedback";
 import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -44,17 +44,28 @@ function useDay() {
  * is a session's, a week's or a coach's average, pass how many responses it
  * came from: below 3 from fewer than three answers is orange, not a red flag
  * (25 December 2026), and hovering says why.
+ *
+ * Pass handledFlag for a session Coach Operations already handled as a flag:
+ * it stays red while its score is below 3, even with too few answers now, as
+ * the red-flag count has it (isFlag in lib/domain/feedback.ts). It used to show
+ * an orange "Watch" beside "Handled by …" (25 December 2026).
  */
-export function FeedbackScore({ score, responses }: { score: number | null | undefined; responses?: number }) {
+export function FeedbackScore({ score, responses, handledFlag }: { score: number | null | undefined; responses?: number; handledFlag?: boolean }) {
   const t = useT();
+  const kept = Boolean(handledFlag) && levelOf(score ?? null) === "flag";
   const tooFew = responses !== undefined && tooFewToFlag(score ?? null, responses);
-  const level = responses === undefined ? levelOf(score ?? null) : levelFor(score ?? null, responses);
+  const level = kept ? "flag" : responses === undefined ? levelOf(score ?? null) : levelFor(score ?? null, responses);
   if (score === null || score === undefined || !level) return <span className="cue is-info">—</span>;
   const tone = level === "good" ? "is-ok" : level === "watch" ? "is-warn" : "is-bad";
   const Icon = level === "good" ? CheckCircle2 : level === "watch" ? AlertTriangle : Flag;
   const word = level === "good" ? t("Good") : level === "watch" ? t("Watch") : t("Red flag");
+  const title = !tooFew
+    ? word
+    : kept
+      ? t("Handled as a red flag. With fewer than {v0} answers it would not be flagged today.", { v0: minFlagResponses })
+      : t("Below 3, but from fewer than {v0} answers: too few to flag", { v0: minFlagResponses });
   return (
-    <span className={"cue feedback-score " + tone} title={tooFew ? t("Below 3, but from fewer than {v0} answers: too few to flag", { v0: minFlagResponses }) : word}>
+    <span className={"cue feedback-score " + tone} title={title}>
       <Icon size={13} aria-hidden="true" />
       {score.toFixed(1)}
       <span className="feedback-score-word">{word}</span>
@@ -605,13 +616,12 @@ export function FeedbackView() {
   const noted = visibleSessions.filter((s) => hasNote(s.id)).length;
   const sessionById = new Map(visibleSessions.map((s) => [s.id, s]));
   const rows = responses.filter((r) => sessionById.has(r.session_id));
-  const summaries = sessionSummaries(visibleSessions as any, rows as any);
+  // The one red-flag count (lib/domain/feedback.ts): a flag someone already
+  // recorded stays listed, even with too few answers, while it is below 3.
+  const { summaries, flagged, open } = redFlags(visibleSessions as any, rows as any, handledIds);
   const overall = totals(rows as any);
   const trend = trendByWeek(summaries, rows as any);
   const blocks = weeklyBlocks(summaries, rows as any, handledIds);
-  const open = openFlags(summaries, handledIds);
-  // A flag someone already recorded stays listed, even with too few answers.
-  const flagged = summaries.filter((s) => isFlag(s, handledIds));
   const handles = Boolean(data?.handles);
   const detail = (s: Row) => ({ ...s, ...sessionById.get(s.session_id) });
 
@@ -639,7 +649,7 @@ export function FeedbackView() {
         <TableCell><span>{day(s.starts_at)}<small className="table-subline"><GroupId id={s.group_id} /> · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
         <TableCell>{coachName(s.coach_id)}</TableCell>
         <TableCell>{s.responses}</TableCell>
-        <TableCell><FeedbackScore score={s.score} responses={s.responses} /></TableCell>
+        <TableCell><FeedbackScore score={s.score} responses={s.responses} handledFlag={Boolean(done) && isFlag(s as any, handledIds)} /></TableCell>
         <TableCell>
           {!isFlag(s as any, handledIds) ? (
             s.too_few ? <small className="table-subline">{t("Too few answers to flag")}</small> : "—"

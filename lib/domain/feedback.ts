@@ -15,7 +15,12 @@
  * A red flag needs at least three answers (25 December 2026). Below 3 from one
  * or two students is orange, with a note that there are too few answers to
  * flag: one unhappy student used to flag a whole session. A flag someone has
- * already recorded stays a flag, however many answers there are.
+ * already recorded stays a flag while its score is below 3, however many
+ * answers there are.
+ *
+ * Every screen counts red flags with redFlags() below (25 December 2026), so
+ * the feedback page, the quality team's Feedback review and the dashboard give
+ * the same number for the same sessions.
  */
 
 export type FeedbackLevel = "good" | "watch" | "flag";
@@ -97,7 +102,11 @@ export function levelFor(score: number | null | undefined, responses: number): F
 /**
  * Whether a session is a red flag on the screens that list them: flagged by
  * the rule, or already recorded as handled when the rule would now call it too
- * few answers (a record in feedback_flags is never hidden).
+ * few answers. A record in feedback_flags keeps a session listed only while
+ * its score is below 3: if later answers lift it to 3 or more, or none of its
+ * answers can be seen any more (a revoked student's are hidden), it is no
+ * longer listed. The record itself is kept either way (corrected 25 December
+ * 2026; this comment used to say such a record is never hidden).
  */
 export function isFlag(summary: Pick<SessionSummary, "session_id" | "level" | "too_few">, handled: Set<string>): boolean {
   return summary.level === "flag" || (summary.too_few && handled.has(summary.session_id));
@@ -247,4 +256,27 @@ export function openFlags(summaries: SessionSummary[], handled: Set<string>) {
   return summaries
     .filter((s) => s.level === "flag" && !handled.has(s.session_id))
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+}
+
+/**
+ * The one count of red flags (25 December 2026). The feedback page, the
+ * quality team's Feedback review and the dashboard's two red-flag tiles all
+ * ask this, so they agree. Until then the review page left out sessions
+ * already handled as a flag that now have too few answers, and the dashboard
+ * scored each session only on the answers given inside the chosen period.
+ *
+ * Give it the sessions in view (a period picks sessions by when they started),
+ * every answer the viewer may see for them (the server already leaves out a
+ * revoked student's answers for anyone who may not see that student), and the
+ * sessions Coach Operations has handled. A session counts when isFlag says so;
+ * an open flag is one nobody has handled, oldest first.
+ */
+export function redFlags<R extends Ratings & { session_id: string }>(
+  sessions: FeedbackSession[],
+  rows: R[],
+  handled: Set<string>,
+) {
+  const summaries = sessionSummaries(sessions, rows);
+  const flagged = summaries.filter((s) => isFlag(s, handled));
+  return { summaries, flagged, open: openFlags(summaries, handled) };
 }

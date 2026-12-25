@@ -45,6 +45,7 @@ const pages = [
   "app/round-payments-erp.tsx",
   "app/dashboard.tsx",
   "app/feedback-review.tsx",
+  "app/quality-exceptions-view.tsx",
   "app/coach-gigs.tsx",
   "app/group-tag.tsx",
   "app/coach-availability.tsx",
