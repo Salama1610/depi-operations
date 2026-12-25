@@ -87,7 +87,9 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      // Start-aligned, no longer left-aligned (25 December 2026): an Arabic
+      // dialog's title and description now begin on the right, like the form under them.
+      className={cn("flex flex-col gap-2 text-center sm:text-start", className)}
       {...props}
     />
   )

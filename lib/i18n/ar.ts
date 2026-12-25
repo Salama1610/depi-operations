@@ -3551,4 +3551,12 @@ export const ar: Record<string, string> = {
   "The sessions' red flags could not be loaded.": "تعذّر تحميل الإنذارات الحمراء للجلسات.",
   "reported {v0}": "أُبلغ عنه في {v0}",
   "In this table, Students is all of the coordinator's students, whatever their status, and Contact compliance is those of them with a contact on record who are not due for this week's contact ÷ all of them. A student who is no longer active is never due, so any contact on record counts for them. Messaged and Reached this week count only the coordinator's active students, as above.": "في هذا الجدول، الطلاب هم كل طلاب المنسق أيًّا كانت حالتهم، والالتزام بالتواصل هو من لهم منهم تواصل مسجّل ولا يستحقون تواصل هذا الأسبوع ÷ كل طلاب المنسق. الطالب غير النشط لا يستحق التواصل أبدًا، فيُحتسب له أي تواصل مسجّل. أما تمت مراسلتهم وتم الوصول إليهم هذا الأسبوع فلا يعدّان إلا طلاب المنسق النشطين، كما سبق.",
+  // next: ui-shell
+  "Main menu": "القائمة الرئيسية",
+  "Skip to the page content": "انتقل إلى محتوى الصفحة",
+  "{v0} · DEPI Operations": "{v0} · عمليات DEPI",
+  "Menu": "القائمة",
+  "The tabs of the workspace.": "تبويبات مساحة العمل.",
+  "Show or hide the menu": "إظهار القائمة أو إخفاؤها",
+  "Loading the workspace…": "جارٍ تحميل مساحة العمل…",
 };
