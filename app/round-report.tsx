@@ -5,7 +5,9 @@
 // are its own, in English; only the page around them is translated.
 
 import { useEffect, useState } from "react";
+import { ArrowUpRight, Printer } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
+import { FollowupState, openModule } from "./followup-ui";
 
 type Row = Record<string, any>;
 
@@ -57,7 +59,8 @@ export function RoundReport() {
   const [which, setWhich] = useState(0);
   const [shown, setShown] = useState("");
 
-  useEffect(() => {
+  function load() {
+    setError("");
     fetch("/api/round-report", { cache: "no-store" })
       .then(async (r) => {
         const v = await r.json().catch(() => null);
@@ -65,10 +68,26 @@ export function RoundReport() {
         setData(v);
       })
       .catch((e) => setError(e.message));
+  }
+  useEffect(() => {
+    load();
   }, []);
 
-  if (error) return <div className="panel"><small role="alert">{t(error)}</small></div>;
-  if (!data) return <div className="panel"><small>{t("Loading…")}</small></div>;
+  // The browser's own print, with the console around the report hidden for
+  // the printout (globals.css, body.print-report). It prints the sections on
+  // screen: "All sections" first for the whole report (25 December 2026).
+  function print() {
+    document.body.classList.add("print-report");
+    const done = () => {
+      document.body.classList.remove("print-report");
+      window.removeEventListener("afterprint", done);
+    };
+    window.addEventListener("afterprint", done);
+    window.print();
+  }
+
+  if (error) return <div className="panel"><FollowupState kind="error" title={t("The report could not be loaded.")} text={t(error)} onRetry={load} /></div>;
+  if (!data) return <div className="panel"><FollowupState kind="loading" title={t("Loading the report…")} /></div>;
   const reports: Row[] = data.reports || [];
   if (!reports.length) return <div className="panel"><p className="footnote">{t("No report has been added yet.")}</p></div>;
   const report = reports[Math.min(which, reports.length - 1)];
@@ -76,12 +95,23 @@ export function RoundReport() {
   // One section at a time, or all of them in a row.
   const open = shown === "all" ? "all" : sections.some((s) => s.id === shown) ? shown : sections[0].id;
 
+  // The page around the report follows the reader's language and direction;
+  // the report's own words are English, so only they are set left to right
+  // (25 December 2026; the whole view used to be, the Arabic parts included).
   return (
-    <div className="report-view" dir="ltr">
+    <div className="report-view">
       <section className="panel">
-        <h2>{report.title}</h2>
-        {report.subtitle && <p className="report-text">{report.subtitle}</p>}
-        <small className="footnote" dir="auto">{t("Only the administrators can see this report.")}</small>
+        <div className="report-actions">
+          <button type="button" className="small-btn" onClick={print}>
+            <Printer size={14} aria-hidden="true" /> {t("Print")}
+          </button>
+          <a className="small-btn" href="/round-payments" onClick={(e) => openModule("round-payments", e)}>
+            {t("Open Round payments")} <ArrowUpRight size={14} aria-hidden="true" className="flip-rtl" />
+          </a>
+        </div>
+        <h2 dir="ltr">{report.title}</h2>
+        {report.subtitle && <p className="report-text" dir="ltr">{report.subtitle}</p>}
+        <small className="footnote">{t("Only the administrators can see this report.")}</small>
         {reports.length > 1 && (
           <label className="field">
             {t("Report")}
@@ -92,28 +122,29 @@ export function RoundReport() {
             </select>
           </label>
         )}
-        <div className="chip-row" role="group" aria-label={t("Sections")}>
+        <div className="chip-row ca-chips" role="group" aria-label={t("Sections")}>
           {sections.map((s) => (
             <button key={s.id} type="button" className={"ca-chip" + (open === s.id ? " is-on" : "")} aria-pressed={open === s.id} onClick={() => setShown(s.id)}>
-              {s.title}
+              <bdi>{s.title}</bdi>
             </button>
           ))}
           <button type="button" className={"ca-chip" + (open === "all" ? " is-on" : "")} aria-pressed={open === "all"} onClick={() => setShown("all")}>
             {t("All sections")}
           </button>
         </div>
+        <small className="footnote report-print-hint">{t("Print prints the sections shown. Choose All sections first for the whole report.")}</small>
       </section>
       {sections
         .filter((s) => open === "all" || s.id === open)
         .map((s) => (
-          <section className="panel" key={s.id} id={s.id}>
+          <section className="panel report-body" key={s.id} id={s.id} dir="ltr">
             <h2>{s.title}</h2>
             {s.blocks.map((b: Row, i: number) => (
               <Block key={i} b={b} />
             ))}
           </section>
         ))}
-      {report.source && <small className="footnote">{report.source}</small>}
+      {report.source && <small className="footnote" dir="ltr">{report.source}</small>}
     </div>
   );
 }

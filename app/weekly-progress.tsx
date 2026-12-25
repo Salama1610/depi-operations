@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { ChevronLeft, ChevronRight, CalendarRange } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CalendarRange } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { can } from "@/lib/domain/rules";
@@ -11,6 +11,7 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { GroupId } from "./group-tag";
 import { badgeColour, percentLevel } from "@/lib/domain/levels";
 import { reachesStudent } from "@/lib/domain/weekly-contact";
+import { worstAttendanceFirst, worstReachedFirst } from "@/lib/domain/followup-lists";
 
 type Row = Record<string, any>;
 
@@ -166,6 +167,9 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
         sessions: weekSessions.length,
         held,
         attendance: pct(marks.filter((a) => ATTENDED.includes(a.status)).length, marks.length),
+        // The same two numbers, for the coaches' worst-first order.
+        present: marks.filter((a) => ATTENDED.includes(a.status)).length,
+        marked: marks.length,
         submitted: new Set(links.filter((l) => ids.has(l.student_id) && within(l.submitted_at, from, to)).map((l) => l.student_id)).size,
         locked: links.filter((l) => ids.has(l.student_id) && l.qc_status === "Locked" && within(l.qc_at, from, to)).length,
         evidence: evidence.filter((e) => ids.has(e.student_id)).length,
@@ -174,10 +178,14 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
       };
     };
 
-    /** One row per person, measured over the groups they are responsible for. */
-    const rollUp = (people: Row[], groupsOf: (person: Row) => Row[]) =>
-      people
-        .map((person) => {
+    /**
+     * One row per person, measured over the groups they are responsible for.
+     * Worst first (25 December 2026): the lowest share of students reached
+     * this week at the top, so the person who is behind is the first row.
+     */
+    const rollUp = (people: Row[], groupsOf: (person: Row) => Row[], order: (rows: any[]) => any[] = worstReachedFirst) =>
+      order(
+        people.map((person) => {
           const theirs = groupsOf(person);
           const gids = new Set(theirs.map((g) => g.id));
           const list = scopedStudents.filter((s) => gids.has(s.group_id));
@@ -189,8 +197,8 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
             list,
             ...measure(list, gids, [person.id]),
           };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
+        }),
+      );
 
     const coordinators = rollUp(
       staff.filter((u) => inScopeGroups.some((g) => g.coordinator === u.id)),
@@ -208,9 +216,11 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
           g.coach === person.id ||
           coachRows.some((c) => c.group_id === g.id && c.user_id === person.id && c.status === "Active"),
       );
+    // A coach's week is their sessions, so theirs is lowest attendance first.
     const coaches = rollUp(
       staff.filter((u) => roleList(u).includes("Coach") && coachGroups(u).length > 0),
       coachGroups,
+      worstAttendanceFirst,
     ).map((coach) => ({
       ...coach,
       ownSessions: sessions.filter((s) => s.coach_id === coach.id || coach.groups.includes(s.group_id)),
@@ -240,13 +250,20 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
   })();
 
   const { totals } = view;
-  const stats = [
-    { label: "Students messaged", value: `${totals.contacted} / ${totals.students}`, detail: pct(totals.contacted, totals.students) as React.ReactNode },
-    { label: "Students reached", value: `${totals.reached} / ${totals.students}`, detail: reachedPill(totals.reached, totals.students) },
-    { label: "Sessions this week", value: `${totals.held} / ${totals.sessions}`, detail: t("held of scheduled") },
-    { label: "Attendance", value: totals.attendance, detail: t("of recorded attendance") },
-    { label: "Service links", value: String(totals.submitted), detail: t("{v0} links approved", { v0: totals.locked }) },
-    { label: "Services recorded", value: String(totals.evidence), detail: t("{v0} overdue actions now", { v0: totals.overdue }) },
+  // Two labelled rows (25 December 2026): this week's contact and sessions,
+  // then links and actions, each tile saying what it counts. The figures are
+  // the six the row of tiles showed before; the overdue actions, which were
+  // the small print of "Services recorded", have their own tile.
+  const stats: { label: string; value: string; detail: React.ReactNode }[] = [
+    { label: t("Students reached"), value: `${totals.reached} / ${totals.students}`, detail: reachedPill(totals.reached, totals.students) },
+    { label: t("Students messaged"), value: `${totals.contacted} / ${totals.students}`, detail: pct(totals.contacted, totals.students) },
+    { label: t("Sessions this week"), value: `${totals.held} / ${totals.sessions}`, detail: t("held of scheduled") },
+    { label: t("Attendance"), value: totals.attendance, detail: t("of recorded attendance") },
+  ];
+  const workStats: { label: string; value: string; detail: React.ReactNode }[] = [
+    { label: t("Students who sent links"), value: String(totals.submitted), detail: t("{v0} links approved this week", { v0: totals.locked }) },
+    { label: t("Overdue actions now"), value: String(totals.overdue), detail: t("open actions of the coordinators shown, past their due date") },
+    { label: t("Services recorded"), value: String(totals.evidence), detail: t("old process: recording stopped on 12 November 2026") },
   ];
   const filtered = supervisor !== "All" || coordinator !== "All" || track !== "All";
 
@@ -266,20 +283,34 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
         <Table>
           <TableHeader>
             <TableRow>
-              {[first, "Groups", "Students", "Messaged", "Reached", "Sessions held", "Attendance", "Links submitted", "Links approved", "Services", "Overdue", "At risk"].map((h) => (
-                <TableHead key={h}>{t(h)}</TableHead>
+              {/* Each heading says what it counts: students, links or sessions (25 December 2026). */}
+              {[t(first), t("Groups"), t("Students"), t("Messaged"), t("Reached"), t("Sessions held / scheduled"), t("Attendance"), t("Students who sent links"), t("Links approved"), t("Services recorded (old)"), t("Overdue actions"), t("Students at risk")].map((h) => (
+                <TableHead key={h}>{h}</TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((c) => (
               <Fragment key={c.id}>
-                <TableRow className="weekly-row" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
+                {/* A click anywhere on the row still opens it; the name is a real button, so the keyboard and screen readers can too. */}
+                <TableRow className={"weekly-row" + (open === c.id ? " is-open" : "")} onClick={() => setOpen(open === c.id ? null : c.id)}>
                   <TableCell>
-                    <span className="table-name">
-                      {c.name}
-                      {c.title && <small>{t(c.title)}</small>}
-                    </span>
+                    <button
+                      type="button"
+                      className="weekly-toggle"
+                      aria-expanded={open === c.id}
+                      aria-controls={"weekly-detail-" + c.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpen(open === c.id ? null : c.id);
+                      }}
+                    >
+                      <ChevronDown size={15} aria-hidden="true" className="weekly-toggle-icon" />
+                      <span className="table-name">
+                        {c.name}
+                        {c.title && <small>{t(c.title)}</small>}
+                      </span>
+                    </button>
                   </TableCell>
                   <TableCell>{c.groups.length}</TableCell>
                   <TableCell>{c.students}</TableCell>
@@ -298,7 +329,7 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
                   <TableCell>{c.atRisk ? <span className="badge amber">{c.atRisk}</span> : 0}</TableCell>
                 </TableRow>
                 {open === c.id && (
-                  <TableRow className="weekly-detail">
+                  <TableRow className="weekly-detail" id={"weekly-detail-" + c.id}>
                     <TableCell colSpan={12}>{detail(c)}</TableCell>
                   </TableRow>
                 )}
@@ -374,15 +405,25 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
           : t("The programme week runs Friday to Thursday, Cairo time. Figures cover active students in the groups you can see.")}
       </p>
 
-      <div className="stats weekly-stats">
-        {stats.map((s) => (
-          <div className="stat" key={s.label}>
-            <span>{t(s.label)}</span>
-            <strong>{s.value}</strong>
-            <small>{s.detail}</small>
+      {(
+        [
+          [t("Contact and sessions"), stats],
+          [t("Links and actions"), workStats],
+        ] as const
+      ).map(([heading, row]) => (
+        <section className="weekly-tiles" key={heading}>
+          <h2 className="weekly-tiles-title">{heading}</h2>
+          <div className="stats weekly-stats">
+            {row.map((s) => (
+              <div className="stat" key={s.label}>
+                <span>{s.label}</span>
+                <strong><bdi dir="ltr">{s.value}</bdi></strong>
+                <small>{s.detail}</small>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
+      ))}
 
       {operations &&
         peopleTable("Supervisors this week", "Supervisor", view.supervisors, (s) => studentsOf(s.list), [

@@ -3,8 +3,10 @@
 // The administrator's dashboard: every tracker in the programme and what
 // everyone did, on report pages that share one row of filters, in the manner
 // of a BI report. The data arrives once from /api/dashboard; every filter and
-// figure is worked out here, so changing a filter is instant. Clicking a bar or
-// a person narrows the whole report to it.
+// figure is worked out here, so changing a filter is instant. Clicking a bar
+// picks that coordinator, group or coach, which narrows the whole report; the
+// Person filter (and clicking a person) narrows only the people tables and the
+// activity log, and its chip says so (25 December 2026).
 
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -21,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { levelFor, minFlagResponses, scoreOf } from "@/lib/domain/feedback";
 import { kpiTone, percentLevel } from "@/lib/domain/levels";
 import { reachesStudent } from "@/lib/domain/weekly-contact";
+import { actionName } from "@/lib/domain/action-names";
 
 type Row = Record<string, any>;
 
@@ -63,19 +66,9 @@ function downloadCsv(name: string, rows: Row[]) {
   URL.revokeObjectURL(url);
 }
 
-/** The history's action codes, as a person reads them. */
-const actionNames: Record<string, string> = {
-  staff: "Staff record saved", transfer: "Student transferred", saved_view: "View saved", session_check: "Checklist step ticked",
-  session_confirm: "Session confirmed", complete_task: "Action completed", contact: "Contact logged", session_attendance: "Attendance taken",
-  service_qc_review: "Service link decided", service_qc_assign: "Reviews assigned", bulk_group_owner: "Group handed over",
-  lifecycle: "Lifecycle changed", group_close: "Group closed", policy_check: "Policy check run", case: "Case opened",
-  case_transition: "Case updated", task: "Action created", engagement: "Risk reviewed", milestone: "Milestone updated",
-  account_topup: "Account topped up", account_coordinator: "Account assigned", session: "Session scheduled",
-  session_reschedule: "Group rescheduled", session_coach: "Coach changed", session_unavailable: "Marked unavailable",
-  session_cancel: "Session cancelled", group_contact: "Group message logged", gig: "Paid service recorded",
-  gig_transition: "Service step recorded", evidence: "Proof submitted", review: "Proof reviewed", student: "Student added",
-  account_request: "Account requested", account: "Account added", account_status: "Account state changed",
-};
+// The history's action codes, as a person reads them, now come from the one
+// list the Administration audit history reads too (lib/domain/action-names.ts,
+// 25 December 2026). The names this page used are unchanged.
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 const rate = (a: number, b: number) => { const p = pct(a, b); return p === null ? "—" : p + "%"; };
 // A percentage's colour, by the app's one pair of cut-offs: 80 and 60
@@ -143,6 +136,8 @@ export function Dashboard() {
   });
   const [peopleRole, setPeopleRole] = useState("All");
   const [sortBy, setSortBy] = useState("actions");
+  // Coach, group, track, provider and person sit under "More filters" (25 December 2026).
+  const [moreFilters, setMoreFilters] = useState(false);
 
   async function load() {
     if (loading) return;
@@ -408,6 +403,13 @@ export function Dashboard() {
   const opt = (label: string, rows: { value: string; label: string }[]) => [{ value: "All", label }, ...rows];
   const set = (key: string, value: string) => setF({ ...f, [key]: value });
   const activeFilters = Object.entries(f).filter(([k, v]) => !["range", "from", "to"].includes(k) && v !== "All");
+  // How many of the filters under "More filters" narrow the report, shown on its button while they are folded away.
+  const hiddenNarrowing = ["coach", "group", "track", "provider", "person"].filter((k) => f[k] !== "All").length;
+  // A chip names what it filters; the Person chip says it narrows the activity tables only.
+  const chipText = (k: string, v: string) =>
+    k === "person"
+      ? t("{v0} · activity tables only", { v0: staffById.get(v)?.name || v })
+      : t(k === "coordinator" || k === "supervisor" || k === "coach" ? staffById.get(v)?.name || v : v);
 
   if (error) return <div className="dash-error" role="alert">{error}</div>;
   if (!data) return <div className="dash-loading">{t("Loading the dashboard…")}</div>;
@@ -518,20 +520,50 @@ export function Dashboard() {
         <SearchableSelect className="dash-slicer" label={t("Team")} value={f.team} onChange={(v) => set("team", v)} options={opt(t("Every team"), [{ value: "Service Team", label: t("Service Team") }, { value: "Target Team", label: t("Target Team") }])} />
         <SearchableSelect className="dash-slicer" label={t("Supervisor")} value={f.supervisor} onChange={(v) => set("supervisor", v)} options={opt(t("All supervisors"), holders("Team Supervisor").map((p) => ({ value: p.id, label: p.name })))} />
         <SearchableSelect className="dash-slicer" label={t("Coordinator")} value={f.coordinator} onChange={(v) => set("coordinator", v)} options={opt(t("Every coordinator"), holders("Operations Coordinator").map((p) => ({ value: p.id, label: p.name })))} />
-        <SearchableSelect className="dash-slicer" label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), holders("Coach").map((p) => ({ value: p.id, label: p.name })))} />
-        <SearchableSelect className="dash-slicer" label={t("Group")} value={f.group} onChange={(v) => set("group", v)} options={opt(t("All groups"), allGroups.map((g) => ({ value: g.id, label: g.id })).sort((a, b) => a.label.localeCompare(b.label)))} />
-        <SearchableSelect className="dash-slicer" label={t("Track")} value={f.track} onChange={(v) => set("track", v)} options={opt(t("Every track"), uniq(allGroups.map((g) => g.track)).map((v) => ({ value: v, label: t(v) })))} />
-        <SearchableSelect className="dash-slicer" label={t("Provider")} value={f.provider} onChange={(v) => set("provider", v)} options={opt(t("All providers"), uniq(allGroups.map((g) => g.provider)).map((v) => ({ value: v, label: v })))} />
-        <SearchableSelect className="dash-slicer" label={t("Person")} value={f.person} onChange={(v) => set("person", v)} options={opt(t("Everyone"), staff.filter((p) => p.active !== false && p.active !== 0).sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: `${p.name} · ${t(roleOf(p))}` })))} />
+        <button
+          type="button"
+          className="small-btn"
+          aria-expanded={moreFilters}
+          aria-controls="dash-more-filters"
+          onClick={() => setMoreFilters(!moreFilters)}
+        >
+          {moreFilters ? t("Fewer filters") : t("More filters")}
+          {hiddenNarrowing > 0 && <span className="count"><bdi dir="ltr">{hiddenNarrowing}</bdi></span>}
+        </button>
         <button type="button" className="small-btn" onClick={load} disabled={loading} aria-label={t("Refresh")}>
           <RefreshCw size={14} className={loading ? "spin" : ""} /> {t("Refresh")}
         </button>
+        {moreFilters && (
+          <div className="dash-more" id="dash-more-filters">
+            <span className="pick-field">
+              <span className="pick-label">{t("Coach")}</span>
+              <SearchableSelect className="dash-slicer" label={t("Coach")} value={f.coach} onChange={(v) => set("coach", v)} options={opt(t("All coaches"), holders("Coach").map((p) => ({ value: p.id, label: p.name })))} />
+            </span>
+            <span className="pick-field">
+              <span className="pick-label">{t("Group")}</span>
+              <SearchableSelect className="dash-slicer" label={t("Group")} value={f.group} onChange={(v) => set("group", v)} options={opt(t("All groups"), allGroups.map((g) => ({ value: g.id, label: g.id })).sort((a, b) => a.label.localeCompare(b.label)))} />
+            </span>
+            <span className="pick-field">
+              <span className="pick-label">{t("Track")}</span>
+              <SearchableSelect className="dash-slicer" label={t("Track")} value={f.track} onChange={(v) => set("track", v)} options={opt(t("Every track"), uniq(allGroups.map((g) => g.track)).map((v) => ({ value: v, label: t(v) })))} />
+            </span>
+            <span className="pick-field">
+              <span className="pick-label">{t("Provider")}</span>
+              <SearchableSelect className="dash-slicer" label={t("Provider")} value={f.provider} onChange={(v) => set("provider", v)} options={opt(t("All providers"), uniq(allGroups.map((g) => g.provider)).map((v) => ({ value: v, label: v })))} />
+            </span>
+            {/* Person narrows the people tables and the activity log only, not the figures; its label says so. */}
+            <span className="pick-field">
+              <span className="pick-label">{t("Person (activity tables only)")}</span>
+              <SearchableSelect className="dash-slicer" label={t("Person (activity tables only)")} value={f.person} onChange={(v) => set("person", v)} options={opt(t("Everyone"), staff.filter((p) => p.active !== false && p.active !== 0).sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: `${p.name} · ${t(roleOf(p))}` })))} />
+            </span>
+          </div>
+        )}
       </div>
       {activeFilters.length > 0 && (
         <div className="dash-chips">
           {activeFilters.map(([k, v]) => (
-            <button key={k} type="button" className="dash-chip" onClick={() => set(k, "All")}>
-              {t(k === "person" || k === "coordinator" || k === "supervisor" || k === "coach" ? (staffById.get(v)?.name || v) : v)} <X size={12} />
+            <button key={k} type="button" className="dash-chip" onClick={() => set(k, "All")} aria-label={t("Remove the filter {v0}", { v0: chipText(k, v) })}>
+              {chipText(k, v)} <X size={12} aria-hidden="true" />
             </button>
           ))}
           <button type="button" className="text-link" onClick={() => setF({ ...f, team: "All", supervisor: "All", coordinator: "All", coach: "All", group: "All", track: "All", provider: "All", person: "All" })}>
@@ -561,23 +593,28 @@ export function Dashboard() {
         </TabsList>
 
         <TabsContent value="overview">
-          <div className="dash-kpis">
-            <Kpi label={t("Active students")} value={num(active.length)} sub={t("{v0} groups", { v0: num(groups.length) })} />
-            <Kpi label={t("Messaged in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} />
-            <Kpi label={t("Reached in the period")} value={rate(reachedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(reachedIds.size), v1: num(active.length) })} tone={pctTone(pct(reachedIds.size, active.length))} />
-            <Kpi label={t("Sessions held")} value={num(held.length)} sub={t("{v0} scheduled in the period", { v0: num(sessions.length) })} />
-            <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} sub={t("{v0} marks", { v0: num(attendance.length) })} tone={pctTone(pct(present, attendance.length))} />
-            <Kpi label={t("Next 48 hours confirmed")} value={rate(upcoming.filter(bothConfirmed).length, upcoming.length)} sub={t("{v0} of {v1} sessions", { v0: num(upcoming.filter(bothConfirmed).length), v1: num(upcoming.length) })} tone={pctTone(pct(upcoming.filter(bothConfirmed).length, upcoming.length))} />
-            <Kpi label={t("Overdue actions")} value={num(overdueTasks.length)} sub={t("{v0} open", { v0: num(openTasks.length) })} tone={overdueTasks.length ? "bad" : "good"} />
-            <Kpi label={t("Open cases")} value={num(openCases.length)} />
-            <Kpi label={t("Service links approved")} value={num(linkCounts.approved)} sub={t("{v0} waiting · {v1} rejected", { v0: num(linkCounts.pending), v1: num(linkCounts.rejected) })} />
-            <Kpi label={t("Students with 3 approved links")} value={num(completeStudents)} sub={t("{v0} have submitted", { v0: num(submittedStudents) })} />
-            <Kpi label={t("Graduated")} value={num(portalNow.graduated)} sub={[t("{v0} of active students, from the portal", { v0: rate(portalNow.graduated, active.length) }), graduateSplit(t, portalNow.graduated, portalNow.by_track)].filter(Boolean).join(" · ")} />
-            <Kpi label={t("Gigs approved on the portal")} value={num(portalNow.approved)} sub={t("{v0} with the coach · {v1} with the auditor", { v0: num(portalNow.coach), v1: num(portalNow.auditor) })} />
-            <Kpi label={t("Services bought")} value={num(bought.length)} sub={t("{v0} with the POH uploaded · {v1} done, POH still to upload", { v0: num(boughtWithPoh), v1: num(bought.length - boughtWithPoh) })} />
-            <Kpi label={t("Average session rating")} value={avgFeedback === null ? "—" : num(avgFeedback, 1) + " / 5"} sub={t("{v0} responses", { v0: num(feedback.length) })} tone={avgFeedback === null ? undefined : avgFeedback >= 4 ? "good" : avgFeedback >= 3 ? "warn" : "bad"} />
-            <Kpi label={t("Open red flags")} value={num(openFlags.length)} tone={openFlags.length ? "bad" : "good"} />
-          </div>
+          {/* Eight figures in two labelled rows (25 December 2026): what needs someone now, then
+              where the programme stands. The other seven tiles the Overview had are on the sub-tabs:
+              Messaged (Contacts), Sessions held and Next 48 hours (Sessions), Open cases (Contacts),
+              links, services bought and portal gigs (Services), the rating (Feedback). */}
+          <section className="dash-kpi-row">
+            <h3 className="dash-kpi-title">{t("Needs action")}</h3>
+            <div className="dash-kpis">
+              <Kpi label={t("Overdue actions")} value={num(overdueTasks.length)} sub={t("{v0} open", { v0: num(openTasks.length) })} tone={overdueTasks.length ? "bad" : "good"} />
+              <Kpi label={t("Registers not complete")} value={num(unmarkedRegisters.length)} tone={unmarkedRegisters.length ? "bad" : "good"} />
+              <Kpi label={t("Open red flags")} value={num(openFlags.length)} tone={openFlags.length ? "bad" : "good"} />
+              <Kpi label={t("Past 48-hour SLA")} value={num(linkCounts.late)} sub={t("service links waiting for review")} tone={linkCounts.late ? "bad" : "good"} />
+            </div>
+          </section>
+          <section className="dash-kpi-row">
+            <h3 className="dash-kpi-title">{t("The programme in this period")}</h3>
+            <div className="dash-kpis">
+              <Kpi label={t("Active students")} value={num(active.length)} sub={t("{v0} groups", { v0: num(groups.length) })} />
+              <Kpi label={t("Reached in the period")} value={rate(reachedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(reachedIds.size), v1: num(active.length) })} tone={pctTone(pct(reachedIds.size, active.length))} />
+              <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} sub={t("{v0} marks", { v0: num(attendance.length) })} tone={pctTone(pct(present, attendance.length))} />
+              <Kpi label={t("Graduated")} value={num(portalNow.graduated)} sub={[t("{v0} of active students, from the portal", { v0: rate(portalNow.graduated, active.length) }), graduateSplit(t, portalNow.graduated, portalNow.by_track)].filter(Boolean).join(" · ")} />
+            </div>
+          </section>
           <div className="dash-grid">
             <Card title={t("Activity per day")} wide>
               <div style={{ width: "100%", height: 260 }}>
@@ -591,7 +628,7 @@ export function Dashboard() {
                 </ResponsiveContainer>
               </div>
             </Card>
-            <Card title={t("Contact rate by coordinator, lowest first")}>
+            <Card title={t("Messaged rate by coordinator, lowest first")}>
               <Ranking rows={contactsByCoordinator} valueLabel="%" max={100} onPick={pickCoordinator} tone={SERIES[0]} />
             </Card>
             <Card title={t("Attendance rate by group, lowest first")}>
@@ -691,7 +728,7 @@ export function Dashboard() {
                 </table>
               </div>
             </Card>
-            <Card title={t("Activity log · {v0}", { v0: num(audit.length) })} wide action={exportButton("activity", audit.map((e) => ({ when: e.created_at, who: who(e.actor), action: t(actionNames[e.action] || e.action), record: e.entity_id })))}>
+            <Card title={t("Activity log · {v0}", { v0: num(audit.length) })} wide action={exportButton("activity", audit.map((e) => ({ when: e.created_at, who: who(e.actor), action: t(actionName(e.action)), record: e.entity_id })))}>
               <div className="dash-table-wrap is-short">
                 <table className="dash-table">
                   <thead><tr><th>{t("When")}</th><th>{t("Who")}</th><th>{t("Action")}</th><th>{t("Record")}</th></tr></thead>
@@ -700,7 +737,7 @@ export function Dashboard() {
                       <tr key={i}>
                         <td>{new Date(e.created_at).toLocaleString(ar ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", hour: "numeric", hour12: true, minute: "2-digit" })}</td>
                         <td>{who(e.actor)}</td>
-                        <td>{t(actionNames[e.action] || e.action)}</td>
+                        <td>{t(actionName(e.action))}</td>
                         <td><bdi>{e.entity_id}</bdi></td>
                       </tr>
                     ))}
@@ -720,6 +757,7 @@ export function Dashboard() {
             <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} />
             <Kpi label={t("Coordinator confirmed")} value={rate(sessions.filter((s) => s.coordinator_confirmed_at).length, sessions.length)} />
             <Kpi label={t("Coach confirmed")} value={rate(sessions.filter((s) => s.coach_confirmed_at).length, sessions.length)} />
+            <Kpi label={t("Next 48 hours confirmed")} value={rate(upcoming.filter(bothConfirmed).length, upcoming.length)} sub={t("{v0} of {v1} sessions", { v0: num(upcoming.filter(bothConfirmed).length), v1: num(upcoming.length) })} tone={pctTone(pct(upcoming.filter(bothConfirmed).length, upcoming.length))} />
             <Kpi label={t("Unavailable replies")} value={num(sessions.filter((s) => Number(s.coach_away) || Number(s.coordinator_away)).length)} tone={sessions.some((s) => Number(s.coach_away) || Number(s.coordinator_away)) ? "warn" : undefined} />
           </div>
           <div className="dash-grid">
@@ -765,6 +803,7 @@ export function Dashboard() {
 
         <TabsContent value="followups">
           <div className="dash-kpis">
+            <Kpi label={t("Messaged in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} />
             <Kpi label={t("Contacts logged")} value={num(contacts.length)} sub={t("{v0} students messaged, {v1} reached", { v0: num(contactedIds.size), v1: num(reachedIds.size) })} />
             <Kpi label={t("Not contacted in the period")} value={num(active.length - contactedIds.size)} tone="warn" />
             <Kpi label={t("Open actions")} value={num(openTasks.length)} />
@@ -773,7 +812,7 @@ export function Dashboard() {
             <Kpi label={t("Technical problems reported")} value={num((data.support || []).filter((x: Row) => inRange(x.created_at)).length)} />
           </div>
           <div className="dash-grid">
-            <Card title={t("Contact rate by coordinator, lowest first")}>
+            <Card title={t("Messaged rate by coordinator, lowest first")}>
               <Ranking rows={contactsByCoordinator} valueLabel="%" max={100} onPick={pickCoordinator} />
             </Card>
             <Card title={t("Overdue actions by owner")}>
@@ -810,7 +849,8 @@ export function Dashboard() {
             <Kpi label={t("Approved")} value={num(linkCounts.approved)} tone="good" />
             <Kpi label={t("Rejected, waiting on the student")} value={num(linkCounts.rejected)} tone={linkCounts.rejected ? "warn" : undefined} />
             <Kpi label={t("Students with 3 approved links")} value={num(completeStudents)} />
-            <Kpi label={t("Services bought")} value={num(bought.length)} sub={t("{v0} paid in all", { v0: "$" + num(boughtPaid) })} />
+            <Kpi label={t("Services bought")} value={num(bought.length)} sub={[t("{v0} paid in all", { v0: "$" + num(boughtPaid) }), t("{v0} with the POH uploaded · {v1} done, POH still to upload", { v0: num(boughtWithPoh), v1: num(bought.length - boughtWithPoh) })].join(" · ")} />
+            <Kpi label={t("Gigs approved on the portal")} value={num(portalNow.approved)} sub={t("{v0} with the coach · {v1} with the auditor", { v0: num(portalNow.coach), v1: num(portalNow.auditor) })} />
             <Kpi label={t("Client account requests")} value={num(requests.length)} sub={t("{v0} waiting", { v0: num(requests.filter((r) => r.status === "Submitted").length) })} />
           </div>
           <div className="dash-grid">

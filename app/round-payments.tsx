@@ -9,14 +9,22 @@ import { Fragment, useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
+import { SearchableSelect } from "@/components/searchable-select";
+import { estimateDifference, signedAmount, sortPayees, type PayeeSort } from "@/lib/domain/followup-lists";
 import { GroupId } from "./group-tag";
 import { RoundPaymentsErp, erpSheets } from "./round-payments-erp";
+import { FollowupState } from "./followup-ui";
 
 type Row = Record<string, any>;
 type Tab = "coaches" | "coordinators" | "supervisors" | "erp" | "how";
 
 const money = (n: number) => Math.round(Number(n) || 0).toLocaleString("en-US");
 const Amount = ({ n }: { n: number }) => <bdi dir="ltr" className="pay-amount">{money(n)}</bdi>;
+// What the system works out minus the report's estimate, with its sign (25 December 2026).
+const Difference = ({ value, estimate }: { value: number; estimate?: number }) => {
+  const diff = estimateDifference(value, estimate);
+  return <bdi dir="ltr" className={"pay-amount pay-diff" + (diff ? (diff > 0 ? " is-over" : " is-under") : "")}>{signedAmount(diff)}</bdi>;
+};
 
 export function RoundPayments() {
   const t = useT();
@@ -25,8 +33,11 @@ export function RoundPayments() {
   const [tab, setTab] = useState<Tab>("coaches");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // Highest total first, the order the server sends (25 December 2026).
+  const [sort, setSort] = useState<PayeeSort>("total");
 
-  useEffect(() => {
+  function load() {
+    setError("");
     fetch("/api/round-payments", { cache: "no-store" })
       .then(async (r) => {
         const v = await r.json().catch(() => null);
@@ -34,10 +45,13 @@ export function RoundPayments() {
         setData(v);
       })
       .catch((e) => setError(e.message));
+  }
+  useEffect(() => {
+    load();
   }, []);
 
-  if (error) return <div className="panel"><small role="alert">{t(error)}</small></div>;
-  if (!data) return <div className="panel"><small>{t("Loading…")}</small></div>;
+  if (error) return <div className="panel"><FollowupState kind="error" title={t("The payments could not be loaded.")} text={t(error)} onRetry={load} /></div>;
+  if (!data) return <div className="panel"><FollowupState kind="loading" title={t("Loading the payments…")} /></div>;
   const d: Row = data;
   const rates: Row = data.rates;
   const totals: Row = data.totals;
@@ -45,7 +59,10 @@ export function RoundPayments() {
 
   const list: Row[] = tab === "how" || tab === "erp" ? [] : data[tab];
   const q = query.trim().toLowerCase();
-  const shown = list.filter((p) => !q || String(p.name).toLowerCase().includes(q) || p.groups.some((g: Row) => String(g.group_id).toLowerCase().includes(q)));
+  const shown = sortPayees(
+    list.filter((p) => !q || String(p.name).toLowerCase().includes(q) || p.groups.some((g: Row) => String(g.group_id).toLowerCase().includes(q))),
+    sort,
+  );
   const toggle = (id: string) => setOpen((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
 
   function download() {
@@ -90,12 +107,20 @@ export function RoundPayments() {
     a.click();
   }
 
-  const tile = (label: string, value: number, estimate?: number) => (
-    <span>
-      <strong><Amount n={value} /></strong>
+  // Each line beside the report's estimate and the difference between them,
+  // what the system works out minus the estimate (25 December 2026). The two
+  // numbers were on the page already; the difference is only their subtraction.
+  const lines: { label: string; value: number; estimate?: number }[] = [
+    { label: t("Sessions pay"), value: totals.sessions_pay, estimate: estimates?.sessions_pay },
+    { label: t("Coach commission"), value: totals.coach_commission, estimate: estimates?.coach_commission },
+    { label: t("Coordinator commission"), value: totals.coordinator_commission, estimate: estimates?.coordinator_commission },
+    { label: t("Supervisor commission"), value: totals.supervisor_commission, estimate: estimates?.supervisor_commission },
+  ];
+  const totalDiff = estimateDifference(totals.total, estimates?.total);
+  const chip = (k: Tab, label: string) => (
+    <button key={k} type="button" className={"ca-chip" + (tab === k ? " is-on" : "")} aria-pressed={tab === k} onClick={() => setTab(k)}>
       {label}
-      {typeof estimate === "number" && <small>{t("Report estimate: {v0}", { v0: money(estimate) })}</small>}
-    </span>
+    </button>
   );
   const isCoach = tab === "coaches";
   const who = tab === "coaches" ? "Coach" : tab === "coordinators" ? "Coordinator" : "Supervisor";
@@ -108,23 +133,66 @@ export function RoundPayments() {
           {t("Worked out from the system's records and the post-round report's rules, for each person. Amounts are in Egyptian pounds. Salaries and bonuses are not here.")}
         </small>
         {!data.sheet && <small className="footnote" role="alert">{t("No students sheet has been uploaded yet, so no graduate counts here.")}</small>}
-        <div className="mini-stats">
-          {tile(t("Sessions pay"), totals.sessions_pay, estimates?.sessions_pay)}
-          {tile(t("Coach commission"), totals.coach_commission, estimates?.coach_commission)}
-          {tile(t("Coordinator commission"), totals.coordinator_commission, estimates?.coordinator_commission)}
-          {tile(t("Supervisor commission"), totals.supervisor_commission, estimates?.supervisor_commission)}
-          {tile(t("Total"), totals.total, estimates?.total)}
+        <div className="pay-headline">
+          <span className="pay-headline-label">{t("Total")}</span>
+          <strong><Amount n={totals.total} /> <small>{t("EGP")}</small></strong>
+          {typeof estimates?.total === "number" && (
+            <small>
+              {t("Report estimate: {v0}", { v0: money(estimates.total) })} · {t("Difference")}{" "}
+              <bdi dir="ltr" className="pay-amount">{signedAmount(totalDiff)}</bdi>
+            </small>
+          )}
         </div>
+        <div className="table-wrap">
+          <table className="portal-table pay-table pay-summary">
+            <thead>
+              <tr>
+                <th>{t("Line")}</th>
+                <th className="num">{t("From the system")}</th>
+                <th className="num">{t("Report estimate")}</th>
+                <th className="num">{t("Difference")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.label}>
+                  <td>{l.label}</td>
+                  <td className="num"><Amount n={l.value} /></td>
+                  <td className="num">{typeof l.estimate === "number" ? <Amount n={l.estimate} /> : "—"}</td>
+                  <td className="num"><Difference value={l.value} estimate={l.estimate} /></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>{t("Total")}</th>
+                <td className="num"><strong><Amount n={totals.total} /></strong></td>
+                <td className="num">{typeof estimates?.total === "number" ? <Amount n={estimates.total} /> : "—"}</td>
+                <td className="num"><Difference value={totals.total} estimate={estimates?.total} /></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <small className="footnote">{t("Difference is what the system works out minus the report's estimate: a plus sign means more than the estimate.")}</small>
         {data.open_sessions > 0 && (
           <small className="footnote">{t("{v0} sessions are still open and are paid when they are closed.", { v0: data.open_sessions })}</small>
         )}
-        <div className="portal-gap-tools">
-          <div className="chip-row" role="group" aria-label={t("Pay for")}>
-            {(["coaches", "coordinators", "supervisors", "erp", "how"] as Tab[]).map((k) => (
-              <button key={k} type="button" className={"ca-chip" + (tab === k ? " is-on" : "")} aria-pressed={tab === k} onClick={() => setTab(k)}>
-                {t(k === "coaches" ? "Coaches" : k === "coordinators" ? "Coordinators" : k === "supervisors" ? "Supervisors" : k === "erp" ? "ERP coaches and attendance" : "How it is calculated")}
-              </button>
-            ))}
+        <div className="portal-gap-tools pay-views">
+          {/* Two groups (25 December 2026): the three lists of people, then the two other views. */}
+          <div className="pay-chip-group">
+            <span className="pick-label" id="pay-people">{t("Pay for")}</span>
+            <div className="chip-row ca-chips" role="group" aria-labelledby="pay-people">
+              {chip("coaches", t("Coaches"))}
+              {chip("coordinators", t("Coordinators"))}
+              {chip("supervisors", t("Supervisors"))}
+            </div>
+          </div>
+          <div className="pay-chip-group">
+            <span className="pick-label" id="pay-other">{t("Other views")}</span>
+            <div className="chip-row ca-chips" role="group" aria-labelledby="pay-other">
+              {chip("erp", t("ERP coaches and attendance"))}
+              {chip("how", t("How it is calculated"))}
+            </div>
           </div>
           <button type="button" className="small-btn" onClick={download}>
             <Download size={14} /> {t("Download the payments (Excel)")}
@@ -136,10 +204,25 @@ export function RoundPayments() {
         <RoundPaymentsErp erp={data.erp ?? null} />
       ) : tab !== "how" ? (
         <section className="panel">
-          <label className="field">
-            {t(who)}
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search by person or group")} />
-          </label>
+          <div className="pay-list-tools">
+            <label className="field">
+              {t("Search people or groups")}
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search by person or group")} />
+            </label>
+            <span className="pick-field">
+              <span className="pick-label">{t("Sort by")}</span>
+              <SearchableSelect
+                className="pick"
+                label={t("Sort by")}
+                value={sort}
+                onChange={(v) => setSort(v === "name" ? "name" : "total")}
+                options={[
+                  { value: "total", label: t("Total, highest first") },
+                  { value: "name", label: t("Name, A to Z") },
+                ]}
+              />
+            </span>
+          </div>
           <div className="table-wrap">
             <table className="portal-table pay-table">
               <thead>
