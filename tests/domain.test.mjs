@@ -56,3 +56,124 @@ test("a merge is one coach on two different groups at once, at any time that day
   assert.equal(mergeProblem({ group_id: "G1" }, [{ group_id: "G2" }, { group_id: "G3" }]), null);
   assert.match(mergeProblem({ group_id: "G1" }, [{ group_id: "G2" }, { group_id: "G1" }]), /itself/);
 });
+
+// ---- The automatic follow-ups (lib/domain/policy-actions.ts), 25 December 2026 ----
+import { planPolicyActions } from "../lib/domain/policy-actions.ts";
+import { programmeWeekEnd } from "../lib/domain/programme-week.ts";
+
+// Saturday 26 December 2026, noon in Cairo: the programme week runs Friday 25 to Thursday 31.
+const planAt = Date.parse("2026-12-26T10:00:00Z");
+const planStudent = (id, extra = {}) => ({
+  id, lifecycle: "Active", coordinator: "U-coord", supervisor: "U-sup", policy_id: "R5-v1",
+  last_contact: null, contact_due: false, risk: { status: "Active", reasons: [] }, ...extra,
+});
+const noContact = "No valid contact in 7 days";
+
+test("the programme week ends on Thursday at 23:59:59 in Cairo, winter and summer", () => {
+  assert.equal(programmeWeekEnd("2026-12-26T10:00:00Z"), "2026-12-31T21:59:59.000Z", "Cairo is two hours ahead in winter");
+  assert.equal(programmeWeekEnd("2026-12-25T00:30:00Z"), "2026-12-31T21:59:59.000Z", "Friday opens the week");
+  assert.equal(programmeWeekEnd("2026-12-24T21:59:59Z"), "2026-12-24T21:59:59.000Z", "the last second of Thursday is still that week");
+  assert.equal(programmeWeekEnd("2026-12-24T22:00:00Z"), "2026-12-31T21:59:59.000Z", "midnight in Cairo starts the next one");
+  assert.equal(programmeWeekEnd("2026-07-08T10:00:00Z"), "2026-07-09T20:59:59.000Z", "Cairo is three hours ahead in summer");
+  assert.equal(programmeWeekEnd(planAt), programmeWeekEnd(new Date(planAt)));
+});
+
+test("the week's contact task is due when the programme week ends, at normal priority", () => {
+  const plan = planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [], cases: [] }, planAt);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].category, "Contact");
+  assert.equal(plan[0].title, "Contact the student this week");
+  assert.equal(plan[0].priority, "Normal");
+  assert.equal(plan[0].due, "2026-12-31T21:59:59.000Z", "Thursday 23:59:59 in Cairo, not 24 hours from the check");
+  assert.ok(Date.parse(plan[0].due) > planAt + 24 * 3600000);
+  // Run on the Thursday itself, it is still that Thursday night.
+  const late = planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [], cases: [] }, Date.parse("2026-12-31T20:00:00Z"));
+  assert.equal(late[0].due, "2026-12-31T21:59:59.000Z");
+  // An open contact or follow-up task still stands in for a new one.
+  for (const category of ["Contact", "Follow-up"])
+    assert.deepEqual(planPolicyActions({ students: [planStudent("S1", { contact_due: true })], tasks: [{ student_id: "S1", status: "Open", category }], cases: [] }, planAt), []);
+});
+
+test("a student at risk only for missing contact gets the contact task, not a recovery plan as well", () => {
+  const silent = planStudent("S1", { contact_due: true, risk: { status: "At Risk", reasons: [noContact] } });
+  // The contact task is planned in this run: no second task for the same cause.
+  assert.deepEqual(planPolicyActions({ students: [silent], tasks: [], cases: [] }, planAt).map((a) => a.category), ["Contact"]);
+  // The contact task is already open: nothing more.
+  assert.deepEqual(planPolicyActions({ students: [silent], tasks: [{ student_id: "S1", status: "Open", category: "Contact" }], cases: [] }, planAt), []);
+  // Another reason beside it still gets its recovery plan, and the plan names both.
+  const behind = planStudent("S2", { contact_due: true, risk: { status: "At Risk", reasons: ["Attendance 60%", noContact] } });
+  const both = planPolicyActions({ students: [behind], tasks: [], cases: [] }, planAt);
+  assert.deepEqual(both.map((a) => a.category), ["Recovery", "Contact"]);
+  assert.equal(both[0].title, "Recovery plan: Attendance 60%; " + noContact);
+  assert.equal(both[0].priority, "High");
+  assert.equal(both[0].due, new Date(planAt + 24 * 3600000).toISOString());
+  // A reason that is not the missing contact is never held back.
+  const lagging = planStudent("S3", { risk: { status: "At Risk", reasons: ["1 milestone behind"] } });
+  assert.deepEqual(planPolicyActions({ students: [lagging], tasks: [{ student_id: "S3", status: "Open", category: "Contact" }], cases: [] }, planAt).map((a) => a.category), ["Recovery"]);
+  // With no contact task open or planned, the recovery plan is the one task for the cause.
+  const done = planStudent("S4", { contact_due: true, risk: { status: "At Risk", reasons: [noContact] } });
+  assert.deepEqual(planPolicyActions({ students: [done], tasks: [{ student_id: "S4", status: "Open", category: "Follow-up" }], cases: [] }, planAt).map((a) => a.category), ["Recovery"]);
+  // A contact task that was closed does not count as open.
+  assert.deepEqual(planPolicyActions({ students: [silent], tasks: [{ student_id: "S1", status: "Done", category: "Contact" }], cases: [] }, planAt).map((a) => a.category), ["Contact"]);
+  // An open recovery plan is still not planned twice.
+  assert.deepEqual(planPolicyActions({ students: [lagging], tasks: [{ student_id: "S3", status: "Open", category: "Recovery" }], cases: [] }, planAt), []);
+});
+
+test("a plan comes most urgent first: Critical cases, late reviews, recovery, then contact", () => {
+  const students = [
+    planStudent("S1", { contact_due: true }),
+    planStudent("S2", { contact_due: true, risk: { status: "At Risk", reasons: ["Attendance 60%"] } }),
+    planStudent("S3", { contact_due: true, risk: { status: "Critical", reasons: ["Two or more milestones behind"] } }),
+    planStudent("S4", { risk: { status: "At Risk", reasons: ["1 milestone behind"] } }),
+    planStudent("S5", { risk: { status: "Critical", reasons: ["Second evidence rejection"] } }),
+    planStudent("S6", { lifecycle: "Withdrawn", contact_due: true, risk: { status: "Critical", reasons: ["x"] } }),
+  ];
+  const evidence = [{ id: "EV1", student_id: "S1", status: "Quality Review", stage_at: new Date(planAt - 72 * 3600000).toISOString() }];
+  const staff = [{ id: "U-lead", active: 1, roles: JSON.stringify(["Quality Lead"]) }];
+  const plan = planPolicyActions({ students, tasks: [], cases: [], evidence, staff }, planAt);
+  assert.deepEqual(plan.map((a) => [a.kind, a.category || a.type, a.student_id]), [
+    ["case", "Student", "S3"],
+    ["case", "Student", "S5"],
+    ["task", "SLA escalation", "S1"],
+    ["task", "Recovery", "S2"],
+    ["task", "Recovery", "S4"],
+    ["task", "Contact", "S1"],
+    ["task", "Contact", "S2"],
+    ["task", "Contact", "S3"],
+  ]);
+  // A hundred contact tasks ahead of a Critical student in the list no longer push the case out of the first hundred.
+  const crowd = [...Array(150)].map((_, i) => planStudent("C" + i, { contact_due: true }));
+  const capped = planPolicyActions({ students: [...crowd, students[4]], tasks: [], cases: [] }, planAt).slice(0, 100);
+  assert.equal(capped[0].kind, "case");
+  assert.equal(capped[0].student_id, "S5");
+});
+
+test("the keys of automatic tasks and cases are the ones the original app writes", () => {
+  const stage = new Date(planAt - 72 * 3600000).toISOString();
+  const students = [
+    planStudent("S1", { contact_due: true, last_contact: "2026-12-10T09:00:00.000Z", risk: { status: "At Risk", reasons: ["Attendance 60%"] } }),
+    planStudent("S2", { contact_due: true, risk: { status: "Critical", reasons: ["Second evidence rejection"] } }),
+  ];
+  const tasks = [
+    { student_id: "S1", status: "Done", category: "Contact", source: "policy-contact:S1:R5-v1:2026-12-01T09:00:00.000Z:0" },
+    { student_id: "S1", status: "Done", category: "Recovery", source: "policy-recovery:S1:R5-v1:0" },
+  ];
+  const cases = [{ student_id: "S2", status: "Closed", source: "policy-critical:S2:R5-v1:0" }];
+  const evidence = [{ id: "EV9", student_id: "S1", status: "Coordinator L1", stage_at: stage }];
+  const plan = planPolicyActions({ students, tasks, cases, evidence, staff: [] }, planAt);
+  assert.deepEqual(plan.map((a) => a.source), [
+    "policy-critical:S2:R5-v1:1",
+    `policy-sla:EV9:Coordinator L1:${stage}`,
+    "policy-recovery:S1:R5-v1:1",
+    "policy-contact:S1:R5-v1:2026-12-10T09:00:00.000Z:1",
+    "policy-contact:S2:R5-v1:never:0",
+  ]);
+  // What is written with each key is unchanged apart from the contact task's date and priority.
+  const byKey = Object.fromEntries(plan.map((a) => [a.source.split(":")[0], a]));
+  const day = new Date(planAt + 24 * 3600000).toISOString();
+  assert.deepEqual(byKey["policy-critical"], { kind: "case", student_id: "S2", owner: "U-sup", title: "Supervisor intervention: Second evidence rejection", type: "Student", severity: "S2 High", due: day, source: "policy-critical:S2:R5-v1:1" });
+  assert.deepEqual(byKey["policy-sla"], { kind: "task", student_id: "S1", owner: "U-sup", title: "Escalate Coordinator L1 SLA breach: EV9", category: "SLA escalation", priority: "Urgent", due: day, source: `policy-sla:EV9:Coordinator L1:${stage}` });
+  assert.deepEqual(byKey["policy-recovery"], { kind: "task", student_id: "S1", owner: "U-coord", title: "Recovery plan: Attendance 60%", category: "Recovery", priority: "High", due: day, source: "policy-recovery:S1:R5-v1:1" });
+  // An escalation already written is not planned again.
+  assert.equal(planPolicyActions({ students, tasks: [...tasks, { student_id: "S1", status: "Open", category: "SLA escalation", source: `policy-sla:EV9:Coordinator L1:${stage}` }], cases, evidence, staff: [] }, planAt).filter((a) => a.category === "SLA escalation").length, 0);
+});

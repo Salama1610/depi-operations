@@ -1,7 +1,7 @@
 import { failure } from "@/lib/errors";
 import { actor, all, auditStmt, db, notRevoked, now, permit, rateLimit, scopeSql, stmt, uid } from "@/lib/server";
 import { can, ensure } from "@/lib/domain/rules";
-import { levelOf, scoreOf } from "@/lib/domain/feedback";
+import { levelFor, scoreOf } from "@/lib/domain/feedback";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,8 @@ export async function GET(req: Request) {
     const q = scopeSql(u, "g", null);
 
     // The count behind the red card on Coach Operations' first screen: sessions
-    // whose score is below 3 and that nobody has handled yet.
+    // whose score is below 3, from at least three answers (25 December 2026),
+    // and that nobody has handled yet.
     if (new URL(req.url).searchParams.get("summary")) {
       const totals = await all(
         `SELECT f.session_id, count(*) n, sum(f.satisfaction+f.clarity+f.usefulness) total
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
          GROUP BY f.session_id`,
         ...q.args,
       );
-      const open = totals.filter((r: any) => levelOf(Math.round((Number(r.total) / (3 * Number(r.n))) * 10) / 10) === "flag").length;
+      const open = totals.filter((r: any) => levelFor(Math.round((Number(r.total) / (3 * Number(r.n))) * 10) / 10, Number(r.n)) === "flag").length;
       return Response.json({ open, handles: can(u.roles, handlers) }, noStore);
     }
 
@@ -104,8 +105,9 @@ export async function POST(req: Request) {
       ...q.args,
     ).first();
     ensure(session, "Session not found.");
-    const score = scoreOf(await all("SELECT satisfaction,clarity,usefulness FROM session_feedback WHERE session_id=?", session.id));
-    ensure(levelOf(score) === "flag", "Only a session rated below 3 out of 5 is a flag to handle.");
+    const given = await all("SELECT satisfaction,clarity,usefulness FROM session_feedback WHERE session_id=?", session.id);
+    const score = scoreOf(given as any);
+    ensure(levelFor(score, given.length) === "flag", "Only a session rated below 3 out of 5 by at least three students is a flag to handle.");
     ensure(!(await stmt("SELECT session_id FROM feedback_flags WHERE session_id=?", session.id).first()), "Someone has already handled this flag.");
     const note = String(x.note || "").trim();
     ensure(note.length >= 5 && note.length <= 2000, "Write what was done, in 5 to 2,000 characters.");

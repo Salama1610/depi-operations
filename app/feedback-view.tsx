@@ -4,8 +4,8 @@
 // (see lib/domain/feedback.ts for the scoring rule and app/api/feedback for who
 // sees what). Three modes: Total (the overall picture and its trend), Weekly
 // (one block per week, coach by coach) and By student (each student's
-// responses). Red flags, sessions rated below 3 out of 5, lead the page; Coach
-// Operations records what was done about each one. Coach Operations and Project
+// responses). Red flags, sessions rated below 3 out of 5 by at least three
+// students, lead the page; Coach Operations records what was done about each one. Coach Operations and Project
 // Operations also see the quality team's note on each session it reviewed.
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchableSelect } from "@/components/searchable-select";
-import { levelOf, openFlags, scoreOf, sessionSummaries, totals, trendByWeek, weeklyBlocks } from "@/lib/domain/feedback";
+import { isFlag, levelFor, levelOf, minFlagResponses, openFlags, scoreOf, sessionSummaries, tooFewToFlag, totals, trendByWeek, weeklyBlocks } from "@/lib/domain/feedback";
 import { GroupId, groupLabel } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -39,16 +39,22 @@ function useDay() {
   return (value: string) => rememberedDay(value, tag);
 }
 
-/** A score with its colour, icon and word: never colour alone. */
-export function FeedbackScore({ score }: { score: number | null | undefined }) {
+/**
+ * A score with its colour, icon and word: never colour alone. Where the score
+ * is a session's, a week's or a coach's average, pass how many responses it
+ * came from: below 3 from fewer than three answers is orange, not a red flag
+ * (25 December 2026), and hovering says why.
+ */
+export function FeedbackScore({ score, responses }: { score: number | null | undefined; responses?: number }) {
   const t = useT();
-  const level = levelOf(score ?? null);
+  const tooFew = responses !== undefined && tooFewToFlag(score ?? null, responses);
+  const level = responses === undefined ? levelOf(score ?? null) : levelFor(score ?? null, responses);
   if (score === null || score === undefined || !level) return <span className="cue is-info">—</span>;
   const tone = level === "good" ? "is-ok" : level === "watch" ? "is-warn" : "is-bad";
   const Icon = level === "good" ? CheckCircle2 : level === "watch" ? AlertTriangle : Flag;
   const word = level === "good" ? t("Good") : level === "watch" ? t("Watch") : t("Red flag");
   return (
-    <span className={"cue feedback-score " + tone} title={word}>
+    <span className={"cue feedback-score " + tone} title={tooFew ? t("Below 3, but from fewer than {v0} answers: too few to flag", { v0: minFlagResponses }) : word}>
       <Icon size={13} aria-hidden="true" />
       {score.toFixed(1)}
       <span className="feedback-score-word">{word}</span>
@@ -505,7 +511,7 @@ function HandleDialog({ target, responses, onClose, onDone }: { target: Row | nu
         {target && (
           <form className="feedback-handle" onSubmit={submit}>
             <div className="feedback-handle-score">
-              <FeedbackScore score={target.score} />
+              <FeedbackScore score={target.score} responses={target.responses} />
               <span>{t("{v0} ratings", { v0: target.responses })}</span>
             </div>
             <ul className="feedback-handle-list">
@@ -604,7 +610,8 @@ export function FeedbackView() {
   const trend = trendByWeek(summaries, rows as any);
   const blocks = weeklyBlocks(summaries, rows as any, handledIds);
   const open = openFlags(summaries, handledIds);
-  const flagged = summaries.filter((s) => s.level === "flag");
+  // A flag someone already recorded stays listed, even with too few answers.
+  const flagged = summaries.filter((s) => isFlag(s, handledIds));
   const handles = Boolean(data?.handles);
   const detail = (s: Row) => ({ ...s, ...sessionById.get(s.session_id) });
 
@@ -632,10 +639,10 @@ export function FeedbackView() {
         <TableCell><span>{day(s.starts_at)}<small className="table-subline"><GroupId id={s.group_id} /> · {t("Week {v0}", { v0: s.week })}</small></span></TableCell>
         <TableCell>{coachName(s.coach_id)}</TableCell>
         <TableCell>{s.responses}</TableCell>
-        <TableCell><FeedbackScore score={s.score} /></TableCell>
+        <TableCell><FeedbackScore score={s.score} responses={s.responses} /></TableCell>
         <TableCell>
-          {s.level !== "flag" ? (
-            "—"
+          {!isFlag(s as any, handledIds) ? (
+            s.too_few ? <small className="table-subline">{t("Too few answers to flag")}</small> : "—"
           ) : done ? (
             <span className="feedback-handled">
               {t("Handled by {v0}, {v1}", { v0: done.handled_by_name || done.handled_by, v1: day(done.handled_at) })}
@@ -713,7 +720,7 @@ export function FeedbackView() {
             <h2><Flag size={18} aria-hidden="true" /> {t("Red flags")}</h2>
             <span className={"cue " + (open.length ? "is-bad" : "is-ok")}>{t("{v0} open", { v0: open.length })}</span>
           </div>
-          <p className="footnote">{t("A session whose students rated it below 3 out of 5. It stays open until Coach Operations records what was done.")}</p>
+          <p className="footnote">{t("A session that at least {v0} students rated, below 3 out of 5 on average. It stays open until Coach Operations records what was done.", { v0: minFlagResponses })}</p>
           {sessionTable([...open, ...flagged.filter((s) => handledIds.has(s.session_id))])}
         </section>
       )}
@@ -731,7 +738,7 @@ export function FeedbackView() {
           ) : (
             <>
               <div className="mini-stats">
-                <span><strong><FeedbackScore score={overall.score} /></strong>{t("Overall average")}</span>
+                <span><strong><FeedbackScore score={overall.score} responses={overall.responses} /></strong>{t("Overall average")}</span>
                 <span><strong>{overall.responses}</strong>{t("Ratings")}</span>
                 <span><strong>{summaries.length}</strong>{t("Sessions rated")}</span>
                 <span><strong>{open.length}</strong>{t("Red flags open")}</span>
@@ -751,9 +758,9 @@ export function FeedbackView() {
                 </section>
               </div>
               <div className="mini-stats">
-                <span><strong><FeedbackScore score={overall.satisfaction} /></strong>{t("Satisfaction")}</span>
-                <span><strong><FeedbackScore score={overall.clarity} /></strong>{t("Coach's clarity")}</span>
-                <span><strong><FeedbackScore score={overall.usefulness} /></strong>{t("Mentorship usefulness")}</span>
+                <span><strong><FeedbackScore score={overall.satisfaction} responses={overall.responses} /></strong>{t("Satisfaction")}</span>
+                <span><strong><FeedbackScore score={overall.clarity} responses={overall.responses} /></strong>{t("Coach's clarity")}</span>
+                <span><strong><FeedbackScore score={overall.usefulness} responses={overall.responses} /></strong>{t("Mentorship usefulness")}</span>
               </div>
               <section className="panel">
                 <div className="panel-heading"><h2>{t("Rated sessions")}</h2></div>
@@ -812,7 +819,7 @@ export function FeedbackView() {
               <div className="panel-heading">
                 <h2>{t("Week {v0}", { v0: block.week })}</h2>
                 <span className="feedback-week-summary">
-                  <FeedbackScore score={block.score} />
+                  <FeedbackScore score={block.score} responses={block.responses} />
                   <span>{t("{v0} ratings", { v0: block.responses })}</span>
                   <span className={"cue " + (block.open_flags ? "is-bad" : block.flags ? "is-ok" : "is-info")}>
                     {block.flags ? t("{v0} flags · {v1} open", { v0: block.flags, v1: block.open_flags }) : t("No flags")}
@@ -836,7 +843,7 @@ export function FeedbackView() {
                         <TableCell>{coachName(c.coach_id)}</TableCell>
                         <TableCell>{c.sessions}</TableCell>
                         <TableCell>{c.responses}</TableCell>
-                        <TableCell><FeedbackScore score={c.score} /></TableCell>
+                        <TableCell><FeedbackScore score={c.score} responses={c.responses} /></TableCell>
                         <TableCell>{c.flags ? <span className={"cue " + (c.open_flags ? "is-bad" : "is-ok")}>{t("{v0} flags · {v1} open", { v0: c.flags, v1: c.open_flags })}</span> : "—"}</TableCell>
                       </TableRow>
                     ))}

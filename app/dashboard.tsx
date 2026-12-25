@@ -18,7 +18,8 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { rememberDates } from "@/lib/workspace-index";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { scoreOf } from "@/lib/domain/feedback";
+import { levelFor, minFlagResponses, scoreOf } from "@/lib/domain/feedback";
+import { kpiTone, percentLevel } from "@/lib/domain/levels";
 
 type Row = Record<string, any>;
 
@@ -76,6 +77,10 @@ const actionNames: Record<string, string> = {
 };
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 const rate = (a: number, b: number) => { const p = pct(a, b); return p === null ? "—" : p + "%"; };
+// A percentage's colour, by the app's one pair of cut-offs: 80 and 60
+// (lib/domain/levels.ts, 25 December 2026). With nothing to divide by there is
+// no figure, so the tile has no colour instead of a good or a bad one.
+const pctTone = (p: number | null) => kpiTone[percentLevel(p)];
 
 const formatNumber = (ar: boolean, v: number | null | undefined, digits = 0) =>
   v === null || v === undefined || Number.isNaN(v) ? "—" : Number(v).toLocaleString(ar ? "ar-EG-u-nu-latn" : "en-GB", { maximumFractionDigits: digits });
@@ -304,14 +309,20 @@ export function Dashboard() {
     .filter((m) => m.groups > 0)
     .sort((a, b) => b.students - a.students || String(a.name).localeCompare(String(b.name)));
   // The same rule as the feedback screens: a session's score is the average of
-  // all its ratings; below 3 it is a red flag, open until someone handles it.
+  // all its ratings; below 3 from at least three answers it is a red flag, open
+  // until someone handles it. A flag someone already recorded stays counted.
   const avgFeedback = scoreOf(feedback as any);
   const sessionRows = new Map<string, Row[]>();
   for (const x of feedback) sessionRows.set(x.session_id, [...(sessionRows.get(x.session_id) || []), x]);
   const sessionScores = new Map([...sessionRows.entries()].map(([id, rows]) => [id, scoreOf(rows as any)]));
   const ratedHeld = held.filter((s) => sessionScores.has(s.id)).length;
-  const flagged = [...sessionScores.entries()].filter(([, score]) => score !== null && score < 3).map(([id]) => id);
   const handled = new Set(flags.map((x: Row) => x.session_id));
+  const flagged = [...sessionScores.entries()]
+    .filter(([id, score]) => {
+      const answers = (sessionRows.get(id) || []).length;
+      return levelFor(score, answers) === "flag" || (levelFor(score, minFlagResponses) === "flag" && handled.has(id));
+    })
+    .map(([id]) => id);
   const openFlags = flagged.filter((id) => !handled.has(id));
   const accounts: Row[] = data?.accounts || [];
   const topups = ledger.filter((e) => Number(e.delta) > 0 && !/^Opening/.test(e.reason || "")).reduce((n, e) => n + Number(e.delta), 0);
@@ -544,10 +555,10 @@ export function Dashboard() {
         <TabsContent value="overview">
           <div className="dash-kpis">
             <Kpi label={t("Active students")} value={num(active.length)} sub={t("{v0} groups", { v0: num(groups.length) })} />
-            <Kpi label={t("Contacted in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} tone={(pct(contactedIds.size, active.length) ?? 0) >= 80 ? "good" : (pct(contactedIds.size, active.length) ?? 0) >= 50 ? "warn" : "bad"} />
+            <Kpi label={t("Contacted in the period")} value={rate(contactedIds.size, active.length)} sub={t("{v0} of {v1}", { v0: num(contactedIds.size), v1: num(active.length) })} tone={pctTone(pct(contactedIds.size, active.length))} />
             <Kpi label={t("Sessions held")} value={num(held.length)} sub={t("{v0} scheduled in the period", { v0: num(sessions.length) })} />
-            <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} sub={t("{v0} marks", { v0: num(attendance.length) })} tone={(pct(present, attendance.length) ?? 100) >= 80 ? "good" : (pct(present, attendance.length) ?? 0) >= 60 ? "warn" : "bad"} />
-            <Kpi label={t("Next 48 hours confirmed")} value={rate(upcoming.filter(bothConfirmed).length, upcoming.length)} sub={t("{v0} of {v1} sessions", { v0: num(upcoming.filter(bothConfirmed).length), v1: num(upcoming.length) })} tone={(pct(upcoming.filter(bothConfirmed).length, upcoming.length) ?? 100) >= 90 ? "good" : "warn"} />
+            <Kpi label={t("Attendance rate")} value={rate(present, attendance.length)} sub={t("{v0} marks", { v0: num(attendance.length) })} tone={pctTone(pct(present, attendance.length))} />
+            <Kpi label={t("Next 48 hours confirmed")} value={rate(upcoming.filter(bothConfirmed).length, upcoming.length)} sub={t("{v0} of {v1} sessions", { v0: num(upcoming.filter(bothConfirmed).length), v1: num(upcoming.length) })} tone={pctTone(pct(upcoming.filter(bothConfirmed).length, upcoming.length))} />
             <Kpi label={t("Overdue actions")} value={num(overdueTasks.length)} sub={t("{v0} open", { v0: num(openTasks.length) })} tone={overdueTasks.length ? "bad" : "good"} />
             <Kpi label={t("Open cases")} value={num(openCases.length)} />
             <Kpi label={t("Service links approved")} value={num(linkCounts.approved)} sub={t("{v0} waiting · {v1} rejected", { v0: num(linkCounts.pending), v1: num(linkCounts.rejected) })} />

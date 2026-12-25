@@ -35,6 +35,7 @@ import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
+import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { roundReportRoles } from "@/lib/domain/round-report";
 import { roundPaymentRoles } from "@/lib/domain/round-payments";
@@ -406,26 +407,21 @@ const shownStatus: Record<string, string> = { Locked: "Approved", Lock: "Approve
 function Cue({ tone, children, title }: { tone: "ok" | "warn" | "bad" | "info"; children: React.ReactNode; title?: string }) {
   return <span className={"cue is-" + tone} title={title}>{children}</span>;
 }
-/** A percentage: 80% and up is good, 60-79% to watch, below 60% a problem. */
-const rateTone = (pct: number | null) => (pct === null ? "info" : pct >= 80 ? "ok" : pct >= 60 ? "warn" : "bad");
+/**
+ * A percentage: 80% and up is good, 60-79% to watch, below 60% a problem.
+ * The cut-offs are the app's one pair (lib/domain/levels.ts, 25 December 2026).
+ */
+const rateTone = (pct: number | null) => cueTone[percentLevel(pct)];
 /** A 1-5 rating average: 4 and up is good, 3 to 3.9 to watch, below 3 a problem. */
 const pctOf = (a: number, b: number) => (b ? Math.round((100 * a) / b) : null);
 
+// The colour comes from the app's one table of statuses (lib/domain/levels.ts,
+// 25 December 2026), by the stored value. It used to come from English words
+// found inside the value, which made "Non-Graduate Closed" green.
 function Badge({ value }: { value: any }) {
   const t = useT();
   return (
-    <span
-      className={
-        "badge " +
-        (/Critical|Rejected|Overdue|Blocked|S1|S2|Unresponsive|Access Issue|Revoked/.test(value)
-          ? "red"
-          : /Risk|Pending|Submitted|Review|Waiting|Delayed|Funding|Cooldown|Reserved/.test(value)
-            ? "amber"
-            : /Accepted|Graduat|Complete|Available|Present|On Track/.test(value)
-              ? "green"
-              : "neutral")
-      }
-    >
+    <span className={"badge " + badgeColour[statusLevel(value)]}>
       {typeof value === "string" ? t(shownStatus[value] || value) : value}
     </span>
   );
@@ -6312,6 +6308,8 @@ See you there!`,
                 <div>
                   <small>{t("Engagement")}</small>
                   <Badge value={selectedStudent.engagement} />
+                  {/* Engagement and the risk status below use the same words; each says where it comes from (25 December 2026). */}
+                  <small style={{ marginBlockStart: 6, marginBlockEnd: 0 }}>{t("Set by the supervisor")}</small>
                 </div>
                 <div>
                   <small>{t("Coaching")}</small>
@@ -6410,6 +6408,7 @@ See you there!`,
                       <strong>
                         {t("System recommendation:")}{" "}{t(selectedStudent.risk.status)}
                       </strong>
+                      <small style={{ display: "block", marginBlockStart: 3 }}>{t("Worked out from attendance, contact and progress")}</small>
                       <p>
                         {selectedStudent.risk.reasons.map(riskReason).join(" · ") ||
                           t("No active risk triggers")}

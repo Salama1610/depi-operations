@@ -1,5 +1,6 @@
 "use client";
 import { dataTransferRoles } from "@/lib/domain/rules";
+import { taskPriorities } from "@/lib/domain/levels";
 import { useT } from "@/lib/i18n/context";
 
 import { useEffect, useMemo, useState } from "react";
@@ -1233,7 +1234,8 @@ export function ProgramFlow() {
                 {field("title", t("Task title"))}
                 {select("owner", "Task owner", staff.map((s) => ({ value: s.id, label: s.name })))}
                 {field("due", t("Due at"), "datetime-local")}
-                {select("priority", "Priority", ["Normal", "High", "Critical"])}
+                {/* The same three as the task form (25 December 2026); this one offered "Critical" in place of "Urgent". */}
+                {select("priority", "Priority", [...taskPriorities])}
                 {field("reason", t("Bulk task reason"))}
               </>
             )}

@@ -11,6 +11,7 @@ import { safeHref } from "@/lib/safe-href";
 import { AlertTriangle, CalendarDays, Check, Clock3, ExternalLink, MessageCircle, UserCog } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { graduateSplit } from "@/lib/domain/portal-figures";
+import { badgeColour, percentCutoffs, percentLevel } from "@/lib/domain/levels";
 import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -45,8 +46,11 @@ const DAY = 86400000;
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "numeric", hour12: true, minute: "2-digit", timeZone: "Africa/Cairo" });
 const pct = (part: number, whole: number) => (whole ? Math.round((100 * part) / whole) : null);
-const tone = (value: number | null, good = 85, fair = 65) =>
-  value === null ? "neutral" : value >= good ? "green" : value >= fair ? "amber" : "red";
+// A percentage's colour. The cut-offs are the app's one pair, 80 and 60
+// (lib/domain/levels.ts, 25 December 2026); these cards used 85 and 65 before.
+// A figure with a reason to differ passes its own.
+const tone = (value: number | null, good: number = percentCutoffs.ok, fair: number = percentCutoffs.watch) =>
+  badgeColour[percentLevel(value, { ok: good, watch: fair })];
 const ended = (s: Row) => s.status !== "Cancelled" && sessionEnded(s as any);
 
 /** A KPI card: the figure, its word, and what it measures. */
@@ -136,6 +140,8 @@ function CoordinatorToday({ ctx }: { ctx: TodayContext }) {
       <div className="kpi-grid">
         <Kpi label={t("Same-day attendance")} value={k.sameDay} />
         <Kpi label={t("Reviews within 48 hours")} value={k.reviews48} />
+        {/* Their own cut-offs, on purpose: a record is either complete or it is not, so accuracy
+            is held to 95 and 85; graduation builds up over the round, so 60 and 30 is already good going. */}
         <Kpi label={t("Data accuracy")} value={k.accuracy} good={95} fair={85} />
         <Kpi label={t("Graduation progress")} value={k.graduation} good={60} fair={30} note={[t("{v0} of {v1}", { v0: k.graduated, v1: k.students }), graduateSplit(t, k.graduated, k.byTrack)].filter(Boolean).join(" · ")} />
       </div>
