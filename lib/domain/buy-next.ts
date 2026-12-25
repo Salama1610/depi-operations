@@ -9,12 +9,18 @@
 // order could not be paid. These three lists are worked out from what is
 // already recorded. They change nothing.
 //
+// The rule for "Ready to buy" (25 December 2026, after review): it is said only when a
+// purchase there is clearly right. When the records cannot tell, the line says
+// what is missing instead (no approved service on the place, marked in use with
+// no order recorded, the account needs a top-up, the demo does not record
+// orders), and the student is listed as something to sort out first.
+//
 // Pure on purpose: plain rows in, plain rows out, no database and no React, so
 // /api/buy-next, the panel and tests/buy-next.test.mjs read the same rules.
 // Which rows a person is given is the route's business (the Client accounts
 // tab's own rules); this file decides only what the rows mean.
 
-import { buysServices } from "./service-links.ts";
+import { buysServices, requiredServicePlatforms } from "./service-links.ts";
 import { buyNextLevels, type Level } from "./levels.ts";
 
 /** The goal: three approved gigs on the portal, as every screen counts them (portalGraduation). */
@@ -38,11 +44,14 @@ export const MIN_PRICED_ORDERS = 3;
 
 /**
  * An order's steps, as /api/operations moves them (account_order_status):
- * Buy (bought, the student has not started), In Progress, Done (the POH still
- * to upload), then Proof Uploaded, which is finished; or Cancelled. The first
- * three are open.
+ * Buy (bought, the student has not started), In Progress, Done (the
+ * marketplace work is finished, the POH still to upload), then Proof
+ * Uploaded, which is finished; or Cancelled. The first three are open.
  */
 export const openOrderStatuses: readonly string[] = ["Buy", "In Progress", "Done"];
+/** The open orders whose marketplace work is still going on. */
+const inFlightStatuses: readonly string[] = ["Buy", "In Progress"];
+export const DONE = "Done";
 export const FINISHED = "Proof Uploaded";
 export const CANCELLED = "Cancelled";
 
@@ -54,11 +63,24 @@ export const CANCELLED = "Cancelled";
 export const usableAccountStatuses: readonly string[] = ["Available", "Assigned"];
 /** What a coordinator says about an account that cannot be used (accounts.coordinator_state). */
 const brokenStates = ["Does not work", "Needs a new account"];
+/**
+ * The coordinator's word that the account is being used. With no order
+ * recorded on the place, an order may simply not be recorded yet
+ * (releaseUnusedPlace in lib/service-followup reads it the same way), so the
+ * place is not offered for a purchase.
+ */
+export const IN_USE = "In use";
 /** Accounts that are off the system or never given out again: no credit warning for them. */
 const shelvedStatuses = ["Retired", "Locked"];
+/** The lifecycles of a student who is still in the programme; an open order of anyone else waits for nobody. */
+const enrolledLifecycles = ["Active", "Paused"];
 
-/** One plain-language line: an English key the screen translates, with its values. */
-export type Step = { text: string; values?: Record<string, string | number> };
+/**
+ * One plain-language line: an English key the screen translates, with its
+ * values. `translate` names the values that are English keys themselves (a
+ * lifecycle), which the screen translates too.
+ */
+export type Step = { text: string; values?: Record<string, string | number>; translate?: string[] };
 /** The line in English with its values filled in, for tests and logs. */
 export const stepText = (step: Step) => step.text.replace(/\{(\w+)\}/g, (_, key) => String(step.values?.[key] ?? ""));
 
@@ -70,6 +92,10 @@ export const stepLines = [
   "No account place: needs one first",
   "Has a place on {v0}, no order yet",
   "Has a place on {v0}, its last order was cancelled",
+  "Has a place on {v0}, but no approved service on it yet",
+  "Has a place on {v0}, but the account needs a top-up first",
+  "Has a place on {v0}: the demo does not record orders",
+  "Marked in use on {v0}, no order recorded",
   "Waiting on an order placed today",
   "Waiting on an order placed yesterday",
   "Waiting on an order placed {v0} days ago",
@@ -82,6 +108,7 @@ export const stepLines = [
   "Bought, the student has not started",
   "In progress: waiting for the student to deliver",
   "Waiting for the coordinator's proof",
+  "The student is no longer active ({v0})",
   "Usually {v0} on this account (median of {v1} orders)",
   "Usually {v0} on {v1} (median of {v2} orders)",
   "No prices recorded to compare with: listed because no credit is left",
@@ -113,11 +140,12 @@ export type BuyNextAccount = {
   credits?: Value;
   pending_credits?: Value;
   coordinator_state?: Value;
-  /** The account's first student, when this person may see them. */
+  /** The account's first student, when this person may see them, and the service it buys from them. */
   student_id?: Value;
+  service_link_id?: Value;
   linked_at?: Value;
-  /** The second student whose service it buys, when this person may see them. */
-  second?: { student_id?: Value } | null;
+  /** The second student whose service it buys, when this person may see them, and that service. */
+  second?: { student_id?: Value; service_link_id?: Value } | null;
 };
 
 export type BuyNextOrder = {
@@ -128,12 +156,23 @@ export type BuyNextOrder = {
   amount?: Value;
   created_at?: Value;
   updated_at?: Value;
+  done_at?: Value;
   proof_at?: Value;
   coordinator?: Value;
   student_name?: Value;
+  /** The student's lifecycle (students.lifecycle), for the stuck list. */
+  student_lifecycle?: Value;
   group_id?: Value;
   account_label?: Value;
   account_platform?: Value;
+};
+
+/** A service link on a place: whose it is and whether our quality team approved it. */
+export type BuyNextService = {
+  id: Value;
+  student_id?: Value;
+  qc_status?: Value;
+  platform?: Value;
 };
 
 const DAY = 86_400_000;
@@ -156,6 +195,17 @@ const isOpen = (o: BuyNextOrder) => openOrderStatuses.includes(o.status);
 const priced = (o: BuyNextOrder) => o.status !== CANCELLED && text(o.amount).trim() !== "" && number(o.amount) > 0;
 const money = (v: number) => "$" + String(cents(v));
 
+/**
+ * When an order's work was finished: a Done order when the marketplace work
+ * was (done_at), a Proof Uploaded one when its POH was (proof_at); the last
+ * change when the time was not kept. Null for an order still in flight.
+ */
+function finishedAt(o: BuyNextOrder) {
+  if (o.status === DONE) return time(o.done_at) ?? time(o.updated_at);
+  if (o.status === FINISHED) return time(o.proof_at) ?? time(o.updated_at);
+  return null;
+}
+
 /** The middle value; for an even count, halfway between the two middle ones. */
 export function median(values: readonly number[]) {
   if (!values.length) return null;
@@ -169,12 +219,22 @@ export function usableAccount(a: BuyNextAccount) {
   return usableAccountStatuses.includes(text(a.status)) && !brokenStates.includes(text(a.coordinator_state));
 }
 
-type Place = { account: BuyNextAccount; orders: BuyNextOrder[] };
+/**
+ * A service a client account may buy: approved by our quality team (Locked)
+ * on Kafiil or Nafezly, the marketplaces the accounts are on. The same notion
+ * the rest of the app buys by: linkAccountKey and assignAccountPlace give an
+ * account only to such a service, and approved_services counts them.
+ */
+export function approvedForBuying(link: BuyNextService | null | undefined) {
+  return Boolean(link) && text(link!.qc_status) === "Locked" && (requiredServicePlatforms as readonly string[]).includes(text(link!.platform));
+}
+
+type Place = { account: BuyNextAccount; studentId: string; serviceId: string; orders: BuyNextOrder[] };
 
 /**
- * Each student's places: an account whose first or second student they are.
- * A retired account is off the system and is no place (studentAccountsSql in
- * lib/service-followup counts the same way).
+ * Each student's places: an account whose first or second student they are,
+ * with the service it buys from them. A retired account is off the system and
+ * is no place (studentAccountsSql in lib/service-followup counts the same way).
  */
 function placesByStudent(accounts: readonly BuyNextAccount[], orders: readonly BuyNextOrder[]) {
   const ordersAt = new Map<string, BuyNextOrder[]>();
@@ -185,18 +245,29 @@ function placesByStudent(accounts: readonly BuyNextAccount[], orders: readonly B
   const places = new Map<string, Place[]>();
   for (const a of accounts) {
     if (text(a.status) === "Retired") continue;
-    for (const sid of [text(a.student_id), text(a.second?.student_id)]) {
+    const seats: [string, string][] = [
+      [text(a.student_id), text(a.service_link_id)],
+      [text(a.second?.student_id), text(a.second?.service_link_id)],
+    ];
+    for (const [sid, serviceId] of seats) {
       if (!sid) continue;
       const list = places.get(sid) || [];
       if (list.some((p) => p.account.id === a.id)) continue;
-      list.push({ account: a, orders: ordersAt.get(a.id + "|" + sid) || [] });
+      list.push({ account: a, studentId: sid, serviceId, orders: ordersAt.get(a.id + "|" + sid) || [] });
       places.set(sid, list);
     }
   }
   return places;
 }
 
-export type QueueStage = "buy" | "needs-place" | "waiting";
+export type QueueStage = "buy" | "check" | "needs-place" | "waiting";
+
+/**
+ * Where one place stands: used (an order on it that is not cancelled), not
+ * usable now (the account's state), marked in use with no order recorded, no
+ * approved service on it, the account needs a top-up, or free to buy on.
+ */
+export type PlaceState = "used" | "unusable" | "in-use" | "no-service" | "top-up" | "free";
 
 export type QueueRow = {
   student_id: string;
@@ -208,11 +279,11 @@ export type QueueRow = {
   /** Approved gigs still missing to reach three. */
   needed: number;
   open_orders: number;
-  places: { account_id: string; account_label: string; platform: string; status: string; usable: boolean; orders: number; open: number }[];
+  places: { account_id: string; account_label: string; platform: string; status: string; usable: boolean; state: PlaceState; orders: number; open: number }[];
   stage: QueueStage;
   level: Level;
   step: Step;
-  /** The account the next order goes on, when there is one to use. */
+  /** The account the next order goes on, when there is one to buy on now. */
   next_account_id: string | null;
   next_account_label: string | null;
   /** The last order (not a cancelled one), or failing that when the first place was given. */
@@ -226,6 +297,12 @@ function waitingLine(days: number | null): Step {
   return { text: "Waiting on an order placed {v0} days ago", values: { v0: days } };
 }
 
+const placeLines: Record<"in-use" | "top-up" | "no-service", string> = {
+  "in-use": "Marked in use on {v0}, no order recorded",
+  "top-up": "Has a place on {v0}, but the account needs a top-up first",
+  "no-service": "Has a place on {v0}, but no approved service on it yet",
+};
+
 /**
  * The queue: the students who are not at three approved gigs yet, closest to
  * three first (two approved, then one, then none), and in each of those the
@@ -237,30 +314,52 @@ function waitingLine(days: number | null): Step {
  * graduated (the portal's Final Status, or the Management & ERP track), been
  * revoked or withdrawn is not active or is graduated, and gets nothing more.
  *
- * What counts as on its way: the gigs pending on the portal, the open orders,
- * and an order finished after the gigs sheet in use was uploaded (the sheet
- * cannot show it yet). When those already cover the gigs still missing, the
- * student is waiting, not to buy for. Otherwise the next order goes on a place
- * that can be used and has no order yet, or only cancelled ones: a place
- * buys once, and a place with an order is never suggested again (nor moved:
- * only a place with no order, or a cancelled one, may move).
+ * What counts as on its way: the gigs pending on the portal, the orders whose
+ * marketplace work is still going on (Buy, In Progress), and an order whose
+ * work is finished (Done, or Proof Uploaded) after the gigs sheet in use was
+ * uploaded. An order and a portal gig cannot be linked (neither records the
+ * other), so this is the conservative reading: an order finished before the
+ * sheet in use is taken to be on that sheet already, approved, pending or
+ * rejected, and is not counted a second time; one finished after it cannot be
+ * on the sheet yet. When those already cover the gigs still missing, the
+ * student is waiting, not to buy for.
+ *
+ * Otherwise the next order goes on a free place: usable, no order on it yet or
+ * only cancelled ones (a place buys once; only a place with no order, or a
+ * cancelled one, may move), an approved service on it, not marked in use, and
+ * its account not on the low-credit list. A place marked in use with no order
+ * recorded may hold an order nobody recorded: when such places could cover
+ * what is missing, nothing is offered until it is settled. With no free place,
+ * the line says what the nearest place lacks.
+ *
+ * `ordersRecorded` is false for a demo sign-in: /api/operations does not take
+ * an order from the demo (demoActions), so the line says so instead of asking
+ * for one.
  */
 export function buyQueue({
   students,
   accounts,
   orders,
+  services = [],
   gigsSheetAt = null,
   now = Date.now(),
+  ordersRecorded = true,
 }: {
   students: readonly BuyNextStudent[];
   accounts: readonly BuyNextAccount[];
   orders: readonly BuyNextOrder[];
+  /** The service links on the places (id, student, QC status, platform). */
+  services?: readonly BuyNextService[];
   gigsSheetAt?: Value;
   now?: number;
+  ordersRecorded?: boolean;
 }): QueueRow[] {
   const places = placesByStudent(accounts, orders);
   const ordersOf = new Map<string, BuyNextOrder[]>();
   for (const o of orders) ordersOf.set(o.student_id, [...(ordersOf.get(o.student_id) || []), o]);
+  const serviceById = new Map(services.map((l) => [text(l.id), l]));
+  // The low-credit list of the same rows: an account on it is never offered for a purchase at the same time.
+  const low = new Set(lowCredit(accounts, orders).accounts.map((a) => a.account_id));
   const sheetAt = time(gigsSheetAt);
   const rows: (QueueRow & { rank: number; since: number | null })[] = [];
   for (const s of students) {
@@ -274,22 +373,38 @@ export function buyQueue({
     if (!held.length && !mayGetPlace) continue;
 
     const mine = ordersOf.get(id) || [];
-    const open = mine.filter(isOpen).sort((a, b) => text(a.created_at).localeCompare(text(b.created_at)));
-    const justFinished = mine.filter((o) => {
-      if (o.status !== FINISHED) return false;
-      const at = time(o.proof_at) ?? time(o.updated_at);
+    const open = mine.filter(isOpen);
+    const inFlight = mine.filter((o) => inFlightStatuses.includes(o.status)).sort((a, b) => text(a.created_at).localeCompare(text(b.created_at)));
+    const finishedSinceSheet = mine.filter((o) => {
+      if (o.status !== DONE && o.status !== FINISHED) return false;
+      const at = finishedAt(o);
       return sheetAt === null || at === null || at > sheetAt;
     });
     const pending = Math.max(0, number(s.pending));
     const needed = GIG_GOAL - approved;
-    const onItsWay = pending + open.length + justFinished.length;
+    const onItsWay = pending + inFlight.length + finishedSinceSheet.length;
 
     const view = held
       .map((p) => {
         const kept = p.orders.filter((o) => o.status !== CANCELLED);
+        const usable = usableAccount(p.account);
+        const service = p.serviceId ? serviceById.get(p.serviceId) : undefined;
+        const approvedService = approvedForBuying(service) && text(service?.student_id) === p.studentId;
+        const state: PlaceState = kept.length
+          ? "used"
+          : !usable
+            ? "unusable"
+            : text(p.account.coordinator_state) === IN_USE
+              ? "in-use"
+              : !approvedService
+                ? "no-service"
+                : low.has(p.account.id)
+                  ? "top-up"
+                  : "free";
         return {
           place: p,
-          usable: usableAccount(p.account),
+          usable,
+          state,
           kept: kept.length,
           open: p.orders.filter(isOpen).length,
           cancelled: p.orders.length - kept.length,
@@ -300,27 +415,42 @@ export function buyQueue({
     let stage: QueueStage;
     let step: Step;
     let next: BuyNextAccount | null = null;
+    const labelOf = (v: (typeof view)[number]) => text(v.place.account.label);
     if (onItsWay >= needed) {
       stage = "waiting";
-      if (open.length) step = waitingLine(daysSince(open[0].created_at, now));
-      else if (justFinished.length) step = { text: "Waiting for a finished order to show on the portal" };
+      if (inFlight.length) step = waitingLine(daysSince(inFlight[0].created_at, now));
+      else if (finishedSinceSheet.length) step = { text: "Waiting for a finished order to show on the portal" };
       else step = pending === 1 ? { text: "Waiting on a gig pending on the portal" } : { text: "Waiting on {v0} gigs pending on the portal", values: { v0: pending } };
     } else {
+      const inUse = view.filter((v) => v.state === "in-use");
       // Never ordered first, then the ones whose orders were all cancelled.
-      const free = view.filter((v) => v.usable && v.kept === 0).sort((a, b) => a.cancelled - b.cancelled);
-      const unusable = view.find((v) => !v.usable && v.kept === 0);
-      if (free.length) {
+      const free = view.filter((v) => v.state === "free").sort((a, b) => a.cancelled - b.cancelled);
+      // The nearest a place comes to being free, when none is: only an unrecorded order, only credit, then a service.
+      const nearest = ["in-use", "top-up", "no-service"].map((state) => view.find((v) => v.state === state)).find(Boolean);
+      const unusable = view.find((v) => v.state === "unusable");
+      if (inUse.length && onItsWay + inUse.length >= needed) {
+        // The places marked in use may already hold the orders that are missing.
+        stage = "check";
+        step = { text: placeLines["in-use"], values: { v0: labelOf(inUse[0]) } };
+      } else if (free.length) {
         stage = "buy";
-        next = free[0].place.account;
-        step = free[0].cancelled
-          ? { text: "Has a place on {v0}, its last order was cancelled", values: { v0: text(next.label) } }
-          : { text: "Has a place on {v0}, no order yet", values: { v0: text(next.label) } };
+        const pick = free[0];
+        if (!ordersRecorded) step = { text: "Has a place on {v0}: the demo does not record orders", values: { v0: labelOf(pick) } };
+        else {
+          next = pick.place.account;
+          step = pick.cancelled
+            ? { text: "Has a place on {v0}, its last order was cancelled", values: { v0: labelOf(pick) } }
+            : { text: "Has a place on {v0}, no order yet", values: { v0: labelOf(pick) } };
+        }
+      } else if (nearest) {
+        stage = "check";
+        step = { text: placeLines[nearest.state as keyof typeof placeLines], values: { v0: labelOf(nearest) } };
       } else if (!view.length) {
         stage = "needs-place";
         step = { text: "No account place: needs one first" };
       } else if (unusable) {
         stage = "needs-place";
-        step = { text: "Their place on {v0} cannot be used now: the account needs attention", values: { v0: text(unusable.place.account.label) } };
+        step = { text: "Their place on {v0} cannot be used now: the account needs attention", values: { v0: labelOf(unusable) } };
       } else if (view.length < PLACES_PER_STUDENT) {
         stage = "needs-place";
         step = { text: "Every place they hold is used: needs another place" };
@@ -349,10 +479,11 @@ export function buyQueue({
       open_orders: open.length,
       places: view.map((v) => ({
         account_id: v.place.account.id,
-        account_label: text(v.place.account.label),
+        account_label: labelOf(v),
         platform: text(v.place.account.platform),
         status: text(v.place.account.status),
         usable: v.usable,
+        state: v.state,
         orders: v.kept,
         open: v.open,
       })),
@@ -405,7 +536,9 @@ const waitingFor: Record<string, Step> = {
 /**
  * Open orders that nobody has moved for more than STUCK_AFTER_DAYS days, the
  * oldest first, with what each is waiting for. "Moved" is the order's last
- * change (updated_at): a new status, its price, a note.
+ * change (updated_at): a new status, its price, a note. An open order of a
+ * student who is no longer in the programme (neither Active nor Paused) waits
+ * for nobody, and its line says so.
  */
 export function stuckOrders(orders: readonly BuyNextOrder[], now = Date.now()): StuckRow[] {
   return orders
@@ -413,22 +546,28 @@ export function stuckOrders(orders: readonly BuyNextOrder[], now = Date.now()): 
     .map((o) => ({ o, at: time(o.updated_at) ?? time(o.created_at) }))
     .filter((x): x is { o: BuyNextOrder; at: number } => x.at !== null && now - x.at > STUCK_AFTER_DAYS * DAY)
     .sort((a, b) => a.at - b.at || a.o.id.localeCompare(b.o.id))
-    .map(({ o, at }) => ({
-      order_id: o.id,
-      account_id: o.account_id,
-      account_label: text(o.account_label),
-      platform: text(o.account_platform),
-      student_id: o.student_id,
-      student_name: text(o.student_name),
-      group_id: text(o.group_id),
-      coordinator: text(o.coordinator) || null,
-      status: o.status,
-      created_at: text(o.created_at) || null,
-      updated_at: text(o.updated_at) || null,
-      days: Math.floor((now - at) / DAY),
-      waiting_for: waitingFor[o.status],
-      level: buyNextLevels.stuck,
-    }));
+    .map(({ o, at }) => {
+      const lifecycle = text(o.student_lifecycle);
+      return {
+        order_id: o.id,
+        account_id: o.account_id,
+        account_label: text(o.account_label),
+        platform: text(o.account_platform),
+        student_id: o.student_id,
+        student_name: text(o.student_name),
+        group_id: text(o.group_id),
+        coordinator: text(o.coordinator) || null,
+        status: o.status,
+        created_at: text(o.created_at) || null,
+        updated_at: text(o.updated_at) || null,
+        days: Math.floor((now - at) / DAY),
+        waiting_for:
+          lifecycle && !enrolledLifecycles.includes(lifecycle)
+            ? { text: "The student is no longer active ({v0})", values: { v0: lifecycle }, translate: ["v0"] }
+            : waitingFor[o.status],
+        level: buyNextLevels.stuck,
+      };
+    });
 }
 
 export type LowCreditRow = {
@@ -446,6 +585,12 @@ export type LowCreditRow = {
   priced_orders: number;
   /** How much credit is missing for one usual order. */
   shortfall: number | null;
+  /**
+   * Open orders on the account with no price recorded: their cost has not
+   * come off the credit yet, so the credit shown may already be spoken for.
+   * A count only, as a caution: what they cost is not known.
+   */
+  unpriced_open: number;
   /** The students this person sees on the account. */
   students: number;
   level: Level;
@@ -466,6 +611,7 @@ export function lowCredit(accounts: readonly BuyNextAccount[], orders: readonly 
   const platformOf = new Map(accounts.map((a) => [a.id, text(a.platform)]));
   const byAccount = new Map<string, number[]>();
   const byPlatform = new Map<string, number[]>();
+  const unpricedOpen = new Map<string, number>();
   const kept = orders.filter((o) => o.status !== CANCELLED);
   const withPrice = kept.filter(priced);
   for (const o of withPrice) {
@@ -474,6 +620,7 @@ export function lowCredit(accounts: readonly BuyNextAccount[], orders: readonly 
     const platform = platformOf.get(o.account_id) || text(o.account_platform);
     if (platform) byPlatform.set(platform, [...(byPlatform.get(platform) || []), amount]);
   }
+  for (const o of kept) if (isOpen(o) && !priced(o)) unpricedOpen.set(o.account_id, (unpricedOpen.get(o.account_id) || 0) + 1);
   const rows: LowCreditRow[] = [];
   for (const a of accounts) {
     if (shelvedStatuses.includes(text(a.status))) continue;
@@ -502,6 +649,7 @@ export function lowCredit(accounts: readonly BuyNextAccount[], orders: readonly 
       basis,
       priced_orders: sample.length,
       shortfall: cost === null ? null : cents(Math.max(0, cost - credits)),
+      unpriced_open: unpricedOpen.get(a.id) || 0,
       students: [a.student_id, a.second?.student_id].filter((v) => text(v)).length,
       level: empty ? buyNextLevels["no-credit"] : buyNextLevels["low-credit"],
       step,

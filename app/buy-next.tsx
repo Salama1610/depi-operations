@@ -6,15 +6,15 @@
 // reads. A student's name opens their sheet and an account's email finds it in
 // the account list below, where the order is recorded as today.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { cueTone, type Level } from "@/lib/domain/levels";
 import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
-type Step = { text: string; values?: Record<string, string | number> };
-type Stage = "buy" | "needs-place" | "waiting";
+type Step = { text: string; values?: Record<string, string | number>; translate?: string[] };
+type Stage = "buy" | "check" | "needs-place" | "waiting";
 
 const money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
@@ -22,6 +22,7 @@ export function BuyNext({
   onStudent,
   onAccount,
   nameOf,
+  refreshKey,
 }: {
   /** Opens a student's sheet, as the account screens do. */
   onStudent?: (id: string) => void;
@@ -29,6 +30,11 @@ export function BuyNext({
   onAccount?: (label: string) => void;
   /** A member of staff's name from their ID. */
   nameOf?: (id: string) => string;
+  /**
+   * Changes when the workspace below reloads with different orders or credit
+   * (an order recorded or moved, a top-up): the panel reads its lists again.
+   */
+  refreshKey?: string;
 }) {
   const t = useT();
   const tag = useLocale() === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
@@ -37,27 +43,51 @@ export function BuyNext({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<Stage | "all">("all");
+  // Only the latest read lands: one started earlier and answering later is dropped.
+  const latest = useRef(0);
 
   async function load() {
+    const ticket = ++latest.current;
     setBusy(true);
     setError("");
     try {
       const r = await fetch("/api/buy-next", { cache: "no-store" });
       const v = await r.json().catch(() => null);
       if (!r.ok || !v || v.error) throw new Error(v?.error || "Request failed");
-      setData(v);
+      if (ticket === latest.current) setData(v);
     } catch (e: any) {
-      setError(e.message);
+      // The lists already shown stay; the error is said above them.
+      if (ticket === latest.current) setError(e.message);
     } finally {
-      setBusy(false);
+      if (ticket === latest.current) setBusy(false);
     }
   }
   useEffect(() => {
     void load();
-  }, []);
+  }, [refreshKey]);
 
-  const line = (step?: Step | null) => (step ? t(step.text, step.values) : "");
+  // A value that is itself an English key (a lifecycle) is translated too.
+  const line = (step?: Step | null) =>
+    step
+      ? t(
+          step.text,
+          step.values &&
+            Object.fromEntries(Object.entries(step.values).map(([k, v]) => [k, step.translate?.includes(k) ? t(String(v)) : v])),
+        )
+      : "";
   const cue = (level: Level, children: ReactNode) => <span className={"cue is-" + cueTone[level]}>{children}</span>;
+  const ago = (days: number) => (days === 0 ? t("Today") : days === 1 ? t("Yesterday") : t("{v0} days ago", { v0: days }));
+  // What a place lacks, under its account in the Places column.
+  const placeNote = (state: string) =>
+    state === "unusable"
+      ? t("Not usable now")
+      : state === "in-use"
+        ? t("Marked in use, no order recorded")
+        : state === "no-service"
+          ? t("No approved service on it yet")
+          : state === "top-up"
+            ? t("Needs a top-up first")
+            : "";
   const student = (id: string, name: string, group: string) => (
     <span>
       {onStudent ? (
@@ -88,18 +118,17 @@ export function BuyNext({
   const orderWord = (status: string) =>
     status === "Buy" ? t("Buy") : status === "In Progress" ? t("In progress") : status === "Done" ? t("Done, POH still to upload") : status;
 
-  if (error)
-    return (
-      <section className="panel portal-gap" role="alert">
-        <p className="form-error">{t(error)}</p>
-        <div>
-          <button type="button" className="small-btn" onClick={() => load()}>
-            {t("Try again")}
-          </button>
-        </div>
-      </section>
-    );
-  if (!data) return <div className="dash-loading">{t("Loading…")}</div>;
+  const failed = error ? (
+    <section className="panel portal-gap" role="alert">
+      <p className="form-error">{t(error)}</p>
+      <div>
+        <button type="button" className="small-btn" disabled={busy} onClick={() => load()}>
+          {t("Try again")}
+        </button>
+      </div>
+    </section>
+  ) : null;
+  if (!data) return failed || <div className="dash-loading">{t("Loading…")}</div>;
 
   const queue: Row[] = data.queue || [];
   const stuck: Row[] = data.stuck || [];
@@ -109,6 +138,7 @@ export function BuyNext({
 
   return (
     <div className="buy-next" style={{ display: "flex", flexDirection: "column", gap: 12, marginBlockEnd: 22 }}>
+      {failed}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button type="button" className="small-btn" disabled={busy} onClick={() => load()}>
           <RefreshCw size={14} className={busy ? "spin" : undefined} /> {t("Refresh")}
@@ -120,13 +150,14 @@ export function BuyNext({
           {t("Buy next")} <span className="count">{queue.length}</span>
         </summary>
         <small className="footnote">
-          {t("The students of your accounts who do not have three approved gigs on the portal yet: closest to three first, then the longest without an order. Gigs pending on the portal and open orders count as on their way. Graduated, revoked and withdrawn students are left out.")}
+          {t("The students of your accounts who do not have three approved gigs on the portal yet: closest to three first, then the longest without an order. Gigs pending on the portal, orders in progress and orders finished since the gigs sheet in use count as on their way. Ready to buy is said only for a place with an approved service, no order recorded and credit for one more order. Graduated, revoked and withdrawn students are left out.")}
         </small>
         <div className="coach-qc-tabs" role="group" aria-label={t("Next step")}>
           {(
             [
               ["all", t("All · {v0}", { v0: queue.length })],
               ["buy", t("Ready to buy · {v0}", { v0: count("buy") })],
+              ["check", t("To sort out first · {v0}", { v0: count("check") })],
               ["needs-place", t("Needs a place · {v0}", { v0: count("needs-place") })],
               ["waiting", t("Waiting · {v0}", { v0: count("waiting") })],
             ] as const
@@ -163,7 +194,7 @@ export function BuyNext({
                         ? r.places.map((p: Row) => (
                             <span key={p.account_id} style={{ display: "block" }}>
                               {account(p.account_label, p.platform)}
-                              {!p.usable && <small className="table-subline">{t("Not usable now")}</small>}
+                              {placeNote(p.state) && <small className="table-subline">{placeNote(p.state)}</small>}
                             </span>
                           ))
                         : "—"}
@@ -180,7 +211,7 @@ export function BuyNext({
                     </td>
                     <td>
                       {day(r.waiting_since)}
-                      {r.days_waiting !== null && <small>{t("{v0} days ago", { v0: r.days_waiting })}</small>}
+                      {r.days_waiting !== null && <small>{ago(r.days_waiting)}</small>}
                     </td>
                   </tr>
                 ))}
@@ -218,7 +249,7 @@ export function BuyNext({
                     <td>{orderWord(o.status)}</td>
                     <td>{cue(o.level, line(o.waiting_for))}</td>
                     <td>
-                      <strong><bdi dir="ltr">{t("{v0} days", { v0: o.days })}</bdi></strong>
+                      <strong>{t("{v0} days", { v0: o.days })}</strong>
                       <small>{t("Since {v0}", { v0: day(o.updated_at || o.created_at) })}</small>
                     </td>
                     <td>{o.coordinator ? (nameOf ? nameOf(o.coordinator) : o.coordinator) : "—"}</td>
@@ -262,6 +293,7 @@ export function BuyNext({
                     <td>
                       {cue(a.level, <bdi dir="ltr">{"$" + money.format(a.credits)}</bdi>)}
                       {a.pending_credits > 0 && <small>{t("{v0} pending", { v0: "$" + money.format(a.pending_credits) })}</small>}
+                      {a.unpriced_open > 0 && <small>{t("Open orders without a price: {v0}", { v0: a.unpriced_open })}</small>}
                     </td>
                     <td>
                       {a.typical_cost !== null ? <strong><bdi dir="ltr">{"$" + money.format(a.typical_cost)}</bdi></strong> : "—"}

@@ -19,7 +19,7 @@ import {
   stuckOrders,
   usableAccount,
 } from "../lib/domain/buy-next.ts";
-import { buyNextLevels, cueTone } from "../lib/domain/levels.ts";
+import { buyNextLevels, cueTone, statusLevels } from "../lib/domain/levels.ts";
 import { ar } from "../lib/i18n/ar.ts";
 
 // The buy-next panel (25 December 2026): the three lists' rules on made-up
@@ -71,7 +71,32 @@ const order = (id, accountId, studentId, status, extra = {}) => ({
   account_platform: "Kafiil",
   ...extra,
 });
-const queueOf = (input) => buyQueue({ now: NOW, gigsSheetAt: ago(1), orders: [], ...input });
+const service = (id, studentId, extra = {}) => ({ id, student_id: studentId, qc_status: "Locked", platform: "Kafiil", ...extra });
+/**
+ * Gives every place that names no service an approved one of its student's,
+ * as a place made through the account screens has, so the rules other than the
+ * service's are what a case tests. A place given `service_link_id` keeps it.
+ */
+function withServices(accounts) {
+  const services = [];
+  const filled = accounts.map((a) => {
+    const row = { ...a };
+    if (row.student_id && !("service_link_id" in row)) {
+      row.service_link_id = "L-" + row.id;
+      services.push(service(row.service_link_id, row.student_id, { platform: row.platform || "Kafiil" }));
+    }
+    if (row.second?.student_id && !("service_link_id" in row.second)) {
+      row.second = { ...row.second, service_link_id: "L2-" + row.id };
+      services.push(service(row.second.service_link_id, row.second.student_id, { platform: row.platform || "Kafiil" }));
+    }
+    return row;
+  });
+  return { accounts: filled, services };
+}
+const queueOf = (input) => {
+  const filled = withServices(input.accounts || []);
+  return buyQueue({ now: NOW, gigsSheetAt: ago(1), orders: [], ...input, accounts: filled.accounts, services: [...filled.services, ...(input.services || [])] });
+};
 const rowOf = (rows, id) => rows.find((r) => r.student_id === id);
 
 // ---------------------------------------------------------------- the queue
@@ -246,7 +271,7 @@ test("a student whose open orders and pending gigs already cover what is missing
     orders: [
       order("O-SIX", "A-SIX", "SIX-DAYS", "In Progress", { created_at: ago(6), updated_at: ago(2) }),
       order("O-TODAY", "A-TODAY", "TODAY", "Buy", { created_at: ago(0, 3) }),
-      order("O-YESTERDAY", "A-YESTERDAY", "YESTERDAY", "Done", { created_at: ago(1, 2) }),
+      order("O-YESTERDAY", "A-YESTERDAY", "YESTERDAY", "In Progress", { created_at: ago(1, 2) }),
       order("O-SHORT", "A-SHORT", "SHORT", "In Progress", { created_at: ago(4) }),
       // Finished after the gigs sheet in use was uploaded (a day ago): the sheet cannot show it yet.
       order("O-FN", "A-FN", "FINISHED-NEW", "Proof Uploaded", { created_at: ago(8), proof_at: ago(0, 5), updated_at: ago(0, 5) }),
@@ -261,7 +286,7 @@ test("a student whose open orders and pending gigs already cover what is missing
   assert.equal(rowOf(rows, "SIX-DAYS").open_orders, 1);
   assert.equal(rowOf(rows, "SIX-DAYS").level, "none");
   assert.equal(line("TODAY"), "Waiting on an order placed today");
-  assert.equal(line("YESTERDAY"), "Waiting on an order placed yesterday", "Done is still open: the proof is not up");
+  assert.equal(line("YESTERDAY"), "Waiting on an order placed yesterday");
   // Two missing, one on its way: buy on the free place.
   assert.equal(rowOf(rows, "SHORT").stage, "buy");
   assert.equal(rowOf(rows, "SHORT").next_account_id, "A-SHORT-FREE");
@@ -290,7 +315,172 @@ test("the queue sends only what the panel shows", () => {
   assert.deepEqual(Object.keys(row).sort(), [
     "approved", "days_waiting", "group_id", "level", "needed", "next_account_id", "next_account_label", "open_orders", "pending", "places", "stage", "step", "student_id", "student_name", "waiting_since",
   ]);
-  assert.deepEqual(Object.keys(row.places[0]).sort(), ["account_id", "account_label", "open", "orders", "platform", "status", "usable"]);
+  assert.deepEqual(Object.keys(row.places[0]).sort(), ["account_id", "account_label", "open", "orders", "platform", "state", "status", "usable"]);
+});
+
+// ---------------------------------------------------------------- "Ready to buy" only when a purchase is clearly right (25 December 2026, after review)
+
+test("fix 1: Ready to buy only on a place whose service is the student's own and approved on Kafiil or Nafezly", () => {
+  const rows = buyQueue({
+    now: NOW,
+    gigsSheetAt: ago(1),
+    orders: [],
+    students: [pupil("BARE"), pupil("UNCHECKED"), pupil("OTHER-PLATFORM"), pupil("NOT-THEIRS"), pupil("APPROVED"), pupil("ONE-OF-TWO")],
+    accounts: [
+      // A place given with no service (account_students allows it).
+      account("A-BARE", { student_id: "BARE" }),
+      account("A-UNCHECKED", { student_id: "UNCHECKED", service_link_id: "L-U" }),
+      account("A-OTHER", { student_id: "OTHER-PLATFORM", service_link_id: "L-O" }),
+      account("A-NOT", { student_id: "NOT-THEIRS", service_link_id: "L-N" }),
+      account("A-OK", { student_id: "APPROVED", service_link_id: "L-OK" }),
+      // Two places: the older has no service, the newer (a second-student place) has an approved one.
+      account("A-TWO-BARE", { student_id: "ONE-OF-TWO", linked_at: ago(40) }),
+      account("A-TWO-OK", { student_id: "SOMEONE", service_link_id: null, second: { student_id: "ONE-OF-TWO", service_link_id: "L-TWO" }, linked_at: ago(20) }),
+    ],
+    services: [
+      service("L-U", "UNCHECKED", { qc_status: "Submitted" }),
+      service("L-O", "OTHER-PLATFORM", { platform: "Khamsat" }),
+      service("L-N", "SOMEONE-ELSE"),
+      service("L-OK", "APPROVED"),
+      service("L-TWO", "ONE-OF-TWO"),
+    ],
+  });
+  for (const [id, label] of [["BARE", "a-bare"], ["UNCHECKED", "a-unchecked"], ["OTHER-PLATFORM", "a-other"], ["NOT-THEIRS", "a-not"]]) {
+    const r = rowOf(rows, id);
+    assert.equal(r.stage, "check", id);
+    assert.equal(r.next_account_id, null, id);
+    assert.equal(stepText(r.step), `Has a place on ${label}@example.com, but no approved service on it yet`, id);
+    assert.equal(r.places[0].state, "no-service", id);
+    assert.equal(r.level, "watch", id);
+  }
+  assert.equal(rowOf(rows, "APPROVED").stage, "buy");
+  assert.equal(rowOf(rows, "APPROVED").next_account_id, "A-OK");
+  assert.equal(rowOf(rows, "ONE-OF-TWO").stage, "buy");
+  assert.equal(rowOf(rows, "ONE-OF-TWO").next_account_id, "A-TWO-OK", "the place with the approved service, though given later");
+  assert.deepEqual(rowOf(rows, "ONE-OF-TWO").places.map((p) => p.state), ["no-service", "free"]);
+});
+
+test("fix 2: an order Done on the marketplace, POH still to upload, is on its way only while newer than the gigs sheet in use", () => {
+  // The gigs sheet in use was uploaded a day ago (queueOf).
+  const rows = queueOf({
+    students: [pupil("DONE-NEW", { approved: 2 }), pupil("DONE-OLD", { approved: 2 }), pupil("DONE-NO-TIME", { approved: 2 })],
+    accounts: [
+      account("A-DN", { student_id: "DONE-NEW" }),
+      account("A-DN-FREE", { student_id: "DONE-NEW" }),
+      account("A-DO", { student_id: "DONE-OLD" }),
+      account("A-DO-FREE", { student_id: "DONE-OLD" }),
+      account("A-DT", { student_id: "DONE-NO-TIME" }),
+      account("A-DT-FREE", { student_id: "DONE-NO-TIME" }),
+    ],
+    orders: [
+      order("O-DN", "A-DN", "DONE-NEW", "Done", { created_at: ago(6), done_at: ago(0, 4), updated_at: ago(0, 4) }),
+      // Done three days ago, before the sheet: the portal figures already speak for it, whatever changed on the order since.
+      order("O-DO", "A-DO", "DONE-OLD", "Done", { created_at: ago(10), done_at: ago(3), updated_at: ago(0, 1) }),
+      // No time kept for the work: its last change says when.
+      order("O-DT", "A-DT", "DONE-NO-TIME", "Done", { created_at: ago(10), done_at: null, updated_at: ago(0, 2) }),
+    ],
+  });
+  assert.equal(rowOf(rows, "DONE-NEW").stage, "waiting");
+  assert.equal(stepText(rowOf(rows, "DONE-NEW").step), "Waiting for a finished order to show on the portal");
+  assert.equal(rowOf(rows, "DONE-NEW").next_account_id, null);
+  assert.equal(rowOf(rows, "DONE-OLD").stage, "buy", "not counted a second time");
+  assert.equal(rowOf(rows, "DONE-OLD").next_account_id, "A-DO-FREE", "the place with the Done order is used");
+  assert.equal(rowOf(rows, "DONE-OLD").open_orders, 1, "still open: the POH is not up");
+  assert.equal(rowOf(rows, "DONE-NO-TIME").stage, "waiting");
+});
+
+test("fix 5: a place marked in use with no order recorded is not offered while it could hold what is missing", () => {
+  const rows = queueOf({
+    students: [pupil("IN-USE", { approved: 2 }), pupil("IN-USE-AND-FREE", { approved: 2 }), pupil("NEEDS-TWO", { approved: 1 })],
+    accounts: [
+      account("A-IU", { student_id: "IN-USE", coordinator_state: "In use" }),
+      account("A-IUF-1", { student_id: "IN-USE-AND-FREE", coordinator_state: "In use", linked_at: ago(40) }),
+      account("A-IUF-2", { student_id: "IN-USE-AND-FREE", linked_at: ago(20) }),
+      account("A-N2-1", { student_id: "NEEDS-TWO", coordinator_state: "In use", linked_at: ago(40) }),
+      account("A-N2-2", { student_id: "NEEDS-TWO", linked_at: ago(20) }),
+    ],
+  });
+  const r = rowOf(rows, "IN-USE");
+  assert.equal(r.stage, "check");
+  assert.equal(r.next_account_id, null);
+  assert.equal(stepText(r.step), "Marked in use on a-iu@example.com, no order recorded");
+  assert.equal(r.places[0].state, "in-use");
+  assert.equal(r.places[0].usable, true, "the account itself can take orders");
+  // One gig missing, and the place marked in use may already hold its order: not the free place either.
+  assert.equal(rowOf(rows, "IN-USE-AND-FREE").stage, "check");
+  assert.equal(rowOf(rows, "IN-USE-AND-FREE").next_account_id, null);
+  // Two missing: the place in use holds one order at most, so the free place takes the other.
+  assert.equal(rowOf(rows, "NEEDS-TWO").stage, "buy");
+  assert.equal(rowOf(rows, "NEEDS-TWO").next_account_id, "A-N2-2");
+});
+
+test("fix 6: a free place on an account with credit comes first; an account on the low-credit list is never offered at the same time", () => {
+  const accounts = [
+    // Kafiil's usual cost is 5: three priced orders here.
+    account("K-PRICED", { credits: 100 }),
+    account("K-LOW", { student_id: "S-TWO", credits: 3, linked_at: ago(40) }),
+    account("K-RICH", { student_id: "S-TWO", credits: 30, linked_at: ago(20) }),
+    account("K-LOW-ONLY", { student_id: "S-ONE", credits: 2 }),
+    account("N-EMPTY", { platform: "Nafezly", student_id: "S-EMPTY", credits: 0 }),
+    // No Nafezly price recorded: credit left, nothing to compare it with.
+    account("N-UNKNOWN", { platform: "Nafezly", student_id: "S-UNKNOWN", credits: 1 }),
+  ];
+  const orders = [
+    ...["1", "2", "3"].map((n) => order("P" + n, "K-PRICED", "S-OTHER", "Proof Uploaded", { amount: 5, proof_at: ago(20), updated_at: ago(20) })),
+    // Another student's open order with no price, on the empty account.
+    order("O-UNPRICED", "N-EMPTY", "S-X", "In Progress", { amount: null }),
+  ];
+  const rows = queueOf({ students: [pupil("S-TWO"), pupil("S-ONE"), pupil("S-EMPTY"), pupil("S-UNKNOWN")], accounts, orders });
+  const low = lowCredit(accounts, orders).accounts;
+  assert.deepEqual(low.map((a) => a.account_id), ["N-EMPTY", "K-LOW-ONLY", "K-LOW"]);
+  assert.equal(rowOf(rows, "S-TWO").stage, "buy");
+  assert.equal(rowOf(rows, "S-TWO").next_account_id, "K-RICH", "the account with credit, though given later");
+  assert.deepEqual(rowOf(rows, "S-TWO").places.map((p) => [p.account_id, p.state]), [["K-LOW", "top-up"], ["K-RICH", "free"]]);
+  for (const [id, label] of [["S-ONE", "k-low-only"], ["S-EMPTY", "n-empty"]]) {
+    assert.equal(rowOf(rows, id).stage, "check", id);
+    assert.equal(rowOf(rows, id).next_account_id, null, id);
+    assert.equal(stepText(rowOf(rows, id).step), `Has a place on ${label}@example.com, but the account needs a top-up first`, id);
+  }
+  assert.equal(rowOf(rows, "S-UNKNOWN").next_account_id, "N-UNKNOWN");
+  const lowIds = new Set(low.map((a) => a.account_id));
+  for (const r of rows) assert.ok(!lowIds.has(r.next_account_id), r.student_id);
+  // The low-credit list counts the open orders with no price, as a caution, and invents no figure from them.
+  const empty = low.find((a) => a.account_id === "N-EMPTY");
+  assert.equal(empty.unpriced_open, 1);
+  assert.equal(empty.credits, 0);
+  assert.equal(empty.typical_cost, null);
+  assert.equal(low.find((a) => a.account_id === "K-LOW").unpriced_open, 0);
+});
+
+test("fix 7: a demo sign-in is told the demo does not record orders, not asked to record one", () => {
+  const [row] = queueOf({ ordersRecorded: false, students: [pupil("DEMO-S", { group_id: "DEMO-G1" })], accounts: [account("DEMO-A", { student_id: "DEMO-S" })] });
+  assert.equal(stepText(row.step), "Has a place on demo-a@example.com: the demo does not record orders");
+  assert.equal(row.next_account_id, null);
+  assert.equal(row.next_account_label, null);
+  // The reason: /api/operations does not take an order, or move one, from a demo sign-in.
+  const source = fs.readFileSync("app/api/operations/route.ts", "utf8");
+  const declared = source.match(/const demoActions = new Set\(\[([\s\S]*?)\]\);/);
+  assert.ok(declared, "demoActions was found");
+  const actions = [...declared[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(actions.length > 10, "demoActions was read");
+  for (const action of ["account_order", "account_order_status", "account_repeat_purchases"]) assert.ok(!actions.includes(action), action);
+});
+
+test("fix 8: an open order of a student who is neither Active nor Paused says so", () => {
+  const rows = stuckOrders(
+    [
+      order("W", "A", "S1", "Buy", { updated_at: ago(9), student_lifecycle: "Withdrawn" }),
+      order("P", "A", "S2", "Buy", { updated_at: ago(8), student_lifecycle: "Paused" }),
+      order("X", "A", "S3", "In Progress", { updated_at: ago(7), student_lifecycle: "Active" }),
+    ],
+    NOW,
+  );
+  const by = (id) => rows.find((r) => r.order_id === id);
+  assert.equal(stepText(by("W").waiting_for), "The student is no longer active (Withdrawn)");
+  assert.deepEqual(by("W").waiting_for.translate, ["v0"], "the lifecycle is translated on the screen");
+  assert.equal(stepText(by("P").waiting_for), "Bought, the student has not started");
+  assert.equal(stepText(by("X").waiting_for), "In progress: waiting for the student to deliver");
+  for (const lifecycle of Object.keys(statusLevels.lifecycle)) assert.ok(lifecycle in ar, lifecycle);
 });
 
 test("which accounts take an order now", () => {
@@ -392,6 +582,8 @@ test("low credit: below one usual order on the account, else on its marketplace;
   assert.equal(by("N-EMPTY").level, "act");
   assert.equal(stepText(by("N-EMPTY").step), "No prices recorded to compare with: listed because no credit is left");
   assert.equal(by("N-MINUS").credits, -2);
+  assert.equal(by("K-OWN").unpriced_open, 1, "P6: open, no price; P5's zero is on a finished order");
+  assert.equal(by("K-MARKET").unpriced_open, 0);
   assert.equal(withPrice, 5, "priced orders: not cancelled, more than zero");
   assert.equal(counted, 7, "orders that count: every one not cancelled");
 });
@@ -588,9 +780,12 @@ const link = (id, studentId, platform, accountId = null) =>
     "INSERT INTO service_links(id,student_id,slot,url,normalized_url,platform,qc_status,submitted_at,updated_at,account_id) VALUES(?,?,1,?,?,?,'Locked',?,?,?)",
     id, studentId, "https://example.com/" + id, "example.com/" + id, platform, at, at, accountId,
   );
-// SA2 has an approved service and no place yet; SB2 (coord-b's) is the second student on coord-a's ACC-A1.
+// SA2 has an approved service and no place yet; SB2 (coord-b's) is the second student on coord-a's ACC-A1,
+// whose first place buys SA1's approved service. The other places were given with no service.
 link("L-SA2", "SA2", "Kafiil");
 link("L-SB2", "SB2", "Kafiil", "ACC-A1");
+link("L-SA1", "SA1", "Kafiil", "ACC-A1");
+exec("UPDATE accounts SET service_link_id='L-SA1' WHERE id='ACC-A1'");
 const orderRow = (id, accountId, studentId, coordinator, status, created, updated) =>
   exec(
     "INSERT INTO account_orders(id,account_id,student_id,coordinator,amount,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -689,5 +884,59 @@ test("nothing secret leaves the route", async () => {
       assert.ok(!text.includes(marker), `${who}: ${marker}`);
     for (const key of ["national_id", "secret", "password", "username", "comments", "owner_name", "note", "email", "phone"])
       assert.ok(!text.includes(`"${key}"`), `${who}: ${key}`);
+  }
+});
+
+test("the route: a place on an account with no approved service is to sort out, never to buy on", async () => {
+  const api = await route();
+  // SA3's place on ACC-A2 was given with no service. With SA3's open order cancelled for a moment, SA3 is one gig short again.
+  exec("UPDATE account_orders SET status='Cancelled' WHERE id='O-SA3'");
+  try {
+    const { status, body } = await call(api, "coord-a");
+    assert.equal(status, 200, body.error);
+    const sa3 = body.queue.find((r) => r.student_id === "SA3");
+    assert.equal(sa3.stage, "check");
+    assert.equal(sa3.next_account_id, null);
+    assert.equal(stepText(sa3.step), "Has a place on acc-a2@example.com, but no approved service on it yet");
+    assert.equal(body.queue.find((r) => r.student_id === "SA1").stage, "buy", "ACC-A1 buys SA1's approved service");
+  } finally {
+    exec("UPDATE account_orders SET status='In Progress' WHERE id='O-SA3'");
+  }
+});
+
+test("fix 3: the panel reads every order on its accounts, with no cap (more than 3,000 here)", async () => {
+  const api = await route();
+  student("SA6", "ALX5_DRT1_S1");
+  accountRow("ACC-BULK", "Kafiil", 50, "SA6", "coord-a");
+  link("L-SA6", "SA6", "Kafiil", "ACC-BULK");
+  exec("UPDATE accounts SET service_link_id='L-SA6' WHERE id='ACC-BULK'");
+  // A finished order on SA6's only place, older than all of the 3,001 cancelled ones below: the place is used.
+  orderRow("O-SA6-USED", "ACC-BULK", "SA6", "coord-a", "Proof Uploaded", 45, 40);
+  sqlite.exec("BEGIN");
+  for (let n = 0; n < 3001; n++) orderRow("O-BULK-" + n, "ACC-BULK", "SA6", "coord-a", "Cancelled", 1, 0);
+  sqlite.exec("COMMIT");
+  try {
+    // The Client accounts tab's read (accountOrdersFor) keeps the 3,000 most recently changed orders and drops these.
+    const capped = new Set(sqlite.prepare("SELECT id FROM account_orders ORDER BY updated_at DESC LIMIT 3000").all().map((r) => r.id));
+    for (const id of ["O-SA3", "O-SB1", "O-SA6-USED"]) assert.ok(!capped.has(id), id + " is past the cap");
+    for (const who of ["admin-1", "coord-a"]) {
+      const { status, body } = await call(api, who);
+      assert.equal(status, 200, `${who}: ${body.error}`);
+      assert.ok(ids(body.stuck, "order_id").includes("O-SA3"), who + ": a stuck order past the cap is still listed");
+      const sa6 = body.queue.find((r) => r.student_id === "SA6");
+      assert.ok(sa6, who);
+      assert.equal(sa6.next_account_id, null, who + ": the place already bought on is not offered again");
+      assert.notEqual(sa6.stage, "buy", who);
+      assert.equal(stepText(sa6.step), "Every place they hold is used: needs another place", who);
+      assert.deepEqual(sa6.places.map((p) => [p.account_id, p.state, p.orders]), [["ACC-BULK", "used", 1]], who);
+    }
+    const admin = await call(api, "admin-1");
+    assert.deepEqual(ids(admin.body.stuck, "order_id"), ["O-SA3", "O-SB1"]);
+  } finally {
+    exec("DELETE FROM account_orders WHERE account_id='ACC-BULK'");
+    exec("UPDATE accounts SET service_link_id=NULL WHERE id='ACC-BULK'");
+    exec("DELETE FROM service_links WHERE id='L-SA6'");
+    exec("DELETE FROM accounts WHERE id='ACC-BULK'");
+    exec("DELETE FROM students WHERE id='SA6'");
   }
 });

@@ -315,6 +315,10 @@ export const buyNextLevels = {
   "needs-place": "act",
   // An order or a portal decision is on its way: nothing to do yet.
   waiting: "none",
+  // A place is there, but something has to be settled before an order is
+  // right: no approved service on it, marked in use with no order recorded,
+  // or the account needs a top-up (25 December 2026, after review).
+  check: "watch",
   // An open order nobody has moved for days.
   stuck: "act",
   // No credit left, so the next order cannot be paid; or less than one usual order.
