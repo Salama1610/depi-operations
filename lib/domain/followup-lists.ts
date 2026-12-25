@@ -14,12 +14,12 @@ type Row = Record<string, any>;
 export const caseSeverities = ["S1 Critical", "S2 High", "S3 Standard", "S4 Low"] as const;
 
 /**
- * A case counts as open until it is Resolved or Closed. This is the rule the
- * Dashboard's "Open cases" figure already uses (app/dashboard.tsx), so the two
- * screens give the same count. A Verified case is therefore still open here,
- * as it is there; whether it should be is listed for the owner.
+ * The Dashboard's rule (app/dashboard.tsx, and Home): a case is unresolved
+ * until it is Resolved or Closed. The Cases tab uses it only for its Overdue
+ * and Urgent counts and the Overdue badge, so those match the Dashboard.
  */
-export const closedCaseStatuses: readonly string[] = ["Resolved", "Closed"];
+export const dashboardClosedStatuses: readonly string[] = ["Resolved", "Closed"];
+export const caseIsUnresolved = (c: Row) => !dashboardClosedStatuses.includes(String(c.status));
 
 export type CaseStatusFilter = "open" | "waiting" | "closed" | "all";
 export type CaseFilters = { status: CaseStatusFilter; severity: string; owner: string };
@@ -27,12 +27,19 @@ export type CaseFilters = { status: CaseStatusFilter; severity: string; owner: s
 /** The Cases tab opens on the open cases, every severity, everyone's. */
 export const caseFilterDefaults: CaseFilters = { status: "open", severity: "all", owner: "everyone" };
 
-export const caseIsOpen = (c: Row) => !closedCaseStatuses.includes(String(c.status));
+/**
+ * On the Cases tab, where people act on cases, a case is open until it is
+ * Closed: a Resolved case still needs someone to verify it and a Verified one
+ * still needs closing (the stages in app/api/operations/route.ts). So Open and
+ * Closed add up to All.
+ */
+export const caseIsOpen = (c: Row) => String(c.status) !== "Closed";
 
-/** An open case whose due time has passed, by the Dashboard's rule (due before now). */
-export const caseIsOverdue = (c: Row, now: number) => caseIsOpen(c) && Date.parse(c.due) < now;
+/** Past its due time and not yet resolved, the Dashboard's rule for a late case. */
+export const caseIsOverdue = (c: Row, now: number) => caseIsUnresolved(c) && Date.parse(c.due) < now;
 
-export const caseIsUrgent = (c: Row) => c.severity === "S1 Critical" || c.severity === "S2 High";
+/** S1 or S2 anywhere in the severity, the test Home and the Dashboard use (imported cases carry odd values). */
+export const caseIsUrgent = (c: Row) => /S1|S2/.test(String(c.severity ?? ""));
 
 export function caseInStatus(c: Row, status: CaseStatusFilter) {
   if (status === "all") return true;
@@ -41,9 +48,10 @@ export function caseInStatus(c: Row, status: CaseStatusFilter) {
   return caseIsOpen(c);
 }
 
-const severityRank = (value: unknown) => {
-  const at = caseSeverities.indexOf(value as (typeof caseSeverities)[number]);
-  return at === -1 ? caseSeverities.length : at;
+/** 0 for S1 up to 3 for S4, read from the value as Home reads it; anything else sorts last and is still shown. */
+export const caseSeverityRank = (value: unknown) => {
+  const m = /S([1-4])/.exec(String(value ?? ""));
+  return m ? Number(m[1]) - 1 : caseSeverities.length;
 };
 const dueTime = (value: unknown) => {
   const at = Date.parse(String(value ?? ""));
@@ -54,7 +62,7 @@ const dueTime = (value: unknown) => {
 export function sortCases<T extends Row>(rows: readonly T[]): T[] {
   return [...rows].sort(
     (a, b) =>
-      severityRank(a.severity) - severityRank(b.severity) ||
+      caseSeverityRank(a.severity) - caseSeverityRank(b.severity) ||
       dueTime(a.due) - dueTime(b.due) ||
       String(a.id ?? "").localeCompare(String(b.id ?? "")),
   );
@@ -75,23 +83,27 @@ export function filterCases<T extends Row>(
     rows.filter(
       (c) =>
         caseInStatus(c, f.status) &&
-        (f.severity === "all" || c.severity === f.severity) &&
+        (f.severity === "all" || caseSeverityRank(c.severity) === caseSeverities.indexOf(f.severity as (typeof caseSeverities)[number])) &&
         (f.owner === "everyone" || c.owner === (f.owner === "mine" ? userId : f.owner)) &&
         (!q || (JSON.stringify(c) + " " + describe(c)).toLowerCase().includes(q)),
     ),
   );
 }
 
-/** The counts above the register, over every case the person can see. */
+/**
+ * The counts above the register. Open + Closed = All; Overdue and Urgent are
+ * counted the Dashboard's way, over the cases not yet resolved.
+ */
 export function caseCounts(rows: readonly Row[], now: number) {
   const open = rows.filter(caseIsOpen);
+  const unresolved = rows.filter(caseIsUnresolved);
   return {
     all: rows.length,
     open: open.length,
     waiting: rows.filter((c) => c.status === "Waiting").length,
     closed: rows.length - open.length,
-    overdue: open.filter((c) => caseIsOverdue(c, now)).length,
-    urgent: open.filter(caseIsUrgent).length,
+    overdue: unresolved.filter((c) => caseIsOverdue(c, now)).length,
+    urgent: unresolved.filter(caseIsUrgent).length,
   };
 }
 
@@ -153,4 +165,42 @@ export function signedAmount(n: number | null): string {
   if (n === null) return "—";
   const body = Math.abs(Math.round(n)).toLocaleString("en-US");
   return n > 0 ? "+" + body : n < 0 ? "−" + body : "0";
+}
+
+// ---- Loading ------------------------------------------------------------------
+
+/**
+ * What to tell the reader when a load fails: the server's own sentence when it
+ * sent one, a plain sentence when the answer did not arrive or could not be
+ * read (the browser's parse and network messages mean nothing to them).
+ */
+export function failureText(e: unknown): string {
+  if (e instanceof Error && !(e instanceof SyntaxError) && !(e instanceof TypeError) && e.message.trim()) return e.message;
+  return "The answer from the server did not arrive or could not be read. Check the connection and try again.";
+}
+
+/**
+ * The Reports page while it loads: a failed first load is shown at the top; a
+ * failed reload is shown beside the dates, and the counts that use the dates
+ * say they are from the dates loaded before whenever the dates on screen differ.
+ */
+export function reportsLoadView({
+  hasData,
+  error,
+  shown,
+  from,
+  to,
+}: {
+  hasData: boolean;
+  error: string;
+  shown: { from: string; to: string };
+  from: string;
+  to: string;
+}) {
+  const failed = Boolean(error);
+  return {
+    alertAtTop: failed && !hasData,
+    alertBesideDates: failed && hasData,
+    previousDates: hasData && (shown.from !== from || shown.to !== to),
+  };
 }

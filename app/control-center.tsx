@@ -5,6 +5,7 @@ const searchKinds: Record<string, string> = { student: "Student", group: "Group"
 import { SearchableSelect } from "@/components/searchable-select";
 import { useState, useEffect } from "react";
 import { Download, LockKeyhole, RefreshCw, Search } from "lucide-react";
+import { failureText, reportsLoadView } from "@/lib/domain/followup-lists";
 import {
   Dialog,
   DialogContent,
@@ -158,12 +159,13 @@ type ReportFigure = { label: string; value: React.ReactNode; detail?: string };
 
 /**
  * The Reports page (25 December 2026, UI wave): the current position first,
- * then the coordinators, service-link quality and client-account capacity,
- * then the activity in a chosen period, then the figures that come from the
- * service-recording process that stopped on 12 November 2026, labelled as
- * such, and the definitions folded away. The exports sit together at the top.
- * The figures are the ones the page showed before, worked out the same way;
- * the console passes in those it works out itself.
+ * graduation included (it is the portal's), then the coordinators,
+ * service-link quality and client-account capacity, then the activity in a
+ * chosen period, then the proof reviews of the service-recording process that
+ * stopped on 12 November 2026, labelled as such, and the definitions folded
+ * away. The exports sit together at the top. The figures are the ones the
+ * page showed before, worked out the same way; the console passes in those it
+ * works out itself.
  */
 export function ReportsPanel({
   canExport = false,
@@ -183,7 +185,9 @@ export function ReportsPanel({
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
     [error, setError] = useState(""),
-    [loading, setLoading] = useState(true);
+    [loading, setLoading] = useState(true),
+    // The dates of the figures on screen, which the date fields may no longer show.
+    [shown, setShown] = useState({ from: "", to: "" });
   async function load(range = { from, to }) {
     setLoading(true);
     try {
@@ -191,13 +195,27 @@ export function ReportsPanel({
       const x = await r.json();
       if (x.error) throw Error(x.error);
       setData(x);
+      setShown(range);
       setError("");
     } catch (e: any) {
-      setError(e.message);
+      setError(failureText(e));
     } finally {
       setLoading(false);
     }
   }
+  // A failed first load is said at the top; a failed reload beside the dates,
+  // with the period's counts marked as from the dates loaded before.
+  const view = reportsLoadView({ hasData: Boolean(data), error, shown, from, to });
+  const failure = (
+    <div className="followup-state is-error" role="alert" aria-live="assertive">
+      <strong>{t("These figures could not be loaded.")}</strong>
+      <p>{t(error)}</p>
+      <button type="button" className="small-btn" onClick={() => void load()} disabled={loading}>
+        <RefreshCw size={14} aria-hidden="true" /> {t("Try again")}
+      </button>
+    </div>
+  );
+  const previous = view.previousDates ? <span className="badge amber">{t("From the dates loaded before")}</span> : null;
   useEffect(() => {
     void load({ from: "", to: "" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -213,18 +231,12 @@ export function ReportsPanel({
       ))}
     </div>
   );
-  // The server's figures: a loading line, the failure with a retry, or the part itself.
+  // The server's figures: the part itself, a pointer to the failure, or a loading line.
   const fromServer = (part: (d: any) => React.ReactNode) =>
     data ? (
       part(data)
     ) : error ? (
-      <div className="followup-state is-error" role="alert" aria-live="assertive">
-        <strong>{t("These figures could not be loaded.")}</strong>
-        <p>{error}</p>
-        <button type="button" className="small-btn" onClick={() => void load()}>
-          <RefreshCw size={14} aria-hidden="true" /> {t("Try again")}
-        </button>
-      </div>
+      <p className="footnote reports-note">{t("Not loaded. The message at the top of the page says why.")}</p>
     ) : (
       <div className="followup-state is-loading" role="status" aria-live="polite">
         <strong>{t("Loading the report figures…")}</strong>
@@ -281,12 +293,22 @@ export function ReportsPanel({
         </div>
       )}
 
+      {view.alertAtTop && failure}
+
       <section className="panel">
         <div className="panel-heading">
           <h2>{t("Current position")}</h2>
           <small>{t("Current assigned student scope")}</small>
         </div>
-        <div className="reports-body">{tiles(current)}</div>
+        <div className="reports-body">
+          {tiles(current)}
+          {/* Graduation is the portal's, so the confirmed graduates are current. */}
+          {fromServer((d) => (
+            <p className="reports-line">
+              <strong><bdi dir="ltr">{d.graduation_scenarios.confirmed}</bdi></strong> {t("confirmed graduates.")}
+            </p>
+          ))}
+        </div>
       </section>
 
       {coordinators && (
@@ -385,9 +407,10 @@ export function ReportsPanel({
               {t("Apply dates")}
             </button>
           </div>
+          {view.alertBesideDates && failure}
           {fromServer((d) => (
             <p className="reports-line">
-              <strong><bdi dir="ltr">{d.activity.contacts}</bdi></strong> {t("Contacts in period")}
+              <strong><bdi dir="ltr">{d.activity.contacts}</bdi></strong> {t("Contacts in period")} {previous}
             </p>
           ))}
         </div>
@@ -395,27 +418,31 @@ export function ReportsPanel({
 
       <section className="panel reports-retired">
         <div className="panel-heading">
-          <h2>{t("From the old service-recording process")}</h2>
+          <h2>{t("Proof reviews of the old service-recording process")}</h2>
           <span className="badge neutral">{t("Stopped on 12 November 2026")}</span>
         </div>
         <div className="reports-body">
           <p className="footnote reports-note">
-            {t("These figures count paid services recorded with proof and reviewed in stages. That recording stopped on 12 November 2026: graduation and gigs now come from the portal sheets. They are kept here for reference and do not show the current position.")}
+            {t("The quality backlog, the SLA breaches, the proofs accepted in a period, the scenario and the policy below count the paid services recorded with proof and reviewed in stages. That recording stopped on 12 November 2026, so they are kept here for reference only.")}
           </p>
           {tiles([
             ...retired,
             ...(data
               ? [
                   { label: t("Current SLA breaches"), value: data.metrics.sla_breaches },
-                  { label: t("Accepted in period"), value: data.activity.accepted_evidence, detail: t("Uses the dates chosen above") },
+                  {
+                    label: t("Accepted in period"),
+                    value: data.activity.accepted_evidence,
+                    detail: view.previousDates ? t("From the dates loaded before") : t("Uses the dates chosen above"),
+                  },
                 ]
               : []),
           ])}
           {fromServer((d) => (
             <>
               <h3>{t("Graduation scenarios")}</h3>
+              {/* The confirmed graduates are under Current position: only this half is the old process. */}
               <p>
-                <bdi dir="ltr">{d.graduation_scenarios.confirmed}</bdi> {t("confirmed graduates.")}{" "}
                 <bdi dir="ltr">{d.graduation_scenarios.with_all_pending_evidence_accepted}</bdi>{" "}
                 {t("would qualify if every pending review in the scenario were accepted.")}
               </p>
@@ -448,7 +475,7 @@ export function ReportsPanel({
             </>
           )}
           <h3>{t("Graduation rate")}</h3>
-          <p>{t("Students recorded as graduates by the old service-recording process ÷ all students in the selected scope, whatever their status.")}</p>
+          <p>{t("Students meeting the applicable graduation policy ÷ active students in the selected scope.")}</p>
           <h3>{t("Forecast")}</h3>
           <p>{t("No forecast published until approved weekly milestone and forecasting policies are configured.")}</p>
         </div>

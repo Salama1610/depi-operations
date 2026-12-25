@@ -43,39 +43,60 @@ const cases = [
   { id: "C3", title: "Critical sooner", severity: "S1 Critical", status: "In Progress", due: "2026-12-22T10:00:00Z", owner: "u-2", student_id: "S3" },
   { id: "C4", title: "Standard, no date", severity: "S3 Standard", status: "Waiting", due: "", owner: "u-1", student_id: "S4" },
   { id: "C5", title: "Already closed", severity: "S2 High", status: "Closed", due: "2026-12-01T10:00:00Z", owner: "u-1", student_id: "S1" },
-  { id: "C6", title: "Resolved too", severity: "S3 Standard", status: "Resolved", due: "2026-12-02T10:00:00Z", owner: "u-2", student_id: "S2" },
+  { id: "C6", title: "Resolved, waiting for a verifier", severity: "S3 Standard", status: "Resolved", due: "2026-12-02T10:00:00Z", owner: "u-2", student_id: "S2" },
   { id: "C7", title: "Verified but not closed", severity: "S3 Standard", status: "Verified", due: "2026-12-28T10:00:00Z", owner: "u-2", group_id: "G9" },
+  // Imported cases: a bare "S2" and a severity nobody defined.
+  { id: "C8", title: "Imported as S2", severity: "S2", status: "Triaged", due: "", owner: "u-1", student_id: "S3" },
+  { id: "C9", title: "Odd severity", severity: "Medium", status: "Open", due: "2026-12-21T10:00:00Z", owner: "u-2", student_id: "S4" },
 ];
 const studentNames = { S1: "Nour Example", S2: "Karim Sample", S3: "Laila Test", S4: "Omar Placeholder" };
 const describe = (c) => (c.student_id ? studentNames[c.student_id] : "");
 
-test("the register opens on the open cases, most severe first, then the soonest due", () => {
+test("the register opens on every case not Closed, most severe first, then the soonest due", () => {
   assert.deepEqual(lists.caseFilterDefaults, { status: "open", severity: "all", owner: "everyone" });
   const shown = lists.filterCases(cases, lists.caseFilterDefaults, { userId: "u-1", describe });
   assert.deepEqual(
     shown.map((c) => c.id),
-    ["C3", "C2", "C7", "C4", "C1"],
-    "S1 sooner, S1 later, S3 with a date, S3 without one, then S4; Closed and Resolved are left out",
+    ["C3", "C2", "C8", "C6", "C7", "C4", "C1", "C9"],
+    "S1 sooner, S1 later, the imported S2, S3 by date (no date last), S4, then the unknown severity, still shown",
   );
 });
 
-test("a case is open until it is Resolved or Closed, the Dashboard's rule", () => {
-  assert.equal(lists.caseIsOpen({ status: "Verified" }), true, "Verified still counts as open, as on the Dashboard");
-  assert.equal(lists.caseIsOpen({ status: "Resolved" }), false);
+test("a Resolved and a Verified case are in the default view: someone still has to verify or close them", () => {
+  const shown = lists.filterCases(cases, lists.caseFilterDefaults, { userId: "u-1", describe }).map((c) => c.id);
+  assert.ok(shown.includes("C6"), "Resolved");
+  assert.ok(shown.includes("C7"), "Verified");
+  assert.ok(!shown.includes("C5"), "only a Closed case leaves Open");
+  assert.equal(lists.caseIsOpen({ status: "Resolved" }), true);
+  assert.equal(lists.caseIsOpen({ status: "Verified" }), true);
   assert.equal(lists.caseIsOpen({ status: "Closed" }), false);
+});
+
+test("Overdue and Urgent follow the Dashboard's rule, which leaves Resolved cases out", () => {
+  assert.equal(lists.caseIsUnresolved({ status: "Resolved" }), false);
+  assert.equal(lists.caseIsUnresolved({ status: "Verified" }), true, "as on the Dashboard");
   assert.equal(lists.caseIsOverdue(cases[0], now), true, "open and past its due time");
   assert.equal(lists.caseIsOverdue(cases[4], now), false, "a closed case is never overdue");
+  assert.equal(lists.caseIsOverdue(cases[5], now), false, "a Resolved case past its date is not overdue on the Dashboard either");
   assert.equal(lists.caseIsOverdue(cases[3], now), false, "no due date, not overdue");
+  // The urgent test Home and the Dashboard use.
+  assert.equal(lists.caseIsUrgent({ severity: "S2" }), true);
+  assert.equal(lists.caseIsUrgent({ severity: "S1 Critical" }), true);
+  assert.equal(lists.caseIsUrgent({ severity: "S3 Standard" }), false);
+  assert.equal(lists.caseIsUrgent({}), false);
+  assert.equal(lists.caseSeverityRank("Medium"), 4, "an unknown severity sorts last");
 });
 
 test("status, severity and owner filters each narrow the list", () => {
   const ids = (f) => lists.filterCases(cases, { ...lists.caseFilterDefaults, ...f }, { userId: "u-1", describe }).map((c) => c.id);
-  assert.deepEqual(ids({ status: "closed" }), ["C5", "C6"]);
+  assert.deepEqual(ids({ status: "closed" }), ["C5"]);
   assert.deepEqual(ids({ status: "waiting" }), ["C4"]);
   assert.equal(ids({ status: "all" }).length, cases.length);
+  assert.equal(ids({ status: "open" }).length + ids({ status: "closed" }).length, cases.length, "Open and Closed add up to All");
   assert.deepEqual(ids({ severity: "S1 Critical" }), ["C3", "C2"]);
-  assert.deepEqual(ids({ owner: "mine" }), ["C4", "C1"], "Mine is the signed-in person's cases");
-  assert.deepEqual(ids({ owner: "u-2" }), ["C3", "C2", "C7"]);
+  assert.deepEqual(ids({ severity: "S2 High" }), ["C8"], "the imported S2 is with S2");
+  assert.deepEqual(ids({ owner: "mine" }), ["C8", "C4", "C1"], "Mine is the signed-in person's cases");
+  assert.deepEqual(ids({ owner: "u-2" }), ["C3", "C2", "C6", "C7", "C9"]);
   assert.equal(lists.caseFiltersNarrowing(lists.caseFilterDefaults), 0);
   assert.equal(lists.caseFiltersNarrowing({ status: "all", severity: "S2 High", owner: "everyone" }), 2);
 });
@@ -87,8 +108,10 @@ test("the search finds a case by the student's name, which the case row does not
   assert.deepEqual(byTitle.map((c) => c.id), ["C3"]);
 });
 
-test("the counts say how many are open, overdue and urgent", () => {
-  assert.deepEqual(lists.caseCounts(cases, now), { all: 7, open: 5, waiting: 1, closed: 2, overdue: 2, urgent: 2 });
+test("the counts say how many are open, overdue and urgent, and Open + Closed = All", () => {
+  const counts = lists.caseCounts(cases, now);
+  assert.deepEqual(counts, { all: 9, open: 8, waiting: 1, closed: 1, overdue: 3, urgent: 3 });
+  assert.equal(counts.open + counts.closed, counts.all);
 });
 
 // ---- Weekly and Round payments: the order ---------------------------------------
@@ -144,18 +167,32 @@ const casesElement = (props = {}) =>
       ownerName: (id) => ({ "u-1": "Sara Owner", "u-2": "Tamer Owner" })[id] || id,
       ...props,
     },
-    (rows, pager) => React.createElement("ol", { "data-page": pager[0] }, rows.map((r) => React.createElement("li", { key: r.id }, r.id))),
+    (rows, pager, at) =>
+      React.createElement("ol", { "data-page": pager[0], "data-now": typeof at }, rows.map((r) => React.createElement("li", { key: r.id }, r.id))),
   );
 
 test("the Cases register shows the open cases, its counts and pressed chips", () => {
   const html = render(casesElement());
-  assert.match(html, /<h2>Open cases<\/h2><span class="count">5<\/span>/);
-  assert.match(html, /<ol data-page="1"><li>C3<\/li><li>C2<\/li><li>C7<\/li><li>C4<\/li><li>C1<\/li><\/ol>/);
-  assert.match(html, /class="ca-chip is-on" aria-pressed="true">Open <bdi dir="ltr">5<\/bdi>/);
-  assert.match(html, /aria-pressed="false">Closed <bdi dir="ltr">2<\/bdi>/);
+  assert.match(html, /<h2>Open cases<\/h2><span class="count">8<\/span>/);
+  assert.match(html, /<ol data-page="1" data-now="number"><li>C3<\/li><li>C2<\/li><li>C8<\/li><li>C6<\/li><li>C7<\/li><li>C4<\/li><li>C1<\/li><li>C9<\/li><\/ol>/, "the table gets the time the counts used");
+  assert.match(html, /class="ca-chip is-on" aria-pressed="true">Open <bdi dir="ltr">8<\/bdi>/);
+  assert.match(html, /aria-pressed="false">Closed <bdi dir="ltr">1<\/bdi>/);
+  assert.match(html, /aria-pressed="false">All <bdi dir="ltr">9<\/bdi>/);
   assert.match(html, /aria-label="Cases in this view"/);
-  assert.match(html, /<li class="is-bad"><strong><bdi dir="ltr">2<\/bdi><\/strong> Overdue<\/li>/);
+  assert.match(html, /<li class="is-bad"><strong><bdi dir="ltr">3<\/bdi><\/strong> Overdue<\/li>/);
+  assert.match(html, /Resolved and Verified cases stay under Open until someone closes them\./);
   assert.doesNotMatch(html, /Clear filters/, "nothing to clear on the defaults");
+});
+
+test("the Overdue badge and the count strip use one time", () => {
+  const src = source("app/operations.tsx");
+  const block = src.slice(src.indexOf("<CasesRegister"), src.indexOf("</CasesRegister>"));
+  assert.match(block, /\{\(rows, pager, now\) =>/);
+  assert.match(block, /caseIsOverdue\(r, now\)/);
+  assert.doesNotMatch(src, /caseNow/);
+  const register = source("app/followup-ui.tsx");
+  assert.equal((register.match(/Date\.now\(\)/g) || []).length, 1, "one Date.now() in the register");
+  assert.match(register, /children\(rows, \[page, setPage\], now\)/);
 });
 
 test("the Cases register reads in Arabic and has an empty state", () => {
@@ -218,7 +255,10 @@ test("weekly rows open from a real button, worst first, in two labelled rows of 
     tasks: [],
   };
   const html = render(React.createElement(WeeklyProgress, { data, onStudent: () => {} }));
-  assert.match(html, /<button type="button" class="weekly-toggle" aria-expanded="false" aria-controls="weekly-detail-co-1">/);
+  assert.match(html, /<button type="button" class="weekly-toggle" aria-expanded="false">/, "collapsed, it names no element that is not there");
+  for (const [, id] of html.matchAll(/aria-controls="([^"]+)"/g)) {
+    if (!id.startsWith("_R_")) assert.match(html, new RegExp('id="' + id + '"'), "aria-controls " + id + " points at an element");
+  }
   assert.doesNotMatch(html, /<tr[^>]*\saria-expanded=/, "the row itself no longer claims to be a button");
   const order = [...html.matchAll(/class="weekly-toggle"[^>]*>.*?<span class="table-name">([^<]+)/g)].map((m) => m[1]);
   assert.ok(order.indexOf("Bassem Example") < order.indexOf("Aya Example"), "nobody reached and fewer messaged comes first");
@@ -232,16 +272,21 @@ test("Reports puts the current position first and labels the old process", async
   const html = render(
     React.createElement(ReportsPanel, {
       canExport: true,
-      current: [{ label: "Contact compliance", value: "40%" }],
-      retired: [{ label: "Graduation rate", value: "12%", detail: "Recorded graduates ÷ all students in scope, whatever their status" }],
+      current: [
+        { label: "Contact compliance", value: "40%" },
+        { label: "Graduation rate", value: "12%" },
+      ],
+      retired: [{ label: "Quality backlog", value: 4, detail: "Proofs still in the old review stages" }],
       coordinators: React.createElement("p", null, "coordinators table"),
     }),
   );
   const at = (text) => html.indexOf(text);
   assert.ok(at("Exports") > -1 && at("Exports") < at("Current position"), "the exports sit together at the top");
+  assert.ok(at("Current position") < at("Graduation rate") && at("Graduation rate") < at("Coordinator performance"), "graduation is a current figure");
   assert.ok(at("Current position") < at("Coordinator performance"));
   assert.ok(at("Coordinator performance") < at("Activity in a period"));
-  assert.ok(at("Activity in a period") < at("From the old service-recording process"));
+  assert.ok(at("Activity in a period") < at("Proof reviews of the old service-recording process"));
+  assert.ok(at("Proof reviews of the old service-recording process") < at("Quality backlog"));
   assert.match(html, /Stopped on 12 November 2026/);
   assert.match(html, /<details class="panel reports-definitions"><summary>Metric definitions<\/summary>/, "the definitions are folded away");
   assert.match(html, /href="\/api\/export\?module=students&amp;format=xlsx&amp;search="/);
@@ -255,6 +300,94 @@ test("the post-round report and the payments page announce loading", async () =>
   const { RoundPayments } = await vite.ssrLoadModule("/app/round-payments.tsx");
   assert.match(render(React.createElement(RoundReport)), /role="status"[^>]*><strong>Loading the report…<\/strong>/);
   assert.match(render(React.createElement(RoundPayments), "ar"), /جارٍ تحميل المدفوعات…/);
+});
+
+test("graduation is the portal's, so its three figures are current and the old panel names only the old ones", () => {
+  // The portal decides graduation (lib/server.ts), the figures below read that field.
+  assert.match(source("lib/server.ts"), /s\.graduation = portalGraduation\(s\.portal\)/);
+  const cc = source("app/control-center.tsx");
+  const panelAt = cc.indexOf('<section className="panel reports-retired">');
+  const oldPanel = cc.slice(panelAt, cc.indexOf("</section>", panelAt));
+  const current = cc.slice(cc.indexOf('t("Current position")'), panelAt);
+  assert.match(current, /graduation_scenarios\.confirmed/, "confirmed graduates sit with the current figures");
+  assert.doesNotMatch(oldPanel, /graduation_scenarios\.confirmed|Graduation rate/);
+  assert.match(oldPanel, /with_all_pending_evidence_accepted/, "the would-qualify half of the scenario is the old process's");
+  for (const old of ["Current SLA breaches", "Accepted in period", "Graduation policy", "3 services × \$5 minimum"]) assert.ok(oldPanel.includes(old), old);
+  const heading = /<h2>\{t\("([^"]+)"\)\}<\/h2>/.exec(oldPanel)[1];
+  assert.equal(heading, "Proof reviews of the old service-recording process");
+  assert.doesNotMatch(heading, /[Gg]raduat/);
+  const note = /<p className="footnote reports-note">\s*\{t\("([^"]+)"\)\}/.exec(oldPanel)[1];
+  assert.doesNotMatch(note, /[Gg]raduat/, "the note does not claim graduation is old");
+  assert.match(cc, /t\("Students meeting the applicable graduation policy ÷ active students in the selected scope\."\)/, "the original definition");
+
+  const ops = source("app/operations.tsx");
+  const reports = ops.slice(ops.indexOf("<ReportsPanel"), ops.indexOf('} else if (module === "administration")'));
+  const currentList = reports.slice(reports.indexOf("current={["), reports.indexOf("retired={["));
+  const retiredList = reports.slice(reports.indexOf("retired={["), reports.indexOf("coordinators={"));
+  assert.match(currentList, /t\("Graduation rate"\)/);
+  assert.doesNotMatch(retiredList, /Graduation|graduates/);
+  assert.match(reports, /\{ key: "graduates", label: t\("Graduated"\) \}/, "the column keeps its name");
+  assert.doesNotMatch(ops, /Graduated \(old process\)/);
+});
+
+test("a failed reload of Reports is shown, beside the dates, and the period's counts say they are older", () => {
+  const view = (o) => lists.reportsLoadView({ hasData: false, error: "", shown: { from: "", to: "" }, from: "", to: "", ...o });
+  assert.deepEqual(view({ error: "Refused" }), { alertAtTop: true, alertBesideDates: false, previousDates: false }, "the first load failed");
+  assert.deepEqual(
+    view({ hasData: true, error: "Refused", from: "2026-12-01" }),
+    { alertAtTop: false, alertBesideDates: true, previousDates: true },
+    "new dates failed: the message shows and the old period's counts are marked",
+  );
+  assert.deepEqual(view({ hasData: true, error: "Refused" }), { alertAtTop: false, alertBesideDates: true, previousDates: false }, "the same dates failed again");
+  assert.deepEqual(view({ hasData: true }), { alertAtTop: false, alertBesideDates: false, previousDates: false });
+  const cc = source("app/control-center.tsx");
+  assert.match(cc, /const failure = \(\s*<div className="followup-state is-error" role="alert"/);
+  assert.match(cc, /\{view\.alertAtTop && failure\}/);
+  assert.match(cc, /\{view\.alertBesideDates && failure\}/);
+  assert.match(cc, /\{t\("Contacts in period"\)\} \{previous\}/);
+  assert.match(cc, /view\.previousDates \? t\("From the dates loaded before"\)/);
+  assert.match(cc, /setShown\(range\)/, "the dates of the figures on screen are kept");
+});
+
+test("a broken answer is reported in plain words, the server's own sentence as it is", () => {
+  const plain = "The answer from the server did not arrive or could not be read. Check the connection and try again.";
+  assert.equal(lists.failureText(new SyntaxError("Unexpected token '<'")), plain);
+  assert.equal(lists.failureText(new TypeError("Failed to fetch")), plain);
+  assert.equal(lists.failureText(new Error("You can only see your own groups.")), "You can only see your own groups.");
+  assert.equal(lists.failureText(undefined), plain);
+  assert.ok(ar[plain]);
+  assert.match(source("app/operations.tsx"), /loadError: failureText\(e\)/);
+});
+
+test("a link to another tab goes through the console's goTo, so search and filter are reset", () => {
+  const ops = source("app/operations.tsx");
+  assert.match(ops, /window\.addEventListener\(openModuleEvent, onOpen\)/);
+  assert.match(ops, /goTo\(String\(\(e as CustomEvent\)\.detail\)\)/);
+  assert.match(ops, /function goTo\(id: string, event\?: React\.MouseEvent\) \{[\s\S]*?setFilter\("All"\);\s*setSearch\(""\);/);
+  const calls = [];
+  const saved = { window: globalThis.window, PopStateEvent: globalThis.PopStateEvent };
+  globalThis.window = Object.assign(new EventTarget(), {
+    location: { pathname: "/round-report" },
+    history: { pushState: (_s, _t, href) => calls.push("push " + href) },
+    scrollTo: () => calls.push("scroll"),
+  });
+  globalThis.PopStateEvent = class extends Event {};
+  try {
+    const answer = (e) => {
+      e.preventDefault();
+      calls.push("goTo " + e.detail);
+    };
+    window.addEventListener(ui.openModuleEvent, answer);
+    ui.openModule("round-payments");
+    assert.deepEqual(calls, ["goTo round-payments"], "the console's goTo did the work");
+    window.removeEventListener(ui.openModuleEvent, answer);
+    calls.length = 0;
+    ui.openModule("round-payments");
+    assert.deepEqual(calls, ["push /round-payments", "scroll"], "with nobody answering, the address still changes");
+  } finally {
+    globalThis.window = saved.window;
+    globalThis.PopStateEvent = saved.PopStateEvent;
+  }
 });
 
 // ---- Rules stated as patterns ----------------------------------------------------
@@ -273,7 +406,7 @@ test("the Overview has eight figures in two labelled rows, the rest of the filte
   const overview = src.slice(src.indexOf('<TabsContent value="overview">'), src.indexOf("</TabsContent>", src.indexOf('<TabsContent value="overview">')));
   assert.equal((overview.match(/<Kpi /g) || []).length, 8);
   assert.equal((overview.match(/className="dash-kpi-title"/g) || []).length, 2);
-  assert.match(src, /aria-expanded=\{moreFilters\}\s*aria-controls="dash-more-filters"/);
+  assert.match(src, /aria-expanded=\{moreFilters\}\s*aria-controls=\{moreFilters \? "dash-more-filters" : undefined\}/, "it names the folded filters only while they are there");
   assert.match(src, /className="dash-more" id="dash-more-filters"/);
   assert.match(src, /t\("Person \(activity tables only\)"\)/);
   assert.doesNotMatch(src, /const actionNames/, "one list of action names, in lib/domain/action-names.ts");
@@ -354,4 +487,88 @@ test("the slice's styles and new files use logical directions only", () => {
   for (const file of ["app/followup-ui.tsx", "lib/domain/followup-lists.ts"]) {
     assert.doesNotMatch(source(file), /\b(text-left|text-right|ml-\d|mr-\d|pl-\d|pr-\d)\b/, file);
   }
+});
+
+// ---- Contrast -------------------------------------------------------------------------
+
+const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.replace("#", "").slice(i, i + 2), 16));
+const lin = (v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const luminance = (hex) => {
+  const [r, g, b] = rgb(hex).map(lin);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** WCAG 2.x contrast ratio of two #rrggbb colours. */
+function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+const hue = (hex) => {
+  const [r, g, b] = rgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (!d) return 0;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+};
+const hueGap = (a, b) => {
+  const d = Math.abs(hue(a) - hue(b));
+  return Math.min(d, 360 - d);
+};
+/** selector -> its declarations in the slice's CSS block, the last one winning. */
+function sliceRules() {
+  const css = source("app/globals.css");
+  const start = css.indexOf('/* Follow-up and Administration (25 December 2026, UI wave, slice "ui-followup").');
+  const end = css.slice(start).search(/\r?\n\r?\n/);
+  const block = css.slice(start, start + end).replace(/\/\*[\s\S]*?\*\//g, "").replace(/@media[^{]*\{([\s\S]*?\})\s*\}/g, "$1");
+  const out = new Map();
+  for (const [, selectors, body] of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const decls = Object.fromEntries(
+      body
+        .split(";")
+        .map((d) => d.split(":"))
+        .filter((d) => d.length >= 2)
+        .map(([k, ...v]) => [k.trim(), v.join(":").trim()]),
+    );
+    for (const sel of selectors.split(",")) {
+      const key = sel.trim().replace(/\s+/g, " ");
+      out.set(key, { ...(out.get(key) || {}), ...decls });
+    }
+  }
+  return out;
+}
+
+test("the contrast function gives the WCAG figures", () => {
+  assert.equal(contrast("#000000", "#ffffff").toFixed(2), "21.00");
+  assert.equal(contrast("#8a98ae", "#ffffff").toFixed(2), "2.92");
+});
+
+test("the colours the review measured below AA now pass, each keeping its hue", () => {
+  const rules = sliceRules();
+  // [selector, the colour it had]; all sit on white panels.
+  for (const [selector, before] of [
+    [".followup-state p", "#8a98ae"],
+    [".local-search-count", "#8a98ae"],
+    [".cases-counts .is-bad strong", "#b2635d"],
+    [".pay-headline-label", "#6f7e98"],
+  ]) {
+    const now = rules.get(selector)?.color;
+    assert.ok(now, selector + " sets a colour");
+    assert.ok(contrast(before, "#ffffff") < 4.5, selector + " was below AA");
+    assert.ok(contrast(now, "#ffffff") >= 4.5, selector + ": " + now + " is " + contrast(now, "#ffffff").toFixed(2));
+    assert.ok(hueGap(before, now) <= 8, selector + " keeps its hue");
+  }
+});
+
+test("every text colour of the slice passes 4.5:1 on white, its one icon 3:1", () => {
+  let seen = 0;
+  for (const [selector, decls] of sliceRules()) {
+    if (!/^#[0-9a-f]{6}$/i.test(decls.color || "")) continue;
+    seen++;
+    const needed = selector === ".weekly-toggle-icon" ? 3 : 4.5;
+    assert.ok(contrast(decls.color, "#ffffff") >= needed, selector + ": " + decls.color + " is " + contrast(decls.color, "#ffffff").toFixed(2));
+  }
+  assert.ok(seen >= 15, "the block's colours were read (" + seen + ")");
 });

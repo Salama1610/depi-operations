@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, Printer } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { FollowupState, openModule } from "./followup-ui";
+import { failureText } from "@/lib/domain/followup-lists";
 
 type Row = Record<string, any>;
 
@@ -67,7 +68,7 @@ export function RoundReport() {
         if (!r.ok || !v || v.error) throw new Error(v?.error || "Unable to load the report.");
         setData(v);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(failureText(e)));
   }
   useEffect(() => {
     load();

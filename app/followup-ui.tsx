@@ -25,14 +25,21 @@ import {
 type Row = Record<string, any>;
 export type Pager = [number, (n: number) => void];
 
+/** The event the console listens for to open a tab (app/operations.tsx, beside loadWeekly). */
+export const openModuleEvent = "depi:open-module";
+
 /**
- * Opens another tab of the console the way the sidebar does: the address bar
- * changes and the console, which listens for popstate, shows the tab, with the
- * workspace already in memory. A plain link would reload the whole page.
+ * Opens another tab of the console the way the sidebar does: the console's
+ * own goTo runs, so the address bar changes, the page's search and filter are
+ * reset, and the workspace already in memory is reused. A plain link would
+ * reload the whole page. Outside the console (nobody answers the event) the
+ * address changes and the console's back-and-forward handling shows the tab.
  */
 export function openModule(id: string, event?: React.MouseEvent) {
   if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)) return;
   event?.preventDefault();
+  const answered = !window.dispatchEvent(new CustomEvent(openModuleEvent, { detail: id, cancelable: true }));
+  if (answered) return;
   const href = "/" + id;
   if (window.location.pathname !== href) window.history.pushState(null, "", href);
   window.dispatchEvent(new PopStateEvent("popstate"));
@@ -123,10 +130,12 @@ const statusTitles: Record<CaseStatusFilter, string> = {
 };
 
 /**
- * The Cases register's filters, counts and order. It opens on the open cases,
- * the most severe and the soonest due first, 25 to a page; closed cases are
- * one click away. The shell's search box still searches, and now also finds a
- * case by the student's name, the owner's name or the group.
+ * The Cases register's filters, counts and order. It opens on the open cases
+ * (every case not Closed, so Resolved and Verified ones, which still need
+ * someone, stay in view), the most severe and the soonest due first, 25 to a
+ * page; closed cases are one click away. The shell's search box still
+ * searches, and now also finds a case by the student's name, the owner's name
+ * or the group.
  */
 export function CasesRegister({
   cases,
@@ -142,8 +151,8 @@ export function CasesRegister({
   /** Words the case row does not hold: the student's and owner's names, the group. */
   describe: (c: Row) => string;
   ownerName: (id: string) => string;
-  /** Draws the table of one page of cases. */
-  children: (rows: Row[], pager: Pager) => ReactNode;
+  /** Draws the table of one page of cases; `now` is the time the counts used, for the Overdue badge. */
+  children: (rows: Row[], pager: Pager, now: number) => ReactNode;
 }) {
   const t = useT();
   const [f, setF] = useState<CaseFilters>(caseFilterDefaults);
@@ -153,6 +162,7 @@ export function CasesRegister({
   const page = pager.key === key ? pager.page : 1;
   const setPage = (n: number) => setPager({ key, page: n });
 
+  // One time for the counts and the badges, so they always agree.
   const now = Date.now();
   // Everything but the status narrows first, so each status chip says how
   // many cases it would show.
@@ -228,8 +238,11 @@ export function CasesRegister({
           <strong><bdi dir="ltr">{counts.urgent}</bdi></strong> {t("Urgent (S1 or S2)")}
         </li>
       </ul>
+      <p className="footnote cases-note">
+        {t("Resolved and Verified cases stay under Open until someone closes them. Overdue and Urgent are counted as on the Dashboard, which leaves Resolved cases out.")}
+      </p>
       {rows.length ? (
-        children(rows, [page, setPage])
+        children(rows, [page, setPage], now)
       ) : (
         <div className="empty">
           <h3>{t(cases.length ? "No cases match these filters" : "No cases yet")}</h3>

@@ -299,7 +299,8 @@ export function WeeklyProgress({ data, onStudent }: { data: Row; onStudent: (id:
                       type="button"
                       className="weekly-toggle"
                       aria-expanded={open === c.id}
-                      aria-controls={"weekly-detail-" + c.id}
+                      // It names the detail row only while that row exists.
+                      aria-controls={open === c.id ? "weekly-detail-" + c.id : undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         setOpen(open === c.id ? null : c.id);

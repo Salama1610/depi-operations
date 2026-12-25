@@ -824,36 +824,37 @@ input:focus-visible {
 :root[dir="rtl"] .flip-rtl{transform:scaleX(-1)}
 @media(max-width:980px){.weekly-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-/* Follow-up and Administration (25 December 2026, UI wave, slice "ui-followup"). Logical properties only, so Arabic mirrors. */
+/* Follow-up and Administration (25 December 2026, UI wave, slice "ui-followup"). Logical properties only, so Arabic mirrors; text colours pass 4.5:1 on white, each keeping its hue. */
 .followup-state{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:20px 22px;font-size:13px;color:#5c6c87}
 .followup-state strong{font-size:14px;color:#20304d}
 .followup-state.is-error strong{color:#ae584e}
-.followup-state p{margin:0;color:#8a98ae;max-inline-size:78ch}
+.followup-state p{margin:0;color:#657691;max-inline-size:78ch}
 .local-search{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:14px 20px;border-block-end:1px solid #edf0f5}
 .local-search .field{flex:1 1 260px;max-inline-size:420px}
-.local-search-count{padding-block-end:10px;color:#8a98ae}
-.local-search-empty{padding:28px 20px;font-size:13px;color:#8a98ae}
+.local-search-count{padding-block-end:10px;color:#657691}
+.local-search-empty{padding:28px 20px;font-size:13px;color:#657691}
 .cases-register .cases-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 18px;padding:14px 20px;border-block-end:1px solid #edf0f5}
 .cases-register .cases-filters .pick-field{min-inline-size:200px}
 .cases-counts{display:flex;flex-wrap:wrap;gap:6px 22px;list-style:none;margin:0;padding:10px 20px;font-size:13px;color:#62748f;border-block-end:1px solid #edf0f5}
 .cases-counts strong{margin-inline-end:4px;color:#20304d}
-.cases-counts .is-bad strong{color:#b2635d}
+.cases-counts .is-bad strong{color:#af5c56}
+.cases-register .cases-note{margin:0;padding:8px 20px;color:#657691;border-block-end:1px solid #edf0f5}
 .case-due{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
 .weekly-tiles{margin-block-end:18px}
 .weekly-tiles-title{margin-block-end:8px;font-size:13px;font-weight:600;color:#5c6c87}
 .weekly-tiles .weekly-stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
 .weekly-toggle{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
-.weekly-toggle-icon{color:#8a96a9;transition:transform .15s}
+.weekly-toggle-icon{color:#67758c;transition:transform .15s}
 .weekly-toggle[aria-expanded=true] .weekly-toggle-icon{transform:rotate(180deg)}
 .dash-more{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;flex-basis:100%;padding-block-start:10px;border-block-start:1px solid #edf0f5}
 .dash-kpi-row{margin-block-end:4px}
 .dash-kpi-title{margin-block-end:8px;font-size:13px;font-weight:600;color:#5c6c87}
 .report-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-block-end:10px}
 .pay-headline{display:flex;flex-direction:column;gap:2px;margin:14px 0 12px}
-.pay-headline-label{font-size:12px;font-weight:600;color:#6f7e98}
+.pay-headline-label{font-size:12px;font-weight:600;color:#66758f}
 .pay-headline strong{font-size:34px;line-height:1.15;font-weight:700;color:#20304d}
-.pay-headline strong small{font-size:14px;font-weight:500;color:#6f7e98}
-.pay-headline>small{font-size:12px;color:#6f7e98}
+.pay-headline strong small{font-size:14px;font-weight:500;color:#66758f}
+.pay-headline>small{font-size:12px;color:#66758f}
 .pay-view .pay-summary tfoot th,.pay-view .pay-summary tfoot td{border-block-start:2px solid #dfe5ef;font-weight:600}
 .pay-diff.is-over{color:#8a5a12}
 .pay-diff.is-under{color:#2c5aa0}
@@ -877,14 +878,14 @@ input:focus-visible {
 .reports-body .portal-table{min-width:0;width:100%}
 .reports-line{font-size:13px;color:#62748f}
 .reports-line strong{margin-inline-end:6px;font-size:20px;color:#20304d}
-.reports-note{margin:0;max-inline-size:78ch}
+.reports-note{margin:0;max-inline-size:78ch;color:#657691}
 .reports-period{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
 .reports-period .field{min-inline-size:180px}
-.reports-retired{background:#fbfbfd}
-.reports-retired .stat{background:#fbfcfe}
+.reports-retired{border-style:dashed}
 .reports-definitions>summary{padding:16px 22px;font-size:15px;font-weight:600;color:#2b4165;cursor:pointer}
 .reports-definitions[open]>summary{border-block-end:1px solid #edf0f5}
-.audit-cap{margin:0;padding:12px 20px;border-block-end:1px solid #edf0f5}
+.audit-cap{margin:0;padding:12px 20px;color:#657691;border-block-end:1px solid #edf0f5}
+.report-print-hint{color:#657691}
 @media(max-width:980px){.weekly-tiles .weekly-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.mini-stats.reports-mini{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:620px){.mini-stats.reports-mini{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Printing the post-round report: the console around it is left out. */

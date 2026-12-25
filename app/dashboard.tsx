@@ -524,7 +524,7 @@ export function Dashboard() {
           type="button"
           className="small-btn"
           aria-expanded={moreFilters}
-          aria-controls="dash-more-filters"
+          aria-controls={moreFilters ? "dash-more-filters" : undefined}
           onClick={() => setMoreFilters(!moreFilters)}
         >
           {moreFilters ? t("Fewer filters") : t("More filters")}

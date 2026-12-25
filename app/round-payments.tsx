@@ -10,7 +10,7 @@ import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { SearchableSelect } from "@/components/searchable-select";
-import { estimateDifference, signedAmount, sortPayees, type PayeeSort } from "@/lib/domain/followup-lists";
+import { estimateDifference, failureText, signedAmount, sortPayees, type PayeeSort } from "@/lib/domain/followup-lists";
 import { GroupId } from "./group-tag";
 import { RoundPaymentsErp, erpSheets } from "./round-payments-erp";
 import { FollowupState } from "./followup-ui";
@@ -44,7 +44,7 @@ export function RoundPayments() {
         if (!r.ok || !v || v.error) throw new Error(v?.error || "Unable to load the payments.");
         setData(v);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(failureText(e)));
   }
   useEffect(() => {
     load();

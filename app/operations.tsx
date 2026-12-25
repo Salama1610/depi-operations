@@ -10,8 +10,8 @@ import {
 } from "./control-center";
 import { ProgramFlow } from "./program-flow";
 import { WeeklyProgress } from "./weekly-progress";
-import { CasesRegister, FollowupState, LocalSearch } from "./followup-ui";
-import { caseIsOverdue } from "@/lib/domain/followup-lists";
+import { CasesRegister, FollowupState, LocalSearch, openModuleEvent } from "./followup-ui";
+import { caseIsOverdue, failureText } from "@/lib/domain/followup-lists";
 import { actionName } from "@/lib/domain/action-names";
 import { acceptedServicePlatforms, buysServices } from "@/lib/domain/service-links";
 import { accountPlaces } from "@/lib/domain/account-places";
@@ -747,10 +747,21 @@ export default function Operations({ module: initialModule }: { module: string }
     } catch (e: any) {
       // Weekly progress says it could not load, with a retry, instead of
       // "Loading…" until the next refresh (25 December 2026). Parts already
-      // loaded stay on screen; the next refresh tries again either way.
-      setWeeklyParts((current) => (current && !current.loadError ? current : { loadError: e?.message || "Request failed" }));
+      // loaded stay on screen; the next refresh tries again either way. The
+      // server's sentence is shown as it is; a broken answer gets a plain one.
+      setWeeklyParts((current) => (current && !current.loadError ? current : { loadError: failureText(e) }));
     }
   }
+  // A link inside a tab (openModule in app/followup-ui.tsx) opens another tab
+  // through goTo, so the search and filter are reset as from the sidebar.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      e.preventDefault();
+      goTo(String((e as CustomEvent).detail));
+    };
+    window.addEventListener(openModuleEvent, onOpen);
+    return () => window.removeEventListener(openModuleEvent, onOpen);
+  }, []);
   async function loadServiceLinks() {
     try {
       const v = await (await fetch("/api/operations?part=service-links")).json();
@@ -5387,7 +5398,6 @@ See you there!`,
     // 25 to a page, with status, severity and owner filters; the search also
     // finds a case by the student's name (25 December 2026, app/followup-ui.tsx).
     const caseGroup = (r: Row) => r.group_id || index.studentsById.get(r.student_id)?.group_id || "";
-    const caseNow = Date.now();
     content = (
       <CasesRegister
         cases={d.cases || []}
@@ -5396,7 +5406,7 @@ See you there!`,
         ownerName={owner}
         describe={(r) => [r.student_id ? name(r.student_id) : "", owner(r.owner), caseGroup(r)].join(" ")}
       >
-        {(rows, pager) =>
+        {(rows, pager, now) =>
           paginate(
             rows,
             (pageRows) =>
@@ -5415,7 +5425,8 @@ See you there!`,
                     render: (r) => (
                       <span className="case-due">
                         {fmt(r.due)}
-                        {caseIsOverdue(r, caseNow) && <span className="badge red">{t("Overdue")}</span>}
+                        {/* The same time the register's Overdue count used. */}
+                        {caseIsOverdue(r, now) && <span className="badge red">{t("Overdue")}</span>}
                       </span>
                     ),
                   },
@@ -5470,10 +5481,11 @@ See you there!`,
     const weekContact = contactShares(students);
     const shareText = (v: number | null) => (v === null ? "—" : v + "%");
     // The page reads from the current position down (25 December 2026): this
-    // week's contact first, then the coordinators, service-link quality and
-    // capacity, then a chosen period, then the figures of the service-recording
-    // process that stopped on 12 November 2026, labelled as such. Every figure
-    // is worked out exactly as before; only the order and the labels changed.
+    // week's contact and graduation first, then the coordinators, service-link
+    // quality and capacity, then a chosen period, then the proof reviews of the
+    // service-recording process that stopped on 12 November 2026, labelled as
+    // such. Graduation is the portal's (lib/server.ts), so it is current. Every
+    // figure is worked out exactly as before; only the order and labels changed.
     content = (
       <ReportsPanel
         canExport={canTransfer}
@@ -5482,19 +5494,16 @@ See you there!`,
           { label: t("Contact compliance"), value: compliance + "%" },
           { label: t("Reached this week"), value: <Cue tone={rateTone(weekContact.reachedPct)}>{shareText(weekContact.reachedPct)}</Cue> },
           { label: t("Messaged this week"), value: shareText(weekContact.messagedPct) },
-          { label: t("Open actions"), value: openTasks.length },
-        ]}
-        retired={[
           {
             label: t("Graduation rate"),
             value:
               (students.length
                 ? Math.round((graduates.length / students.length) * 100)
                 : 0) + "%",
-            detail: t("Recorded graduates ÷ all students in scope, whatever their status"),
           },
-          { label: t("Quality backlog"), value: reviews.length, detail: t("Proofs still in the old review stages") },
+          { label: t("Open actions"), value: openTasks.length },
         ]}
+        retired={[{ label: t("Quality backlog"), value: reviews.length, detail: t("Proofs still in the old review stages") }]}
         coordinators={!coachesOnly && generic(
           staff
             .filter((u: Row) => u.roles.includes("Operations Coordinator"))
@@ -5538,8 +5547,7 @@ See you there!`,
             { key: "messaged", label: t("Messaged this week"), render: (r: Row) => shareText(r.week.messagedPct) },
             { key: "overdue", label: t("Overdue") },
             { key: "critical", label: t("Critical") },
-            // From the services recorded with proof, which stopped on 12 November 2026.
-            { key: "graduates", label: t("Graduated (old process)") },
+            { key: "graduates", label: t("Graduated") },
           ],
         )}
       />
