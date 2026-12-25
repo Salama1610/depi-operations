@@ -3374,4 +3374,8 @@ export const ar: Record<string, string> = {
   "At EUI": "عند EUI",
   "With us": "عندنا",
   "Management & ERP coaches are paid by the rule on the ERP tab (from the EUI Coaching workbook), not by these rules.": "مدربو الإدارة وERP يُحسب أجرهم بالقاعدة الموجودة في تبويب ERP (من ملف EUI Coaching) لا بهذه القواعد.",
+  // next: access
+  "My day": "يومي",
+  "People": "الأشخاص",
+  "Services and accounts": "الخدمات والحسابات",
 };

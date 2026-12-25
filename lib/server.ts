@@ -6,6 +6,7 @@ import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
 import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
 import { proofKeySql } from "./domain/portal-review";
+import { keepsAccounts } from "./domain/access";
 import {
   ensure,
   can,
@@ -447,13 +448,10 @@ export async function teamCoordinators(u: any): Promise<string[] | null> {
  * Operations (Taha), alongside Higher Board and administrators. They see the
  * account pool and its credit history, record each top-up and change an
  * account's status, including unblocking it.
+ * The rule itself is in lib/domain/access (25 December 2026), where the screen
+ * reads it too; it used to be written once here and once in the browser.
  */
-export function keepsAccounts(u: any) {
-  return (
-    can(u.roles, ["Higher Board", "Project Operations", "Operations Systems / Admin"]) ||
-    (can(u.roles, ["Team Supervisor"]) && u.team === "Service Team")
-  );
-}
+export { keepsAccounts };
 
 /**
  * Service links: the quality team, and everyone who follows the services of
