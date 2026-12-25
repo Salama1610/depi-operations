@@ -31,7 +31,7 @@
 // contact task still follows contact_due (lib/server.ts), which is unchanged.
 //
 // Pure on purpose, so the server, the screens and the tests all load it.
-import { programmeWeekEnd } from "./programme-week.ts";
+import { addDays, programmeWeekEnd } from "./programme-week.ts";
 import { percentLevel, type Level } from "./levels.ts";
 
 /** The words app/api/operations (group_contact) adds to the comment of every contact a group message writes. */
@@ -76,15 +76,26 @@ export function weekOpensAt(weekStart: string): number {
   return Date.parse(programmeWeekEnd(thursday)) + 1000;
 }
 
+/** A programme week as two instants: `opens` is its Friday at midnight in Cairo, `closes` the next Friday's (not part of the week). */
+export type WeekBounds = { opens: number; closes: number };
+
+/** The programme week that starts on `weekStart` (that Friday, YYYY-MM-DD), Friday to Thursday in Cairo. */
+export function weekBounds(weekStart: string): WeekBounds {
+  return { opens: weekOpensAt(weekStart), closes: weekOpensAt(addDays(weekStart, 7)) };
+}
+
 /**
- * One student's contact in the week that opens at `opensAt`: "reached",
- * "messaged", or nothing. Rows from before the week are left out; nothing can
- * be logged in the future (validateContact), so there is no end to check.
+ * One student's contact in the programme week `week`: "reached", "messaged",
+ * or nothing. Only contacts dated inside the week count, Friday to Thursday in
+ * Cairo, as Weekly progress counts them: one dated before it or after it is
+ * left out. A one-to-one contact cannot be dated in the future
+ * (validateContact), but a group message can.
  */
-export function weekContactOf(rows: readonly ContactRow[], opensAt: number): WeekContact | undefined {
+export function weekContactOf(rows: readonly ContactRow[], week: WeekBounds): WeekContact | undefined {
   let found: WeekContact | undefined;
   for (const row of rows) {
-    if (!(Date.parse(String(row.occurred_at ?? "")) >= opensAt)) continue;
+    const at = Date.parse(String(row.occurred_at ?? ""));
+    if (!(at >= week.opens && at < week.closes)) continue;
     if (reachesStudent(row)) return "reached";
     found = "messaged";
   }

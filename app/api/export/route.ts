@@ -73,9 +73,13 @@ async function portalSheets(u: any, data: any) {
   return { portal_students: theirs(portalStudents), portal_gigs: theirs(portalGigs), portal_qc_reviews: theirs(reviews) } as Record<string, any[]>;
 }
 
-// Heavy or derived fields that only make sense inside the app.
+// Heavy or derived fields that only make sense inside the app. A student's
+// week_contact (this week's Messaged or Reached, 25 December 2026) is one of
+// them: it is set only for some students, and a sheet takes its columns from
+// its first row, so it stays out and the students sheet keeps the columns it
+// had before.
 function flat(rows: any[]) {
-  return rows.map(({ policy, applied_policy, ...row }) => row);
+  return rows.map(({ policy, applied_policy, week_contact, ...row }) => row);
 }
 
 export async function GET(req: Request) {

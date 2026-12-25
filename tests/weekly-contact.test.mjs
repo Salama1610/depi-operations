@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { createServer } from "vite";
 
 import {
@@ -18,9 +19,11 @@ import {
   groupMessageNote,
   isGroupMessage,
   reachesStudent,
+  weekBounds,
   weekContactOf,
   weekOpensAt,
 } from "../lib/domain/weekly-contact.ts";
+import { addDays, cairoDay } from "../lib/domain/programme-week.ts";
 import { validateContact } from "../lib/domain/rules.ts";
 
 test("a group message is told by the words its action adds to every row", () => {
@@ -57,24 +60,50 @@ test("the week opens on Friday at midnight in Cairo, winter and summer", () => {
 });
 
 test("one student's week: reached, messaged, or nothing", () => {
-  const opens = weekOpensAt("2026-12-25");
+  const week = weekBounds("2026-12-25");
   const before = "2026-12-24T21:59:59.000Z";
   const inWeek = "2026-12-26T09:00:00.000Z";
-  assert.equal(weekContactOf([], opens), undefined);
-  assert.equal(weekContactOf([{ occurred_at: before, outcome: "Responded", notes: "Called" }], opens), undefined, "last week's contact does not count");
-  assert.equal(weekContactOf([{ occurred_at: inWeek, outcome: "Responded", notes: "Reminder (group message)" }], opens), "messaged");
-  assert.equal(weekContactOf([{ occurred_at: inWeek, outcome: "No Response", notes: "Called twice" }], opens), "messaged", "a call nobody answered is a message sent");
+  assert.equal(weekContactOf([], week), undefined);
+  assert.equal(weekContactOf([{ occurred_at: before, outcome: "Responded", notes: "Called" }], week), undefined, "last week's contact does not count");
+  assert.equal(weekContactOf([{ occurred_at: inWeek, outcome: "Responded", notes: "Reminder (group message)" }], week), "messaged");
+  assert.equal(weekContactOf([{ occurred_at: inWeek, outcome: "No Response", notes: "Called twice" }], week), "messaged", "a call nobody answered is a message sent");
   assert.equal(
     weekContactOf(
       [
         { occurred_at: inWeek, outcome: "Responded", group_message: 1 },
         { occurred_at: inWeek, outcome: "Follow-Up Required", group_message: 0 },
       ],
-      opens,
+      week,
     ),
     "reached",
   );
-  assert.equal(weekContactOf([{ occurred_at: "not a date", outcome: "Responded" }], opens), undefined);
+  assert.equal(weekContactOf([{ occurred_at: "not a date", outcome: "Responded" }], week), undefined);
+});
+
+test("a contact dated after the week does not count in it, as on Weekly progress", () => {
+  // The week of Friday 25 December 2026 ends on Thursday 31 December, 23:59:59 in Cairo (UTC+2).
+  const week = weekBounds("2026-12-25");
+  assert.equal(new Date(week.closes).toISOString(), "2026-12-31T22:00:00.000Z");
+  // A group message can be dated in the future (group_contact does not call validateContact).
+  const nextTuesday = { occurred_at: "2027-01-05T09:00:00.000Z", outcome: "Responded", notes: "Mistyped date (group message)" };
+  assert.equal(weekContactOf([nextTuesday], week), undefined, "a message dated next week is not this week's");
+  assert.equal(weekContactOf([nextTuesday], weekBounds("2027-01-01")), "messaged", "it counts in its own week");
+  // Inside and outside the week, the same answer as Weekly progress's Cairo day.
+  const from = "2026-12-25";
+  const to = addDays(from, 6);
+  for (const at of [
+    "2026-12-24T21:59:59.000Z",
+    "2026-12-24T22:00:00.000Z",
+    "2026-12-31T21:59:59.000Z",
+    "2026-12-31T22:00:00.000Z",
+    "2026-12-25",
+    "2026-12-31",
+    "2027-01-01",
+  ]) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(at) ? at : cairoDay(at);
+    const inWeekProgress = day >= from && day <= to;
+    assert.equal(weekContactOf([{ occurred_at: at, outcome: "Responded" }], week) === "reached", inWeekProgress, at);
+  }
 });
 
 test("the shares count active students only, and keep the figure shown until now", () => {
@@ -123,6 +152,30 @@ test("the group-message column reads the same on the SQLite mirror", () => {
     ],
   );
   db.close();
+});
+
+test("the admin dashboard's members export keeps its columns where they were, with reached added last", () => {
+  // downloadCsv in app/dashboard.tsx takes its columns from the keys of the
+  // first row, in the order the members' rows are built.
+  const source = fs.readFileSync("app/dashboard.tsx", "utf8");
+  const sf = ts.createSourceFile("dashboard.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let keys;
+  const visit = (node) => {
+    if (keys) return;
+    if (ts.isVariableDeclaration(node) && node.name.getText(sf) === "members") {
+      const find = (n) => {
+        if (keys) return;
+        if (ts.isReturnStatement(n) && n.expression && ts.isObjectLiteralExpression(n.expression)) keys = n.expression.properties.map((p) => p.name.getText(sf));
+        else ts.forEachChild(n, find);
+      };
+      find(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const before = ["id", "name", "role", "groups", "students", "inactive", "revoked", "assigned", "contacted", "present", "marks", "services", "gigs", "graduated"];
+  assert.deepEqual(keys, [...before, "reached"]);
+  assert.match(source, /exportButton\("members", members\.map\(\(m: Row\) => \(\{ \.\.\.m, role: t\(m\.role\) \}\)\)\)/, "the export keeps that order");
 });
 
 // ---- Weekly progress ------------------------------------------------------------

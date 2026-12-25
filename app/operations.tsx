@@ -5510,6 +5510,12 @@ See you there!`,
               <p>{t("Active students with at least one contact logged this programme week, of any kind and with any outcome, a group message included ÷ active students.")}</p>
               <h3>{t("Reached this week")}</h3>
               <p>{t("Active students with at least one one-to-one contact this programme week that they answered (Responded, Follow-Up Required, Problem Identified or Escalated) ÷ active students. A group message never counts as reaching a student.")}</p>
+              {!coachesOnly && (
+                <>
+                  <h3>{t("Coordinator performance")}</h3>
+                  <p>{t("In this table, Students is all of the coordinator's students, whatever their status, and Contact compliance is those of them with a contact on record who are not due for this week's contact ÷ all of them. A student who is no longer active is never due, so any contact on record counts for them. Messaged and Reached this week count only the coordinator's active students, as above.")}</p>
+                </>
+              )}
               <h3>{t("Graduation rate")}</h3>
               <p>
                 {t("Students meeting the applicable graduation policy ÷ active students in the selected scope.")}

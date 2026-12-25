@@ -304,12 +304,14 @@ export function Dashboard() {
         revoked: mine.totals.revoked,
         assigned: mine.totals.total,
         contacted: st.filter((s) => contactedIds.has(s.id)).length,
-        reached: st.filter((s) => reachedIds.has(s.id)).length,
         present: marks.filter((a) => a.status === "Present").length,
         marks: marks.length,
         services: st.filter((s) => servicesComplete(linksOf.get(s.id) || [], s.group_id)).length,
         gigs: portal.approved,
         graduated: portal.graduated,
+        // Last (25 December 2026): the members export takes its columns in
+        // this order, so the columns it had before stay where they were.
+        reached: st.filter((s) => reachedIds.has(s.id)).length,
       };
     })
     .filter((m) => m.groups > 0)

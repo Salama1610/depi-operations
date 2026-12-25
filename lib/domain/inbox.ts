@@ -95,6 +95,17 @@ export function handlesFeedbackFlags(user: AccessUser): boolean {
   return heldRoles(user).includes(ROLE.CoachOperations);
 }
 
+/**
+ * The open red flags in a reply from app/api/feedback?summary=1, or null when
+ * the reply holds no list of them (the route failed or refused, and says so in
+ * `error`, or sent something else). Null is "could not be read", never "none".
+ */
+export function flagsFromReply(reply: unknown): Row[] | null {
+  if (!reply || typeof reply !== "object") return null;
+  const x = reply as Row;
+  return !x.error && Array.isArray(x.flags) ? x.flags : null;
+}
+
 const rank: Record<Level, number> = { act: 0, watch: 1, none: 2, ok: 3 };
 
 /** One step up for something overdue: a quiet item becomes one to watch, one to watch becomes one to act on. */

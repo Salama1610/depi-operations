@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { createServer } from "vite";
 
-import { compareItems, handlesFeedbackFlags, inboxItems, levelCounts, raised, resolvesAccountProblems } from "../lib/domain/inbox.ts";
+import { compareItems, flagsFromReply, handlesFeedbackFlags, inboxItems, levelCounts, raised, resolvesAccountProblems } from "../lib/domain/inbox.ts";
 
 const now = Date.parse("2026-12-25T10:00:00Z");
 const past = "2026-12-20T10:00:00Z";
@@ -125,6 +125,18 @@ test("red flags: Coach Operations handles them, nobody else", () => {
   assert.equal(inboxItems({ user: admin, now, flags }).length, 0, "an administrator may record one but it is not theirs to handle");
   assert.equal(inboxItems({ user: coordinator, now, flags }).length, 0);
   assert.equal(handlesFeedbackFlags({ roles: ["Coach Operations", "Team Supervisor"] }), true);
+});
+
+test("red flags that could not be read are not taken for none", () => {
+  const flag = { session_id: "SES1", group_id: "G1", title: "Week 2 coaching", score: 2.3, responses: 5 };
+  assert.deepEqual(flagsFromReply({ open: 1, handles: true, flags: [flag] }), [flag]);
+  assert.deepEqual(flagsFromReply({ open: 0, handles: true, flags: [] }), [], "none open is an empty list");
+  assert.equal(flagsFromReply({ error: "Something went wrong." }), null, "the route's error");
+  assert.equal(flagsFromReply({ error: "Not allowed.", flags: [] }), null, "an error wins over a list");
+  assert.equal(flagsFromReply({ open: 3, handles: true }), null, "a reply without the list");
+  assert.equal(flagsFromReply({ flags: "SES1" }), null);
+  assert.equal(flagsFromReply(null), null);
+  assert.equal(flagsFromReply("<html>"), null);
 });
 
 test("overdue raises the level one step", () => {
@@ -253,7 +265,7 @@ const vite = await createServer({
 after(async () => {
   await vite.close();
 });
-const { Inbox } = await vite.ssrLoadModule("/app/inbox.tsx");
+const { FlagsUnavailable, Inbox } = await vite.ssrLoadModule("/app/inbox.tsx");
 const { LocaleProvider } = await vite.ssrLoadModule("/lib/i18n/context.tsx");
 const nav = { goTo: () => {}, search: () => {}, student: () => {}, bell: () => {}, feedback: () => {} };
 const render = (data, locale = "en") =>
@@ -277,6 +289,36 @@ test("the panel says when nothing waits, and renders in Arabic", () => {
   assert.match(ar, /يحتاج إلى انتباهك/);
   assert.match(ar, /متأخر/);
   assert.equal(render({ user: {} }), "", "nothing to show before the workspace knows who is signed in");
+});
+
+test("a row nothing would open is plain text, not a button", () => {
+  // A quality-only person has no Work or Cases page. Their case on a student in
+  // their workspace opens the student's sheet; one on a student who is not
+  // there opens nothing.
+  const quality = { id: "q-1", roles: ["Quality Lead"] };
+  const html = render({ user: quality, students, groups: [], cases: [kase("C1", { owner: "q-1", student_id: "S9" }), kase("C2", { owner: "q-1", due: soon })] });
+  assert.match(html, /<div class="student-row"><span class="student-identity"><strong>Case C1<\/strong>/);
+  assert.match(html, /<button type="button" class="student-row"><span class="student-identity"><strong>Case C2<\/strong>/);
+  assert.doesNotMatch(html, /disabled/, "no row is a button that does nothing");
+  // A coordinator has the Cases page, so the same case opens there.
+  assert.match(render({ user: coordinator, students, cases: [kase("C1", { student_id: "S9" })] }), /<button type="button" class="student-row"><span class="student-identity"><strong>Case C1<\/strong>/);
+});
+
+test("a client-account problem says when it was reported", () => {
+  const html = render({ user: projectOps, accounts: [account("A1")] });
+  assert.match(html, /Not working: login refused/);
+  assert.match(html, /reported 20 Dec/);
+  assert.match(render({ user: projectOps, accounts: [account("A1")] }, "ar"), /أُبلغ عنه في 20/);
+});
+
+test("when the red flags could not be read the panel says so, with Try again", () => {
+  const html = renderToStaticMarkup(React.createElement(LocaleProvider, { locale: "en" }, React.createElement(FlagsUnavailable, { onRetry: () => {} })));
+  assert.match(html, /role="alert"/);
+  assert.match(html, /The sessions&#x27; red flags could not be loaded\./);
+  assert.match(html, /<button type="button" class="text-link">Try again<\/button>/);
+  const ar = renderToStaticMarkup(React.createElement(LocaleProvider, { locale: "ar" }, React.createElement(FlagsUnavailable, { onRetry: () => {} })));
+  assert.match(ar, /تعذّر تحميل الإنذارات الحمراء للجلسات\./);
+  assert.match(ar, /حاول مرة أخرى/);
 });
 
 test("every string the panel shows has its Arabic", async () => {

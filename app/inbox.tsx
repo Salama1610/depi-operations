@@ -8,7 +8,8 @@
 // It reads the workspace the page already holds. Notifications and the open
 // red flags are not part of the workspace, so the panel asks their own routes
 // for them, once when it is shown and again when the workspace reloads or the
-// bell closes, as the bell itself does when it opens. It writes nothing:
+// bell closes, as the bell itself does when it opens (and the red flags again
+// when the person presses Try again after a failure). It writes nothing:
 // a notification is marked read in the bell, as before.
 
 import { useEffect, useState } from "react";
@@ -16,7 +17,7 @@ import { AlertTriangle } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { tabsFor } from "@/lib/domain/access";
 import { badgeColour, type Level } from "@/lib/domain/levels";
-import { handlesFeedbackFlags, inboxItems, levelCounts, type InboxItem } from "@/lib/domain/inbox";
+import { flagsFromReply, handlesFeedbackFlags, inboxItems, levelCounts, type InboxItem } from "@/lib/domain/inbox";
 import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -46,6 +47,22 @@ const kindWords: Record<InboxItem["kind"], string> = {
   "feedback-flag": "Feedback red flag",
 };
 
+/**
+ * The line shown when the open red flags could not be read, so an empty list
+ * is never taken for "no flags". Try again reads them again.
+ */
+export function FlagsUnavailable({ onRetry }: { onRetry: () => void }) {
+  const t = useT();
+  return (
+    <p className="student-row" role="alert">
+      <AlertTriangle size={16} aria-hidden="true" /> {t("The sessions' red flags could not be loaded.")}{" "}
+      <button type="button" className="text-link" onClick={onRetry}>
+        {t("Try again")}
+      </button>
+    </p>
+  );
+}
+
 export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | undefined; nav: InboxNav; bellOpen?: boolean }) {
   const t = useT();
   const locale = useLocale();
@@ -56,6 +73,10 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
   const loadedAt = data?.serverTime;
   const [notifications, setNotifications] = useState<Row[]>([]);
   const [flags, setFlags] = useState<Row[]>([]);
+  // Whether the last reading of the red flags failed, and a count Try again
+  // raises to read them once more.
+  const [flagsFailed, setFlagsFailed] = useState(false);
+  const [flagsTry, setFlagsTry] = useState(0);
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
 
@@ -82,17 +103,25 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
   useEffect(() => {
     if (!me || !handlesFlags) return;
     let live = true;
+    // Nothing else on Coach Operations' Home says when the flags cannot be
+    // read: their dashboard has no red card, and the red card on the other
+    // Home hides itself on a failure. So this panel says it, with Try again.
+    // The flags read before a failure stay listed.
     fetch("/api/feedback?summary=1")
       .then((r) => r.json())
       .then((x) => {
-        if (live && !x?.error) setFlags(Array.isArray(x?.flags) ? x.flags : []);
+        if (!live) return;
+        const got = flagsFromReply(x);
+        if (got) {
+          setFlags(got);
+          setFlagsFailed(false);
+        } else setFlagsFailed(true);
       })
-      // The red card on the same screen says when feedback cannot be read.
-      .catch(() => undefined);
+      .catch(() => live && setFlagsFailed(true));
     return () => {
       live = false;
     };
-  }, [me, handlesFlags, loadedAt]);
+  }, [me, handlesFlags, loadedAt, flagsTry]);
 
   if (!me) return null;
   const items = inboxItems({
@@ -110,8 +139,11 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
   const day = (iso: string) =>
     new Date(iso).toLocaleDateString(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { timeZone: "Africa/Cairo", day: "numeric", month: "short" });
 
+  // The students whose sheet Home can open: the ones in this workspace.
+  const sheets = new Set<string>((data?.students || []).map((s: Row) => String(s.id)));
   // Where a row opens. A page this person does not have falls back to the
-  // student's sheet; with neither, the row is shown but cannot be opened.
+  // student's sheet, if the student is in their workspace; with neither, the
+  // row is drawn as plain text, as nothing would open.
   const opener = (item: InboxItem): (() => void) | null => {
     const { module, id, student_id } = item.place;
     if (module === "notifications") return nav.bell;
@@ -121,7 +153,7 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
         nav.goTo(module);
         nav.search(id);
       };
-    return student_id ? () => nav.student(student_id) : null;
+    return student_id && sheets.has(student_id) ? () => nav.student(student_id) : null;
   };
 
   const wordOf = (item: InboxItem) =>
@@ -151,12 +183,13 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
           <AlertTriangle size={16} aria-hidden="true" /> {t(error)}
         </p>
       )}
+      {handlesFlags && flagsFailed && <FlagsUnavailable onRetry={() => setFlagsTry((n) => n + 1)} />}
       {items.length ? (
         <div>
           {shown.map((item) => {
             const open = opener(item);
-            return (
-              <button key={item.key} type="button" className="student-row" onClick={open || undefined} disabled={!open}>
+            const body = (
+              <>
                 <span className="student-identity">
                   <strong>{item.title || t(kindWords[item.kind])}</strong>
                   <small>
@@ -168,11 +201,22 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
                       </>
                     )}
                     {item.due && <> · {t("Due {v0}", { v0: day(item.due) })}</>}
+                    {/* When the coordinator reported it, so an old report fixed some other way is recognisable. */}
+                    {item.kind === "account-problem" && item.since && <> · {t("reported {v0}", { v0: day(item.since) })}</>}
                   </small>
                 </span>
                 {item.overdue && <span className="badge red">{t("Overdue")}</span>}
                 <span className={"badge " + badgeColour[item.level]}>{wordOf(item)}</span>
+              </>
+            );
+            return open ? (
+              <button key={item.key} type="button" className="student-row" onClick={open}>
+                {body}
               </button>
+            ) : (
+              <div key={item.key} className="student-row">
+                {body}
+              </div>
             );
           })}
           {items.length > shownAtFirst && (
@@ -184,7 +228,8 @@ export function Inbox({ data, nav, bellOpen = false }: { data: Row | null | unde
           )}
         </div>
       ) : (
-        <p className="student-row">{t("Nothing is waiting on you right now.")}</p>
+        // Not said while part of the list could not be read: it may not be true.
+        !error && !(handlesFlags && flagsFailed) && <p className="student-row">{t("Nothing is waiting on you right now.")}</p>
       )}
     </section>
   );
