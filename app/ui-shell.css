@@ -10,8 +10,12 @@
 /* Text colours that read below the WCAG AA contrast of 4.5:1, darkened with
    their hue kept. The values are the ones the shell audit checked (ui-audit-4,
    section 4); tests/ui-shell.test.mjs measures each one against its background.
-   Secondary text on the page, white or a panel: #5b677d (5.3 to 5.7:1). */
+   Secondary text on the page, white or a panel: #5b677d (5.1 to 5.7:1).
+   The phone drawer is the same sidebar drawn in a sheet without the
+   app-sidebar class, so its headings are named by the drawer's own mark. */
 .app-sidebar [data-slot=sidebar-group-label],
+[data-mobile=true] [data-slot=sidebar-group-label],
+.staff-only,
 .breadcrumb,
 .demo-banner,
 .eyebrow,
@@ -24,14 +28,20 @@
 .empty p,
 .action-dialog [data-slot=dialog-description],
 .access-btn.is-missing,
-.auth-help {
+.auth-help,
+.dash-table td.is-zero {
   color: #5b677d;
 }
 /* A hint inside a white box stays a little lighter than the text typed into
-   it: the existing muted colour, 4.8:1 on white. */
-.search-box input::placeholder,
-.dash-table td.is-zero {
+   it: the old muted colour, 4.8:1 on white. */
+.search-box input::placeholder {
   color: #66738a;
+}
+/* The muted colour the shared components use (text-muted-foreground) read
+   4.47:1 on the page: one step darker, 4.6 to 5.1:1 on the page, white and
+   the grey of a tab list. */
+:root {
+  --muted-foreground: #636f86;
 }
 /* The four levels of lib/domain/levels.ts on their own tinted backgrounds. */
 .badge,
@@ -50,19 +60,38 @@
 }
 .badge.red,
 .cue.is-bad,
-.student-status.danger {
+.student-status.danger,
+.priority.red {
   color: #9c3f37;
 }
 .badge.neutral,
 .cue.is-info {
   color: #4f5f7a;
 }
+/* The blue "Due today" tile on Home. */
+.priority.blue {
+  color: #4e6bc5;
+}
 /* The edge of a form field: 3.5:1 against white, so the box can be seen
-   (1.3:1 before). The focus colour of globals.css still takes over on focus. */
+   (1.3:1 before). */
 .field input,
 .field select,
 .field textarea {
   border-color: #7d899e;
+}
+/* On focus the edge turns navy, as globals.css already does for inputs, so
+   focusing a list or a text box makes it darker, not lighter. From the
+   keyboard a navy ring is drawn 2px outside the edge, so it is seen against
+   the page (8:1 and more) and not against the edge. */
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--fy-navy);
+  outline-color: var(--fy-navy-tint);
+}
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 3px solid var(--fy-navy);
+  outline-offset: 2px;
 }
 
 /* Two classes the round tabs, the portal tables and graduates-by-group use but

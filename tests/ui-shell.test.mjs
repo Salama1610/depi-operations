@@ -221,67 +221,358 @@ function rules(css) {
   return out;
 }
 
-// [selector, the background it sits on, the colour it had, the property]
+// --- The cascade of the two stylesheets ------------------------------------
+// The colour tests read every colour, the backgrounds included, from
+// globals.css and ui-shell.css as the browser would: ui-shell.css is loaded
+// second, a later rule of the same selector wins, !important wins, and a
+// rule of a higher specificity wins wherever it is. Rules inside @layer,
+// @theme or @utility (Tailwind's own) lose to every rule here, so they are
+// left out; rules inside @media are kept for the specificity check.
+
+/** Splits at `separator` outside brackets and parentheses. */
+function splitTop(text, separator) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (ch === separator && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+/** One spelling per selector: no quotes in attributes, one space. */
+const normal = (selector) =>
+  selector
+    .replace(/\[([\w-]+)=["']([^"']*)["']\]/g, "[$1=$2]")
+    .replace(/\s*([>+~])\s*/g, " $1 ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function stylesheet(file) {
+  const text = source(file).replace(/\/\*[\s\S]*?\*\//g, "");
+  const out = [];
+  const closing = (open) => {
+    for (let i = open, depth = 0; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) return i;
+    }
+    return text.length;
+  };
+  const declarations = (body) =>
+    body
+      .replace(/[^;{}]*\{[^{}]*\}/g, "")
+      .split(";")
+      .map((d) => {
+        const at = d.indexOf(":");
+        if (at < 0) return null;
+        const value = d.slice(at + 1).trim();
+        return { prop: d.slice(0, at).trim(), value: value.replace(/\s*!important$/i, ""), important: /!important$/i.test(value) };
+      })
+      .filter((d) => d && d.prop);
+  const scan = (from, to, media) => {
+    let start = from;
+    for (let i = from; i < to; i++) {
+      if (text[i] === ";" || text[i] === "}") start = i + 1;
+      if (text[i] !== "{") continue;
+      const prelude = text.slice(start, i).trim();
+      const end = closing(i);
+      if (prelude.startsWith("@media")) scan(i + 1, end, prelude);
+      else if (!prelude.startsWith("@")) {
+        out.push({ file, media, selectors: splitTop(prelude, ",").map(normal), decls: declarations(text.slice(i + 1, end)) });
+      }
+      i = end;
+      start = end + 1;
+    }
+  };
+  scan(0, text.length, null);
+  return out;
+}
+const globalRules = stylesheet("app/globals.css");
+const shellRules = stylesheet("app/ui-shell.css");
+const allRules = [...globalRules, ...shellRules];
+
+/** The properties that set `prop`, shorthands included. */
+const family = (prop) =>
+  ({
+    background: ["background", "background-color"],
+    "border-color": ["border", "border-color"],
+    "outline-color": ["outline", "outline-color"],
+  })[prop] || [prop];
+
+/** The declaration of `prop` that wins for an element all of `selectors`
+ *  match (all of one specificity), outside @media, with the file it is in. */
+function winner(selectors, prop, from = allRules) {
+  const names = family(prop);
+  const wanted = [selectors].flat().map(normal);
+  let best = null;
+  for (const rule of from) {
+    if (rule.media || !rule.selectors.some((s) => wanted.includes(s))) continue;
+    for (const decl of rule.decls) {
+      if (!names.includes(decl.prop)) continue;
+      if (best?.important && !decl.important) continue;
+      best = { ...decl, file: rule.file };
+    }
+  }
+  return best;
+}
+
+/** The colour in a value, as #rrggbb, with var() looked up on :root. */
+function colourOf(value) {
+  const match = String(value).match(/var\(\s*(--[\w-]+)[^)]*\)|#[0-9a-f]{3,8}\b|\b(?:white|black)\b/i);
+  if (!match) return null;
+  if (match[1]) {
+    const root = winner(":root", match[1]);
+    return root ? colourOf(root.value) : null;
+  }
+  const v = match[0].toLowerCase();
+  if (v === "white") return "#ffffff";
+  if (v === "black") return "#000000";
+  if (v.length === 4) return "#" + [...v.slice(1)].map((c) => c + c).join("");
+  assert.equal(v.length, 7, `${v} is a plain colour, with no transparency`);
+  return v;
+}
+/** A background: a variable, or the background its selector wins with. */
+function ground(ref) {
+  const colour = ref.startsWith("var(") ? colourOf(ref) : colourOf(winner(ref, "background")?.value);
+  assert.ok(colour, `${ref} has a background colour`);
+  return colour;
+}
+
+/** [ids, classes and attributes and pseudo-classes, elements]. */
+function specificity(selector) {
+  // :where() counts nothing, :not() :is() :has() count what they hold, and
+  // the argument of any other pseudo-class (:nth-child(2n+1)) is dropped.
+  let s = selector
+    .replace(/:where\((?:[^()]|\([^()]*\))*\)/g, " ")
+    .replace(/:(?:not|is|has)\(/g, " (")
+    .replace(/(:[\w-]+)\([^()]*\)/g, "$1")
+    .replace(/[()]/g, " ");
+  const attributes = (s.match(/\[[^\]]*\]/g) || []).length;
+  s = s.replace(/\[[^\]]*\]/g, " ");
+  const elements = (s.match(/::[\w-]+/g) || []).length;
+  s = s.replace(/::[\w-]+/g, " ");
+  const ids = (s.match(/#[\w-]+/g) || []).length;
+  const classes = (s.match(/[.:][\w-]+/g) || []).length;
+  const names = (s.replace(/[.#:][\w-]+/g, " ").match(/(?:^|[\s>+~(])[a-zA-Z][\w-]*/g) || []).length;
+  return [ids, attributes + classes, elements + names];
+}
+const higher = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+/** The simple selectors of each compound, outermost first. */
+const compounds = (selector) =>
+  splitTop(normal(selector).replace(/ [>+~] /g, " "), " ").map(
+    (part) => part.match(/\[[^\]]*\]|::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?|[.#][\w-]+|^[a-zA-Z*][\w-]*/g) || [],
+  );
+/** The simple selectors of the last compound: the element a rule styles. */
+const target = (selector) => compounds(selector).at(-1);
+/** The simple selectors of the compounds around it. */
+const context = (selector) => compounds(selector).slice(0, -1).flat();
+
+// Rules of globals.css that win over a darkened colour on purpose, because
+// they colour the same element on a background of their own: rule -> the
+// selector that paints that background.
+const ownGround = {
+  ".journey-card .eyebrow": ".journey-card",
+};
+
+/** Rules of globals.css that style the same element as `selector` (the same
+ *  last compound, or that plus a state such as :hover, inside at least the
+ *  same surroundings) and would beat it:
+ *  of a higher specificity, or !important. A rule ui-shell.css overrides in
+ *  its turn is left to its own check, and one that passes AA where it is
+ *  drawn is fine. */
+function beaten(selector, prop, needed, backgrounds) {
+  const mine = target(selector);
+  const around = context(selector);
+  const spec = specificity(selector);
+  const names = family(prop);
+  const found = [];
+  const own = winner(selector, prop, shellRules);
+  for (const rule of globalRules) {
+    for (const other of rule.selectors) {
+      const theirs = target(other) || [];
+      if (!mine.every((t) => theirs.includes(t))) continue;
+      if (!theirs.every((t) => mine.includes(t) || /^:(?!:)/.test(t))) continue;
+      if (!around.every((t) => context(other).includes(t))) continue;
+      // Outside @media a later rule of the same selector may set it again:
+      // the one that counts is the last.
+      if (!rule.decls.some((d) => names.includes(d.prop))) continue;
+      const decl = rule.media ? rule.decls.findLast((d) => names.includes(d.prop)) : winner(other, prop, globalRules);
+      const same = other === normal(selector);
+      const wins = same ? decl.important && !own?.important : decl.important || higher(specificity(other), spec) > 0;
+      if (!wins) continue;
+      if (!same && winner(other, prop, shellRules)) continue;
+      const colour = colourOf(decl.value);
+      const under = ownGround[other] ? [ground(ownGround[other])] : backgrounds;
+      if (colour && under.every((b) => contrast(colour, b) >= needed)) continue;
+      found.push(`${other} { ${decl.prop}: ${decl.value} }`);
+    }
+  }
+  return [...new Set(found)];
+}
+
+test("the stylesheet reader follows the cascade", () => {
+  assert.deepEqual(specificity(".a .b"), [0, 2, 0]);
+  assert.deepEqual(specificity(".search-box input::placeholder"), [0, 1, 2]);
+  assert.deepEqual(specificity(".field select:focus-visible"), [0, 2, 1]);
+  assert.deepEqual(specificity(".app-sidebar [data-slot=sidebar-group-label]"), [0, 2, 0]);
+  assert.deepEqual(specificity("#main-content:focus"), [1, 1, 0]);
+  assert.deepEqual(target(".dash-table tr.is-picked"), ["tr", ".is-picked"]);
+  assert.deepEqual(target(".app-sidebar > [data-slot=sidebar-group] a:hover"), ["a", ":hover"]);
+  assert.deepEqual(context(".app-sidebar > [data-slot=sidebar-group] a:hover"), [".app-sidebar", "[data-slot=sidebar-group]"]);
+  // A rule that colours an eyebrow on a dark card is found, and passes there.
+  assert.deepEqual(beaten(".eyebrow", "color", 4.5, ["#ffffff"]), []);
+  // The card is #172d54 at first and the brand deep navy later in the file.
+  assert.equal(ground(".journey-card"), "#094268");
+  assert.equal(normal('.app-sidebar [data-active="true"]'), ".app-sidebar [data-active=true]");
+  // Read from globals.css: the page, a white box, a !important background.
+  assert.equal(ground("var(--background)"), "#f6f7fb");
+  assert.equal(ground(".panel"), "#ffffff");
+  assert.equal(ground(".action-dialog"), "#ffffff");
+  assert.equal(winner(".action-dialog", "background").important, true);
+  // A later same-selector rule wins: globals.css line 243 makes inputs navy.
+  assert.equal(colourOf(winner(".field input:focus", "border-color").value), "#1b4e79");
+  // A rule inside @media is not the resting value: the phone size of the
+  // demo banner (10px, later in the file) does not replace the 12px.
+  assert.equal(winner(".demo-banner", "font-size").value, "12px");
+});
+
+// The colours the shell audit (ui-audit-4, section 4) and its review found
+// below WCAG AA: [the selector, the property, the backgrounds it is drawn on,
+// each named by the selector or variable that paints it].
+const page = [".app-main", "var(--background)"];
 const darkened = [
-  [".app-sidebar [data-slot=sidebar-group-label]", "#ffffff", "#96a0b0"],
-  [".breadcrumb", "#ffffff", "#8a94a5"],
-  [".demo-banner", "#f6f7fb", "#8c97a9"],
-  [".eyebrow", "#f6f7fb", "#8792a5"],
-  [".greeting p", "#f6f7fb", "#7c879d"],
-  [".page-heading p", "#f6f7fb", "#7c879d"],
-  [".app-footer", "#f6f7fb", "#9aa6b7"],
-  [".panel th", "#fbfcff", "#8593aa"],
-  [".table-name small", "#ffffff", "#94a2b7"],
-  [".stat small", "#ffffff", "#8793a9"],
-  [".empty p", "#ffffff", "#91a0b5"],
-  [".action-dialog [data-slot=dialog-description]", "#ffffff", "#91a0b5"],
-  [".access-btn.is-missing", "#f5f7fa", "#8a96a9"],
-  [".auth-help", "#f7f8fc", "#919db0"],
-  [".search-box input::placeholder", "#ffffff", "#98a4b6"],
-  [".dash-table td.is-zero", "#ffffff", "#b4bccb"],
-  [".badge", "#eff2f7", "#7c8aa0"],
-  [".badge.muted", "#eef1f5", "#8a94a5"],
-  [".badge.green", "#e8f6f1", "#388679"],
-  [".student-status.success", "#e7f6f0", "#32856f"],
-  [".badge.amber", "#fff5dd", "#a67a31"],
-  [".cue.is-warn", "#fff5dd", "#9a6f22"],
-  [".student-status.pending", "#fff5df", "#a4792e"],
-  [".priority.amber", "#fffbf3", "#b58c44"],
-  [".badge.red", "#fdf0ee", "#b96d67"],
-  [".cue.is-bad", "#fdf0ee", "#b0564e"],
-  [".student-status.danger", "#fdeeea", "#b26054"],
-  [".badge.neutral", "#edf1fb", "#6e81a9"],
-  [".cue.is-info", "#edf1fb", "#6e81a9"],
-  [".field input", "#ffffff", "#dae2ef", "border-color"],
-  [".field select", "#ffffff", "#dae2ef", "border-color"],
-  [".field textarea", "#ffffff", "#dae2ef", "border-color"],
+  [".app-sidebar [data-slot=sidebar-group-label]", "color", ["var(--sidebar)"]],
+  [".staff-only", "color", ["var(--sidebar)"]],
+  [".breadcrumb", "color", [".topbar"]],
+  [".demo-banner", "color", page],
+  [".eyebrow", "color", page],
+  [".greeting p", "color", page],
+  [".page-heading p", "color", page],
+  [".app-footer", "color", page],
+  [".panel th", "color", [".panel th"]],
+  [".table-name small", "color", [".panel"]],
+  [".stat small", "color", [".stat"]],
+  [".empty p", "color", [".panel"]],
+  [".action-dialog [data-slot=dialog-description]", "color", [".action-dialog"]],
+  [".access-btn.is-missing", "color", [".access-btn.is-missing"]],
+  [".auth-help", "color", [".auth-shell"]],
+  [".search-box input::placeholder", "color", [".search-box"]],
+  [".dash-table td.is-zero", "color", [".dash-card", ".dash-table tbody tr:hover", ".dash-table tr.is-picked"]],
+  [".badge", "color", [".badge"]],
+  [".badge.muted", "color", [".badge.muted"]],
+  [".badge.green", "color", [".badge.green"]],
+  [".student-status.success", "color", [".student-status.success"]],
+  [".badge.amber", "color", [".badge.amber"]],
+  [".cue.is-warn", "color", [".cue.is-warn"]],
+  [".student-status.pending", "color", [".student-status.pending"]],
+  [".badge.red", "color", [".badge.red"]],
+  [".cue.is-bad", "color", [".cue.is-bad"]],
+  [".student-status.danger", "color", [".student-status.danger"]],
+  [".badge.neutral", "color", [".badge.neutral"]],
+  [".cue.is-info", "color", [".cue.is-info"]],
+  // The three Home tiles: Overdue actions, Critical students, Due today.
+  [".priority.red", "color", [".priority.red"]],
+  [".priority.amber", "color", [".priority.amber"]],
+  [".priority.blue", "color", [".priority.blue"]],
+  [".field input", "border-color", [".field input", ".panel", ".action-dialog"]],
+  [".field select", "border-color", [".field select", ".panel", ".action-dialog"]],
+  [".field textarea", "border-color", [".field textarea", ".panel", ".action-dialog"]],
+  // text-muted-foreground of the shared components: on the page, on white
+  // and on the grey of a tab list.
+  [":root", "--muted-foreground", ["var(--background)", "var(--card)", "var(--muted)"]],
 ];
 
-test("every darkened colour passes AA on its background and keeps its hue", () => {
-  const shell = rules(source("app/ui-shell.css"));
-  const globals = source("app/globals.css").replace(/\s+/g, " ");
-  for (const [selector, background, before, property = "color"] of darkened) {
-    const now = shell.get(selector)?.[property];
-    assert.ok(now, `${selector} sets ${property} in app/ui-shell.css`);
+test("every darkened colour wins the cascade, passes AA on its backgrounds and keeps its hue", () => {
+  for (const [selector, property, refs] of darkened) {
+    const backgrounds = refs.map(ground);
     const needed = property === "border-color" ? 3 : 4.5;
-    assert.ok(contrast(before, background) < needed, `${selector} was below AA (${contrast(before, background).toFixed(2)})`);
-    assert.ok(contrast(now, background) >= needed, `${selector}: ${now} on ${background} is ${contrast(now, background).toFixed(2)}`);
+    const won = winner(selector, property);
+    assert.equal(won?.file, "app/ui-shell.css", `${selector} { ${property} } is set last by app/ui-shell.css`);
+    const now = colourOf(won.value);
+    const before = colourOf(winner(selector, property, globalRules)?.value);
+    assert.ok(before, `${selector} had a ${property} in globals.css`);
+    const worst = (colour) => Math.min(...backgrounds.map((b) => contrast(colour, b)));
+    assert.ok(worst(before) < needed, `${selector} was below AA (${worst(before).toFixed(2)})`);
+    for (const [i, b] of backgrounds.entries()) {
+      assert.ok(contrast(now, b) >= needed, `${selector}: ${now} on ${refs[i]} (${b}) is ${contrast(now, b).toFixed(2)}`);
+    }
     assert.ok(hueGap(before, now) <= 8, `${selector} keeps its hue (${hue(before).toFixed(0)}° to ${hue(now).toFixed(0)}°)`);
-    // The selector is one globals.css really styles, with the colour it had.
-    assert.ok(globals.includes(before), `${before} is still the old value in globals.css`);
+    if (selector !== ":root") assert.deepEqual(beaten(selector, property, needed, backgrounds), [], `nothing in globals.css beats ${selector}`);
+  }
+});
+
+test("the phone drawer's headings and menu text are dark enough too", () => {
+  const sidebar = source("components/ui/sidebar.tsx");
+  const drawer = sidebar.slice(sidebar.indexOf("if (isMobile) {"), sidebar.indexOf("</SheetContent>"));
+  const sheet = drawer.match(/<SheetContent[\s\S]*?side=\{side\}\s*>/)?.[0];
+  assert.ok(sheet, "the drawer is a SheetContent");
+  // The drawer is marked, painted with --sidebar, and given no className: no
+  // rule under .app-sidebar reaches it, so its own selector is needed.
+  assert.match(sheet, /data-mobile="true"/);
+  assert.match(sheet, /className="[^"]*\bbg-sidebar\b[^"]*\btext-sidebar-foreground\b[^"]*"/);
+  assert.doesNotMatch(sheet, /className=\{/);
+  const back = ground("var(--sidebar)");
+  for (const rule of shellRules) {
+    for (const selector of rule.selectors.filter((s) => s.startsWith(".app-sidebar "))) {
+      const twin = selector.replace(".app-sidebar ", "[data-mobile=true] ");
+      const colour = colourOf(winner(selector, "color").value);
+      assert.equal(colourOf(winner(twin, "color")?.value), colour, `${twin} has the colour of ${selector}`);
+      assert.ok(contrast(colour, back) >= 4.5);
+      assert.deepEqual(beaten(twin, "color", 4.5, [back]), []);
+    }
+  }
+  // Menu text: the drawer's own colours (Tailwind's sidebar tokens) and the
+  // desktop sidebar's (globals.css), plain and open.
+  assert.ok(contrast(ground("var(--sidebar-foreground)"), back) >= 4.5);
+  assert.match(sidebar, /data-\[active=true\]:bg-sidebar-accent data-\[active=true\]:font-medium data-\[active=true\]:text-sidebar-accent-foreground/);
+  assert.ok(contrast(ground("var(--sidebar-accent-foreground)"), ground("var(--sidebar-accent)")) >= 4.5);
+  assert.ok(contrast(colourOf(winner(".app-sidebar [data-slot=sidebar-menu-button]", "color").value), back) >= 4.5);
+  const open = ".app-sidebar [data-active=true]";
+  assert.ok(contrast(colourOf(winner(open, "color").value), ground(open)) >= 4.5);
+});
+
+test("a list or text box with focus gets a darker edge and a ring that can be seen", () => {
+  const navy = colourOf(winner(".field input:focus", "border-color").value);
+  for (const field of [".field select", ".field textarea"]) {
+    const resting = colourOf(winner(field, "border-color").value);
+    const focused = winner(`${field}:focus`, "border-color");
+    assert.equal(focused.file, "app/ui-shell.css");
+    const edge = colourOf(focused.value);
+    assert.equal(edge, navy, `${field} turns the navy of an input`);
+    assert.ok(contrast(edge, "#ffffff") >= 3, `${edge} on white is ${contrast(edge, "#ffffff").toFixed(2)}`);
+    assert.ok(contrast(edge, ground(field)) >= 3);
+    assert.ok(luminance(edge) <= luminance(resting), `${edge} is not lighter than the resting ${resting}`);
+    assert.deepEqual(beaten(`${field}:focus`, "border-color", 3, ["#ffffff"]), []);
+    // From the keyboard both :focus and :focus-visible match; they are of
+    // one specificity, so the later rule draws the ring.
+    const states = [`${field}:focus`, `${field}:focus-visible`];
+    assert.equal(higher(specificity(states[0]), specificity(states[1])), 0);
+    const ring = winner(states, "outline-color");
+    assert.equal(ring.file, "app/ui-shell.css");
+    assert.equal(ring.prop, "outline");
+    assert.ok(parseFloat(ring.value) >= 2, `the ring is ${ring.value}`);
+    const colour = colourOf(ring.value);
+    for (const b of ["#ffffff", ground("var(--background)"), ground(".panel"), ground(".action-dialog")]) {
+      assert.ok(contrast(colour, b) >= 3, `the ring ${colour} on ${b} is ${contrast(colour, b).toFixed(2)}`);
+    }
+    // It stands off the edge, so the page colour lies between ring and edge.
+    assert.ok(parseFloat(winner(states, "outline-offset").value) >= 1);
   }
 });
 
 test("the new blocks' own colours pass AA", () => {
-  const shell = rules(source("app/ui-shell.css"));
-  const page = "#f6f7fb";
-  assert.ok(contrast(shell.get(".state-view").color, page) >= 4.5);
-  assert.ok(contrast(shell.get(".state-view .state-view-title").color, page) >= 4.5);
-  assert.ok(contrast(shell.get(".state-view.is-error .state-view-title").color, page) >= 4.5);
-  // White on --fy-navy-deep.
-  assert.equal(shell.get(".skip-link").background, "var(--fy-navy-deep)");
-  assert.match(source("app/globals.css"), /--fy-navy-deep: #094268;/);
-  assert.ok(contrast("#ffffff", "#094268") >= 4.5);
+  const back = ground("var(--background)");
+  for (const selector of [".state-view", ".state-view .state-view-title", ".state-view.is-error .state-view-title"]) {
+    assert.ok(contrast(colourOf(winner(selector, "color").value), back) >= 4.5, selector);
+  }
+  assert.ok(contrast(colourOf(winner(".skip-link", "color").value), ground(".skip-link")) >= 4.5);
+  assert.equal(ground(".skip-link"), "#094268");
 });
 
 test("the missing classes are defined, and motion stops when the system asks", () => {
