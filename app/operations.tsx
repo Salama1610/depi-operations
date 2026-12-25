@@ -1848,7 +1848,12 @@ See you there!`,
     const marks: Row = {};
     for (const st of roster) marks[st.id] = here.has(st.id) ? "Present" : "Absent";
     const found = here.size;
-    setTeamsCheck({ session: r.id, unmatched: matched.unmatched, missing: matched.missing.map((m) => m.name), ambiguous: matched.ambiguous });
+    setTeamsCheck({
+      session: r.id,
+      unmatched: matched.unmatched,
+      missing: matched.missing.map((m) => m.name),
+      ambiguous: matched.ambiguous.map((a) => t("{v0} (might be {v1})", { v0: a.name, v1: a.might_be.join(" / ") })),
+    });
     setForm((current: Row) => ({
       ...current,
       marks,
@@ -7302,7 +7307,7 @@ See you there!`,
                         {form.teams && <div className="info-box">{form.teams}</div>}
                         {teamsLeft && teamsLeft.ambiguous.length > 0 && (
                           <p className="footnote">
-                            <strong>{t("In the file, a name that fits more than one student: nobody was marked from it, tick them by hand ({v0}):", { v0: teamsLeft.ambiguous.length })}</strong>{" "}
+                            <strong>{t("In the file, names that may be a student's but marked nobody (the words in another order, or a name two students share): tick them by hand ({v0}):", { v0: teamsLeft.ambiguous.length })}</strong>{" "}
                             <bdi>{teamsLeft.ambiguous.slice(0, 20).join(" · ")}{teamsLeft.ambiguous.length > 20 ? " …" : ""}</bdi>
                           </p>
                         )}

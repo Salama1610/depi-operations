@@ -78,6 +78,21 @@ export async function graduatedAccountPlaces() {
 
 export type GraduatePlace = { account_id: string; label: string; student_id: string };
 
+/**
+ * A short mark of exactly which places a keeper was shown (25 December 2026):
+ * the same number of places can be other places. Sixteen hex digits of a
+ * SHA-256 over the sorted account and student ids; the ids themselves are not
+ * sent to the page.
+ */
+export async function graduatePlacesMark(places: GraduatePlace[]) {
+  const text = places
+    .map((p) => String(p.account_id) + "|" + String(p.student_id))
+    .sort()
+    .join("\n");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** The students sheet in use now: the one the places above were read from. */
 export async function activeStudentsBatch() {
   const row: any = await stmt("SELECT batch_id FROM portal_uploads WHERE sheet='students' AND status='Active' ORDER BY committed_at DESC LIMIT 1").first();
@@ -166,17 +181,22 @@ export async function prepareGraduateRelease(place: GraduatePlace, actor: any) {
  * `only` is what the keeper was shown and agreed to: those places, read from
  * that students sheet. It frees exactly those, and stops if another students
  * sheet comes into use part-way, so nothing is released on a sheet nobody
- * looked at. Without `only` it frees every place it finds now.
+ * looked at: `stopped` says so, and `left` how many of the places it did not
+ * free. Without `only` it frees every place it finds now.
  */
 export async function releaseGraduatedAccounts(actor: any, only?: { places: GraduatePlace[]; batch: string | null }) {
   const places = only ? only.places : await graduatedAccountPlaces();
   let released = 0;
+  let stopped = false;
   for (const place of places) {
-    if (only && (await activeStudentsBatch()) !== only.batch) break;
+    if (only && (await activeStudentsBatch()) !== only.batch) {
+      stopped = true;
+      break;
+    }
     await (await prepareGraduateRelease(place, actor)).run();
     released++;
   }
-  return released;
+  return { released, stopped, left: places.length - released };
 }
 
 /**

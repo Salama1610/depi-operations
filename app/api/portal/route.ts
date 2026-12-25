@@ -1,4 +1,4 @@
-import { activeStudentsBatch, graduatedAccountPlaces, releaseGraduatedAccounts } from "@/lib/service-followup";
+import { activeStudentsBatch, graduatedAccountPlaces, graduatePlacesMark, releaseGraduatedAccounts, type GraduatePlace } from "@/lib/service-followup";
 import { failure } from "@/lib/errors";
 import { Refusal } from "@/lib/domain/rules";
 import { actor, all, auditStmt, db, keepsAccounts, now, rateLimit, refuseDemo, scopeSql, stmt, uid } from "@/lib/server";
@@ -297,17 +297,17 @@ export async function GET(req: Request) {
         : Promise.resolve(null);
     // The account places graduated students still hold, for the people who
     // upload the sheet or keep the accounts: releasing them is a keeper's decision.
-    const releaseWaitingRead: Promise<number | null> =
-      uploads(u) || keepsAccounts(u) ? graduatedAccountPlaces().then((places) => places.length) : Promise.resolve(null);
-    const [studentRows, gigCounts, ourActive, history, mappingPairs, orphanGigs, releaseWaiting] = await Promise.all([
+    const releasePlacesRead: Promise<GraduatePlace[] | null> = uploads(u) || keepsAccounts(u) ? graduatedAccountPlaces() : Promise.resolve(null);
+    const [studentRows, gigCounts, ourActive, history, mappingPairs, orphanGigs, releasePlaces] = await Promise.all([
       studentRowsRead,
       gigCountsRead,
       ourActiveRead,
       historyRead,
       mappingsRead,
       orphanGigsRead,
-      releaseWaitingRead,
+      releasePlacesRead,
     ]);
+    const releaseWaiting = releasePlaces ? releasePlaces.length : null;
     const apartHours =
       seesUploads(u) && students?.committed_at && gigs?.committed_at
         ? Math.round((Math.abs(Date.parse(students.committed_at) - Date.parse(gigs.committed_at)) / 3600000) * 10) / 10
@@ -331,6 +331,9 @@ export async function GET(req: Request) {
       // The students sheet that count was read from: a release sends both
       // back, and is refused when either no longer holds.
       releaseBatch: releaseWaiting === null ? null : students?.batch_id || null,
+      // And, for the keepers, a mark of which places those are (no ids of
+      // people): the same number can be other places by the time they click.
+      releaseMark: releasePlaces && keepsAccounts(u) ? await graduatePlacesMark(releasePlaces) : null,
       // When each sheet in use was uploaded and how far apart (for the roles
       // that see upload details), and the gigs with no student.
       sheetCheck: {
@@ -378,23 +381,28 @@ export async function POST(req: Request) {
     // releaseGraduatedAccounts; demo sign-ins were refused above.
     if (x.action === "release_graduates") {
       ensure(keepsAccounts(u), "Only the people who keep the accounts release the accounts of graduated students.");
-      // The keeper agreed to a number, read from one students sheet. If
-      // another sheet is in use by now, or the number is no longer that one,
-      // nothing is released: the page shows the new number and asks again.
+      // The keeper agreed to a number of places, read from one students
+      // sheet, and to those very places (their mark). If another sheet is in
+      // use by now, or the places are no longer those, nothing is released:
+      // the page shows the new number and asks again.
       const [places, batch] = await Promise.all([graduatedAccountPlaces(), activeStudentsBatch()]);
-      const agreed = Number.isInteger(x.count) && x.count === places.length && (x.batch ?? null) === batch;
+      const mark = await graduatePlacesMark(places);
+      const agreed = Number.isInteger(x.count) && x.count === places.length && (x.batch ?? null) === batch && typeof x.mark === "string" && x.mark === mark;
       if (!agreed)
         return Response.json(
           {
-            error: "The students sheet or the number of account places changed since you were shown it. Nothing was released. Read the number again, then release.",
+            error: "The students sheet or the account places changed since you were shown them. Nothing was released. Read the number again, then release.",
             needs_confirmation: true,
             waiting: places.length,
             batch,
+            mark,
           },
           { status: 409 },
         );
-      const released = await releaseGraduatedAccounts(u, { places, batch });
-      return Response.json({ ok: true, released, waiting: (await graduatedAccountPlaces()).length });
+      const done = await releaseGraduatedAccounts(u, { places, batch });
+      // Stopped part-way: another students sheet came into use, and the
+      // places not yet freed are left for the keeper to look at again.
+      return Response.json({ ok: true, released: done.released, stopped: done.stopped, left: done.left, waiting: (await graduatedAccountPlaces()).length });
     }
     ensure(uploads(u), uploadRefusal);
 

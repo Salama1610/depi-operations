@@ -277,10 +277,18 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
     setBusy(true);
     setError("");
     try {
-      // The number the keeper was shown goes with the request, and the students
-      // sheet it was read from: the server releases only if both still hold.
-      const done = await call({ action: "release_graduates", batch: data?.releaseBatch ?? null, count: Number(data?.releaseWaiting || 0) }, t("The accounts were not released."));
-      setNotice(t("{v0} account places released: they are back in the pool.", { v0: done.released }));
+      // The number the keeper was shown goes with the request, with the students
+      // sheet it was read from and the mark of those places: the server
+      // releases only if all three still hold.
+      const done = await call(
+        { action: "release_graduates", batch: data?.releaseBatch ?? null, count: Number(data?.releaseWaiting || 0), mark: data?.releaseMark ?? null },
+        t("The accounts were not released."),
+      );
+      setNotice(
+        done.stopped
+          ? t("The release stopped part-way because another students sheet came into use: {v0} account places were released and {v1} were not. Read the new number before releasing the rest: some of those students may no longer be graduates.", { v0: done.released, v1: done.left })
+          : t("{v0} account places released: they are back in the pool.", { v0: done.released }),
+      );
       setReleaseAsked(false);
       setReleaseChanged(false);
       await load();
@@ -447,7 +455,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
             <button type="button" className="small-btn" disabled={busy} onClick={() => { setReleaseChanged(false); setReleaseAsked(true); }}>{t("Release their accounts…")}</button>
           ) : (
             <>
-              {releaseChanged && <strong>{t("The students sheet or the number changed since you were shown it, and nothing was released. The number is now {v0}.", { v0: waiting })}</strong>}
+              {releaseChanged && <strong>{t("The students sheet or the account places changed since you were shown them, and nothing was released. The number is now {v0}.", { v0: waiting })}</strong>}
               <span>
                 {t("Releasing {v0} account places: these students' open orders are cancelled, the credit of those orders goes back to the accounts, and the accounts go back to the pool for other students. This is not undone from here.", { v0: waiting })}
               </span>

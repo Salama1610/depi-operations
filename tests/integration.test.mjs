@@ -6787,7 +6787,9 @@ test("an account shows its student's gigs on the portal; a students sheet that s
   assert.deepEqual([shown.releaseWaiting, shown.canRelease], [done.release_waiting, true], "an account keeper is shown the count and may release");
   const sheetShown = (await dbRow("SELECT batch_id FROM portal_uploads WHERE sheet='students' AND status='Active'")).batch_id;
   assert.equal(shown.releaseBatch, sheetShown, "with the students sheet the count was read from");
-  const agreed = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting };
+  assert.match(shown.releaseMark, /^[0-9a-f]{16}$/, "and a mark of which places those are");
+  assert.ok(!shown.releaseMark.includes(pupil.id) && !JSON.stringify(shown).includes("ACC-AUDIT-GRAD"), "no ids of the places on the page");
+  const agreed = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting, mark: shown.releaseMark };
   // A supervisor uploads the sheets but does not keep the accounts: told the count, refused the release.
   await check("staff", { name: "Portal Supervisor", email: "portal-supervisor@example.com", roles: ["Team Supervisor"], team: "Target Team", reason: "Uploads the portal sheets; not an account keeper" });
   const supervisor = { id: "portal-supervisor-login", email: "portal-supervisor@example.com" };
@@ -6795,6 +6797,7 @@ test("an account shows its student's gigs on the portal; a students sheet that s
   shown = await page();
   assert.deepEqual([shown.releaseWaiting, shown.canRelease, shown.canUpload], [done.release_waiting, false, true]);
   assert.equal(shown.releaseBatch, sheetShown);
+  assert.equal(shown.releaseMark, null, "the mark is for the keepers");
   assert.match((await send(agreed)).error, /keep the accounts/);
   assert.ok((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, "a refusal releases nothing");
   // A coordinator neither uploads nor keeps accounts.
@@ -6810,12 +6813,20 @@ test("an account shows its student's gigs on the portal; a students sheet that s
     assert.ok((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, why);
     assert.equal(Number((await dbRow("SELECT count(*) n FROM audit_events WHERE action='account_freed_graduated'")).n), freedBefore, why);
   };
-  for (const stale of [{ action: "release_graduates" }, { ...agreed, count: agreed.count + 1 }, { ...agreed, count: String(agreed.count) }, { ...agreed, batch: "PBATCH-not-this-one" }]) {
+  const { mark: _mark, ...withoutMark } = agreed;
+  for (const stale of [
+    { action: "release_graduates" },
+    { ...agreed, count: agreed.count + 1 },
+    { ...agreed, count: String(agreed.count) },
+    { ...agreed, batch: "PBATCH-not-this-one" },
+    withoutMark,
+    { ...agreed, mark: "0123456789abcdef" },
+  ]) {
     const answer = await post(stale);
     assert.equal(answer.status, 409, JSON.stringify(stale));
     const body = await answer.json();
-    assert.deepEqual([body.needs_confirmation, body.waiting, body.batch], [true, agreed.count, sheetShown]);
-    assert.match(body.error, /changed since you were shown it/);
+    assert.deepEqual([body.needs_confirmation, body.waiting, body.batch, body.mark], [true, agreed.count, sheetShown, agreed.mark]);
+    assert.match(body.error, /changed since you were shown them/);
     await untouched("a release that does not match what was shown releases nothing");
   }
   // While the keeper reads the notice, a supervisor uploads the next students sheet, and a second
@@ -6826,25 +6837,39 @@ test("an account shows its student's gigs on the portal; a students sheet that s
   await upload("students", studentsMap, two);
   shown = await page();
   assert.equal(shown.releaseWaiting, agreed.count + 1, "two graduates hold a place now");
-  const seen = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting };
-  await upload("students", studentsMap, [two[0], { ...two[1], final_status: "Started" }]);
+  const seen = { action: "release_graduates", batch: shown.releaseBatch, count: shown.releaseWaiting, mark: shown.releaseMark };
+  // As many places as the keeper was shown, on the same sheet, but not the same places: the second
+  // graduate's account was swapped for another while the keeper read the notice. Nothing is released.
+  await dbExec("UPDATE accounts SET student_id=NULL WHERE id='ACC-AUDIT-GRAD-2'");
+  await dbExec("INSERT INTO accounts(id,platform,label,status,credits,student_id) VALUES('ACC-AUDIT-GRAD-3','Kafeel','audit-grad-3@example.com','Available',0,?)", other.id);
   let answer = await post(seen);
-  assert.equal(answer.status, 409, "the number shown was read from a sheet that is no longer in use");
+  assert.equal(answer.status, 409, "the same number, other places");
   let fresh = await answer.json();
+  assert.deepEqual([fresh.waiting, fresh.batch, fresh.mark === seen.mark], [seen.count, seen.batch, false], "told the number as it is now, with the new mark");
+  await untouched("nothing was released on places nobody was shown");
+  assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-AUDIT-GRAD-3'")).student_id, other.id);
+  await dbExec("DELETE FROM accounts WHERE id='ACC-AUDIT-GRAD-3'");
+  await dbExec("UPDATE accounts SET student_id=? WHERE id='ACC-AUDIT-GRAD-2'", other.id);
+  assert.equal((await page()).releaseMark, seen.mark, "the same places give the same mark");
+  await upload("students", studentsMap, [two[0], { ...two[1], final_status: "Started" }]);
+  answer = await post(seen);
+  assert.equal(answer.status, 409, "the number shown was read from a sheet that is no longer in use");
+  fresh = await answer.json();
   assert.deepEqual([fresh.waiting, fresh.batch === seen.batch], [agreed.count, false], "told the number and the sheet as they are now");
   await untouched("nothing was released on the old number");
   assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-AUDIT-GRAD-2'")).student_id, other.id, "the student who is not a graduate any more keeps the account");
   // Asked again with the new number, the keeper releases: the account goes back to the pool, audited.
-  const released = await send({ action: "release_graduates", batch: fresh.batch, count: fresh.waiting });
+  const released = await send({ action: "release_graduates", batch: fresh.batch, count: fresh.waiting, mark: fresh.mark });
   assert.equal(released.error, undefined, released.error);
   assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-AUDIT-GRAD-2'")).student_id, other.id, "only the places that were counted");
   await dbExec("DELETE FROM accounts WHERE id='ACC-AUDIT-GRAD-2'");
-  assert.deepEqual([released.released, released.waiting], [agreed.count, 0]);
+  assert.deepEqual([released.released, released.stopped, released.left, released.waiting], [agreed.count, false, 0, 0]);
   assert.equal((await dbRow("SELECT account_id FROM service_links WHERE id='SLK-AUDIT-GRAD'")).account_id, null);
   assert.equal(await dbRow("SELECT id FROM accounts WHERE student_id=?", pupil.id), null);
   assert.ok(await dbRow("SELECT id FROM audit_events WHERE action='account_freed_graduated' AND previous LIKE ?", "%" + pupil.id + "%"), "audited");
-  assert.equal((await page()).releaseWaiting, 0);
-  assert.equal((await send({ action: "release_graduates", batch: fresh.batch, count: 0 })).released, 0, "nothing left to release");
+  shown = await page();
+  assert.equal(shown.releaseWaiting, 0);
+  assert.equal((await send({ action: "release_graduates", batch: fresh.batch, count: 0, mark: shown.releaseMark })).released, 0, "nothing left to release");
 });
 
 test("two releases of one graduate's place at the same moment return an order's credit once (25 Dec 2026)", async () => {
@@ -6879,6 +6904,16 @@ test("two releases of one graduate's place at the same moment return an order's 
   const place = { account_id: "ACC-TWICE-1", label: "twice@example.com", student_id: pupil.id };
   const keeper = { id: "owner" };
   try {
+    // The mark of a set of places is the same in any order, and another set has another.
+    const elsewhere = { account_id: "ACC-TWICE-2", label: "elsewhere@example.com", student_id: pupil.id };
+    assert.equal(await mod.graduatePlacesMark([place, elsewhere]), await mod.graduatePlacesMark([elsewhere, place]));
+    assert.notEqual(await mod.graduatePlacesMark([place]), await mod.graduatePlacesMark([elsewhere]));
+    // A release agreed on a students sheet that is no longer in use stops before the next place,
+    // and says so: nothing of that place is touched.
+    const stale = await mod.releaseGraduatedAccounts(keeper, { places: [place], batch: "PBATCH-no-longer-in-use" });
+    assert.deepEqual(stale, { released: 0, stopped: true, left: 1 });
+    assert.equal((await dbRow("SELECT student_id FROM accounts WHERE id='ACC-TWICE-1'")).student_id, pupil.id, "the place is kept");
+    assert.equal((await dbRow("SELECT status FROM account_orders WHERE id='ORD-TWICE-1'")).status, "In Progress", "the order is still open");
     // Two keepers press Release at the same moment: both read the order while it is still open, and
     // both worked out the same 20 to give back. Then each saves.
     const one = await mod.prepareGraduateRelease(place, keeper);

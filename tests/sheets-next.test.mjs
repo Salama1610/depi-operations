@@ -95,7 +95,21 @@ test("the accounts workbook is read by its headings only when they leave no doub
   assert.deepEqual(byHeading.layout, { Accounts: "headings" });
   // The untitled column after Comments is the newer password only where the usual layout keeps it: last.
   assert.equal(accountSheetColumns(["Account", "Team", ...usual.slice(1), ""]).newer, 9);
-  assert.equal(accountSheetColumns([...usual, "", "Team"]).newer, -1);
+  // Where the headings cannot place the newer password, the tab is read by position, as the
+  // original did: an unknown heading over column I, or an untitled I with another column after it.
+  assert.equal(accountSheetColumns([...usual, "", "Team"]), null);
+  assert.equal(accountSheetColumns([...usual, "Updated"]), null);
+  assert.equal(accountSheetColumns([...usual, "", "Phone"]), null);
+  for (const heading of [[...usual, "Updated"], [...usual, "", "Phone"]]) {
+    const read = await readAccountRows([
+      { sheet: "Accounts", cells: heading },
+      { sheet: "Accounts", cells: ["upd.one@example.com", "older-pass", "Example Coordinator", "Kafeel", "Active", "4", "-", "A note", "newer-pass", "0100"] },
+      { sheet: "Accounts", cells: ["upd.two@example.com", "only-pass", "Example Coordinator", "Nafezly", "Active", "1", "-", "", "", ""] },
+    ]);
+    assert.deepEqual(read.layout, { Accounts: "position" }, heading.join(","));
+    assert.deepEqual(read.accounts.map((a) => a.password), ["newer-pass", "only-pass"], "the newer password is stored, not the older one");
+    assert.deepEqual(read.skipped, {}, "the heading row is not counted as a bad row");
+  }
 
   // Rows without a heading row are read A to I, as they always were.
   const byPosition = await readAccountRows([
@@ -184,7 +198,7 @@ test("an account already in the app is compared with the sheet by what its state
   assert.equal(accountDifference({ status: "Under Review", credits: null }, sheet("Under Review", 0)).differs, false);
 });
 
-test("a Teams attendance report is matched by email and by name, whatever the order of the words", () => {
+test("a Teams attendance report is matched by email and by name as written; a name in another order is left to tick by hand", () => {
   const roster = [
     { id: "S1", name: "أحمد محمد علي", email: "ahmed@example.com" },
     { id: "S2", name: "Mona Samir Fathy", email: "mona@example.com" },
@@ -204,38 +218,56 @@ test("a Teams attendance report is matched by email and by name, whatever the or
     "Example Coach\t12/20/26, 6:58:00 PM\t12/20/26, 9:00:00 PM\t2h 2m\tcoach@example.com\tcoach@example.com\tOrganizer",
     // Another spelling of alef and yaa, and tashkeel: the same name.
     "احمد محمد على\t12/20/26, 7:01:00 PM\t12/20/26, 9:00:00 PM\t1h 59m\t\t\tAttendee",
-    // The words in another order, with Teams' own note after the name.
+    // The words in another order, with Teams' own note after the name: it may be Mona, or someone
+    // else whose name has the same words, so it marks nobody by itself.
     "Fathy, Mona Samir (Guest)\t12/20/26, 7:02:00 PM\t12/20/26, 9:00:00 PM\t1h 58m\t\t\tAttendee",
     // Found by email although the name on Teams is something else.
     "O.K. Laptop\t12/20/26, 7:05:00 PM\t12/20/26, 9:00:00 PM\t1h 55m\tOMAR@example.com\tomar@example.com\tAttendee",
+    // A blank line in the middle of the attendees does not end the list.
+    "",
     "Someone Else\t12/20/26, 7:05:00 PM\t12/20/26, 9:00:00 PM\t1h 55m\tsomeone@example.org\t\tAttendee",
     "Ali\t12/20/26, 7:05:00 PM\t12/20/26, 9:00:00 PM\t1h 55m\t\t\tAttendee",
+    // A guest Teams shows by an email address that is no student's.
+    "guest.person@example.net\t12/20/26, 7:06:00 PM\t12/20/26, 9:00:00 PM\t1h 54m\tguest.person@example.net\t\tAttendee",
     "",
     "3. In-Meeting Activities",
     "Name\tJoin Time\tLeave Time\tDuration\tEmail\tRole",
     "Someone Else\t12/20/26, 7:05:00 PM\t12/20/26, 8:00:00 PM\t55m\tsomeone@example.org\tAttendee",
   ].join("\r\n");
   const result = matchTeamsAttendance(report, roster);
-  assert.deepEqual(result.present, ["S1", "S2", "S4"]);
+  assert.deepEqual(result.present, ["S1", "S4"]);
   // The students not found are named, and so are the people in the file who matched nobody.
   assert.deepEqual(result.missing, [
+    { id: "S2", name: "Mona Samir Fathy" },
     { id: "S3", name: "فاطمة الزهراء مصطفى" },
     // A name of three letters is too short to trust, as before.
     { id: "S5", name: "Ali" },
     { id: "S6", name: "Hana Adel Nour" },
   ]);
-  assert.deepEqual(result.unmatched, ["Example Coach", "Someone Else", "Ali"], "the summary lines are not people, and a person listed twice is named once");
-
-  assert.deepEqual(result.ambiguous, []);
+  assert.deepEqual(
+    result.unmatched,
+    ["Example Coach", "Someone Else", "Ali", "guest.person@example.net"],
+    "the summary lines are not people, a person listed twice is named once, and the rows after the blank line are read",
+  );
+  assert.deepEqual(result.ambiguous, [{ name: "Fathy, Mona Samir (Guest)", might_be: ["Mona Samir Fathy"] }], "listed to tick by hand, with who it might be");
 
   // A plain list of names, with no heading line.
   const plain = matchTeamsAttendance("Nour Adel Hana\nفاطمه الزهراء مصطفي\nMeeting title\tSomething\n", roster);
-  assert.deepEqual(plain.present, ["S3", "S6"]);
+  assert.deepEqual(plain.present, ["S3"]);
   assert.deepEqual(plain.unmatched, []);
+  assert.deepEqual(plain.ambiguous, [{ name: "Nour Adel Hana", might_be: ["Hana Adel Nour"] }]);
 
-  // A blank line between the "Name" heading and the people does not end the list.
-  assert.deepEqual(matchTeamsAttendance("2. Participants\nName\tEmail\n\nMona Samir Fathy\t\nOmar Khaled\t\n\nNot A Person\t\n", roster).present, ["S2", "S4"]);
-  assert.deepEqual(teamsPeople("Name\n\n\nMona Samir Fathy\n\nAfter The List\n").map((p) => p.name), ["Mona Samir Fathy"]);
+  // A blank line under the "Name" heading, or among the people, does not end the list: until
+  // 25 December 2026 the people after it were left out of every list.
+  const gaps = matchTeamsAttendance("2. Participants\nName\tEmail\n\nMona Samir Fathy\t\n\nOmar Khaled\t\n\nNot A Person\t\n", roster);
+  assert.deepEqual([gaps.present, gaps.unmatched], [["S2", "S4"], ["Not A Person"]]);
+  assert.deepEqual(teamsPeople("Name\n\n\nMona Samir Fathy\n\nAfter The List\n").map((p) => p.name), ["Mona Samir Fathy", "After The List"]);
+  // A numbered section still ends one: its people come under a "Name" line of their own.
+  assert.deepEqual(teamsPeople("Name\nMona Samir Fathy\n3. In-Meeting Activities\nNot read\nName\nOmar Khaled\n").map((p) => p.name), ["Mona Samir Fathy", "Omar Khaled"]);
+
+  // An address on the name's place is matched by email like any other line.
+  const byAddress = matchTeamsAttendance("Name\tEmail\nomar@example.com\t\nnobody.known@example.org\t\n", roster);
+  assert.deepEqual([byAddress.present, byAddress.unmatched], [["S4"], ["nobody.known@example.org"]]);
 
   // An email that only contains a student's email is not theirs.
   assert.deepEqual(matchTeamsAttendance("Name\tEmail\nX Person\tnotomar@example.com\n", roster).present, []);
@@ -244,7 +276,7 @@ test("a Teams attendance report is matched by email and by name, whatever the or
   assert.deepEqual(matchTeamsAttendance("", roster).present, []);
 });
 
-test("a name that fits more than one student marks none of them", () => {
+test("a name that fits more than one student, or fits one only in another order, marks nobody", () => {
   // Two students whose names are the same words in another order, and two with the very same name.
   const roster = [
     { id: "A1", name: "Mohamed Ahmed Ali", email: "" },
@@ -262,17 +294,29 @@ test("a name that fits more than one student marks none of them", () => {
   assert.deepEqual(matchTeamsAttendance("Name\nMohamed Ahmed Ali\nAhmed Mohamed Ali\n", roster).present, ["A1", "A2"]);
   // A third order of the same words fits both: neither is marked, and the name is listed to tick by hand.
   result = matchTeamsAttendance("Name\tEmail\nAli, Ahmed Mohamed (Guest)\t\nTarek Samy Youssef\t\n", roster);
-  assert.deepEqual(result.present, ["C1"], "a name in another order still finds its student when it fits only one");
-  assert.deepEqual(result.ambiguous, ["Ali, Ahmed Mohamed (Guest)"]);
+  assert.deepEqual(result.present, [], "a name in another order marks nobody, even when it fits one student");
+  assert.deepEqual(result.ambiguous, [
+    { name: "Ali, Ahmed Mohamed (Guest)", might_be: ["Mohamed Ahmed Ali", "Ahmed Mohamed Ali"] },
+    { name: "Tarek Samy Youssef", might_be: ["Youssef Tarek Samy"] },
+  ]);
   assert.deepEqual(result.unmatched, []);
+  // A student found by their name as written needs no tick for another line in another order.
+  result = matchTeamsAttendance("Name\tEmail\nYoussef Tarek Samy\t\nTarek Samy Youssef\t\n", roster);
+  assert.deepEqual([result.present, result.ambiguous], [["C1"], []]);
   // Two students with the very same name: one line marks neither (it marked both until 25 December 2026).
   result = matchTeamsAttendance("Name\tEmail\nSara Hassan Nabil\t\n", roster);
   assert.deepEqual(result.present, []);
-  assert.deepEqual(result.ambiguous, ["Sara Hassan Nabil"]);
+  assert.deepEqual(result.ambiguous, [{ name: "Sara Hassan Nabil", might_be: ["Sara Hassan Nabil", "Sara Hassan Nabil"] }]);
   // Their email on the line settles it.
   result = matchTeamsAttendance("Name\tEmail\nSara Hassan Nabil\tsara.two@example.com\n", roster);
   assert.deepEqual(result.present, ["B2"]);
   assert.deepEqual(result.ambiguous, []);
+  // Someone not on the register whose name has a student's words in another order: until
+  // 25 December 2026 (after the first change) it marked that student Present.
+  result = matchTeamsAttendance("Name\nAli Mohamed Ahmed\n", [{ id: "X1", name: "Mohamed Ahmed Ali", email: "" }]);
+  assert.deepEqual(result.present, []);
+  assert.deepEqual(result.missing, [{ id: "X1", name: "Mohamed Ahmed Ali" }]);
+  assert.deepEqual(result.ambiguous, [{ name: "Ali Mohamed Ahmed", might_be: ["Mohamed Ahmed Ali"] }]);
 });
 
 test("a page's Import button opens on a kind the import still takes, or is not shown", () => {

@@ -73,7 +73,11 @@ const saysPassword = (key: string) => /pass|كلمة|كلمه|باسورد|ال�
  * Password"). Other columns the app does not know may sit anywhere. The newer
  * password is its known heading, or else the untitled column straight after
  * Comments when Comments is the last heading of the row, which is where the
- * usual layout keeps it; an untitled column anywhere else is not read.
+ * usual layout keeps it. When neither places it (a heading after Comments the
+ * app does not know, such as "Updated" over the newer passwords, or "Phone"
+ * after an untitled one), the tab is read by position, A to I, as the original
+ * did (25 December 2026): read by headings it would have dropped the newer
+ * password and stored the older one.
  */
 export function accountSheetColumns(firstRow: unknown[] | undefined | null): AccountColumns | null {
   const keys = (firstRow || []).map(headerKey);
@@ -90,6 +94,8 @@ export function accountSheetColumns(firstRow: unknown[] | undefined | null): Acc
   const afterComments = columns.comments + 1;
   if (newer.length) columns.newer = newer[0];
   else if (keys.slice(afterComments).every((k) => !k)) columns.newer = afterComments;
+  // Every column the original read (A to I) must have its place, the newer password included.
+  else return null;
   return columns;
 }
 

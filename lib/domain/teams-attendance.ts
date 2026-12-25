@@ -5,12 +5,13 @@
 // as we have it, and everyone else was marked Absent with nothing said about
 // who had not matched. Now a name is compared the Arabic-aware way the portal
 // sheets use (nameKey: no tashkeel, one spelling of alef, taa marbuta and yaa),
-// as written first and then whatever the order of its words, and it marks a
-// student only when exactly one student of the group fits. The result names
-// everything that did not meet: the people in the file who matched nobody,
-// the names that fit more than one student, and the students of the group who
-// were not found. The person taking attendance reads them before saving;
-// nothing here is saved by itself.
+// and it marks a student only when it is that student's name in the same
+// order and no other student's. A name with a student's words in another
+// order, or one two students share, marks nobody and is listed with the
+// students it might be. The result names everything that did not meet: the
+// people in the file who matched nobody, the names to tick by hand, and the
+// students of the group who were not found. The person taking attendance
+// reads them before saving; nothing here is saved by itself.
 
 import { nameKey } from "./portal-sheets.ts";
 
@@ -45,33 +46,31 @@ export function teamsPeople(text: string) {
   const cellsOf = (line: string) => (line.includes("\t") ? line.split("\t") : line.split(",")).map((c) => c.trim().replace(/^"(.*)"$/, "$1").trim());
   const heading = (line: string) => LIST_HEADINGS.has(nameKey(cellsOf(line)[0]));
   // A report with a "Name" line lists people only under such a line, up to the
-  // next numbered section, or the first blank line after its people (a blank
-  // line straight under the heading does not end a list that has not begun).
-  // A plain list has no such line: every line is a person, except the
-  // report's own labels.
+  // next numbered section ("3. In-Meeting Activities"), which opens with a
+  // "Name" line of its own; what comes before the first one is the report's
+  // summary. A blank line does not end a list: the original read every line
+  // to the end of the file, and a blank line among the attendees left out
+  // everyone after it (25 December 2026). A plain list has no such line: every
+  // line is a person, except the report's own labels.
   const hasLists = lines.some(heading);
   const people: { name: string; emails: string[] }[] = [];
   const seen = new Set<string>();
   let inList = false;
-  let readInList = 0;
   for (const line of lines) {
     if (/^\s*\d+\.\s/.test(line)) {
       inList = false;
       continue;
     }
-    if (!line.trim()) {
-      if (readInList > 0) inList = false;
-      continue;
-    }
+    if (!line.trim()) continue;
     if (heading(line)) {
       inList = true;
-      readInList = 0;
       continue;
     }
     if (hasLists && !inList) continue;
-    readInList++;
     const name = cellsOf(line)[0] || "";
-    if (!/\p{L}/u.test(name) || name.includes("@") || SUMMARY_LABELS.has(nameKey(name))) continue;
+    // A guest may be shown by an email address instead of a name: kept, so an
+    // address that is no student's is listed with the people who matched nobody.
+    if (!/\p{L}/u.test(name) || SUMMARY_LABELS.has(nameKey(name))) continue;
     const emails = (line.toLowerCase().match(EMAIL) || []).filter((e, i, all) => all.indexOf(e) === i);
     // A report lists a person again in each of its sections: once is enough.
     // As written, not by its words: two people whose names are the same words
@@ -86,22 +85,23 @@ export function teamsPeople(text: string) {
 
 /**
  * Who of the register the report shows. A student is present when their email
- * is anywhere in the file, or when a person listed has their name and that
- * name fits nobody else in the group.
+ * is anywhere in the file, or when a person listed has their name, written in
+ * the same order (reduced the Arabic-aware way), and that name is no other
+ * student's of the group.
  *
- * A name is tried as written first (reduced the Arabic-aware way), then
- * whatever the order of its words. Either way it marks a student only when
- * exactly one student of the group fits: with "Mohamed Ahmed Ali" and "Ahmed
- * Mohamed Ali" both in a group, the name as written finds its own student, and
- * a name in some third order fits both, so it marks neither and is listed
- * for the person to tick by hand. Two students with the very same name are
- * treated the same way (until 25 December 2026 one such line marked both
- * Present). A name of three letters or fewer is too short to trust and is not
- * matched, as before.
+ * A name that has a student's words only in another order ("Fathy, Mona
+ * Samir" for Mona Samir Fathy) marks nobody by itself: "Ali Mohamed Ahmed" is
+ * another person's name than "Mohamed Ahmed Ali", and both can be real
+ * (25 December 2026). It is listed with the students it might be, for the
+ * person to tick by hand. So is a name that two students of the group share
+ * (until 25 December 2026 one such line marked both Present). A line is not
+ * listed when every student it might be was found already. A name of three
+ * letters or fewer is too short to trust and is not matched, as before.
  *
  * Returns the students found, the students not found, the names in the file
- * that fit no student (the coach and any guest are among those), and the
- * names that fit more than one.
+ * that fit no student (the coach and any guest are among those, and so is a
+ * guest shown by an email address that is no student's), and the names to
+ * tick by hand, each with the names of the students it might be.
  */
 export function matchTeamsAttendance(text: string, roster: TeamsStudent[]) {
   const people = teamsPeople(text);
@@ -121,23 +121,36 @@ export function matchTeamsAttendance(text: string, roster: TeamsStudent[]) {
   const here = new Set<string>();
   for (const [email, id] of byEmail) if (emailsInFile.has(email)) here.add(id);
   const unmatched: string[] = [];
-  const ambiguous: string[] = [];
+  const ambiguous: { name: string; might_be: string[] }[] = [];
   const listed = new Set<string>();
-  const list = (into: string[], name: string) => {
+  const firstTime = (name: string) => {
     const key = nameExactKey(name);
-    if (listed.has(key)) return;
+    if (listed.has(key)) return false;
     listed.add(key);
-    into.push(name);
+    return true;
   };
+  const maybe: { name: string; fits: string[] }[] = [];
   for (const p of people) {
     // The email on the person's own line is the surest sign: the name is not needed.
     if (p.emails.some((e) => byEmail.has(e))) continue;
+    // Shown by an email address that is no student's: a guest, or a student
+    // signed in with another address. Not matched by name.
+    if (p.name.includes("@")) {
+      if (firstTime(p.name)) unmatched.push(p.name);
+      continue;
+    }
     const exact = byExact.get(nameExactKey(p.name)) || [];
-    const fits = exact.length ? exact : byWords.get(nameWordsKey(p.name)) || [];
-    if (fits.length === 1) here.add(fits[0]);
-    else if (fits.length > 1) list(ambiguous, p.name);
-    else list(unmatched, p.name);
+    if (exact.length === 1) here.add(exact[0]);
+    else {
+      const fits = exact.length ? exact : byWords.get(nameWordsKey(p.name)) || [];
+      if (fits.length) maybe.push({ name: p.name, fits });
+      else if (firstTime(p.name)) unmatched.push(p.name);
+    }
   }
+  // Read once every line has been: a student found elsewhere in the file needs no tick.
+  const nameOf = new Map(roster.map((st) => [st.id, String(st.name || st.id)]));
+  for (const m of maybe)
+    if (!m.fits.every((id) => here.has(id)) && firstTime(m.name)) ambiguous.push({ name: m.name, might_be: m.fits.map((id) => nameOf.get(id) || id) });
   const present: string[] = [];
   const missing: { id: string; name: string }[] = [];
   for (const st of roster) {
