@@ -10,6 +10,7 @@ import { RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useT } from "@/lib/i18n/context";
 import { readSheet } from "@/lib/spreadsheet";
+import { FilePicker } from "@/components/file-picker";
 import { GroupId } from "./group-tag";
 
 type Row = Record<string, any>;
@@ -59,27 +60,22 @@ export function PortalCoaches() {
     <section className="panel portal-coaches">
       <div className="panel-head">
         <h2>{t("Portal coaches")}</h2>
-        <label className={"small-btn" + (busy ? " is-busy" : "")}>
+        <FilePicker
+          className={"small-btn" + (busy ? " is-busy" : "")}
+          accept=".xlsx,.csv"
+          disabled={busy}
+          onFile={async (file) => {
+            try {
+              const sheet = (await readSheet(file)) as Row[];
+              setRows(sheet);
+              await send(false, sheet);
+            } catch (err: any) {
+              setError(err.message);
+            }
+          }}
+        >
           <Upload size={14} /> {t("Upload the portal's Coaches sheet")}
-          <input
-            type="file"
-            accept=".xlsx,.csv"
-            hidden
-            disabled={busy}
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
-              try {
-                const sheet = (await readSheet(file)) as Row[];
-                setRows(sheet);
-                await send(false, sheet);
-              } catch (err: any) {
-                setError(err.message);
-              }
-            }}
-          />
-        </label>
+        </FilePicker>
       </div>
       <p className="footnote">
         {t("Only the portal's coach for a group can carry out its gigs on the portal, so the gigs our quality team approved or rejected go to that coach's Gigs tab. A group the sheet does not name, or whose portal coach has no account here, stays with its coach here.")}

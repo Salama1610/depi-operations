@@ -1,0 +1,243 @@
+/* ---------------------------------------------------------------------------
+   The shell and the shared look (25 December 2026).
+
+   Loaded after globals.css (app/layout.tsx), so a rule here wins over the
+   rule of the same selector there. It is a file of its own because several
+   people change globals.css at the same time; once their work is merged, the
+   colour rules below can be folded into the rules they replace.
+   --------------------------------------------------------------------------- */
+
+/* Text colours that read below the WCAG AA contrast of 4.5:1, darkened with
+   their hue kept. The values are the ones the shell audit checked (ui-audit-4,
+   section 4); tests/ui-shell.test.mjs measures each one against its background.
+   Secondary text on the page, white or a panel: #5b677d (5.1 to 5.7:1).
+   The phone drawer is the same sidebar drawn in a sheet without the
+   app-sidebar class, so its headings are named by the drawer's own mark. */
+.app-sidebar [data-slot=sidebar-group-label],
+[data-mobile=true] [data-slot=sidebar-group-label],
+.staff-only,
+.breadcrumb,
+.demo-banner,
+.eyebrow,
+.greeting p,
+.page-heading p,
+.app-footer,
+.panel th,
+.table-name small,
+.stat small,
+.empty p,
+.action-dialog [data-slot=dialog-description],
+.access-btn.is-missing,
+.auth-help,
+.dash-table td.is-zero {
+  color: #5b677d;
+}
+/* A hint inside a white box stays a little lighter than the text typed into
+   it: the old muted colour, 4.8:1 on white. */
+.search-box input::placeholder {
+  color: #66738a;
+}
+/* The muted colour the shared components use (text-muted-foreground) read
+   4.47:1 on the page: one step darker, 4.6 to 5.1:1 on the page, white and
+   the grey of a tab list. */
+:root {
+  --muted-foreground: #636f86;
+}
+/* The four levels of lib/domain/levels.ts on their own tinted backgrounds. */
+.badge,
+.badge.muted {
+  color: #5a6478;
+}
+.badge.green,
+.student-status.success {
+  color: #256b5f;
+}
+.badge.amber,
+.cue.is-warn,
+.student-status.pending,
+.priority.amber {
+  color: #7a5512;
+}
+.badge.red,
+.cue.is-bad,
+.student-status.danger,
+.priority.red {
+  color: #9c3f37;
+}
+.badge.neutral,
+.cue.is-info {
+  color: #4f5f7a;
+}
+/* The blue "Due today" tile on Home. */
+.priority.blue {
+  color: #4e6bc5;
+}
+/* The edge of a form field: 3.5:1 against white, so the box can be seen
+   (1.3:1 before). */
+.field input,
+.field select,
+.field textarea {
+  border-color: #7d899e;
+}
+/* On focus the edge turns navy, as globals.css already does for inputs, so
+   focusing a list or a text box makes it darker, not lighter. From the
+   keyboard a navy ring is drawn 2px outside the edge, so it is seen against
+   the page (8:1 and more) and not against the edge. */
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--fy-navy);
+  outline-color: var(--fy-navy-tint);
+}
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 3px solid var(--fy-navy);
+  outline-offset: 2px;
+}
+
+/* Two classes the round tabs, the portal tables and graduates-by-group use but
+   nothing defined: chips with a gap between them, and a table that scrolls
+   sideways inside its box instead of widening the page. */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The sidebar's <nav> keeps the spacing its groups had when they sat directly
+   in the sidebar's scrolling box. */
+.shell-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The skip link: off screen until it has focus, then at the top of the page
+   on the reading side. */
+.skip-link {
+  position: absolute;
+  top: 12px;
+  inset-inline-start: 12px;
+  z-index: 60;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--fy-navy-deep);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-300%);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: none;
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--fy-navy-deep);
+}
+
+/* Focus moved by the page itself (a tab change, the skip link) lands on the
+   page or its heading, which are not controls, so no ring is drawn there. */
+#main-content:focus,
+.page-heading h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Rows that open something (lib/ui/row-opener.ts) show that they can be
+   clicked, and show the keyboard focus. */
+tr[data-clickable] {
+  cursor: pointer;
+}
+tr[data-clickable]:focus-visible {
+  outline: 3px solid var(--fy-navy);
+  outline-offset: -3px;
+}
+tr[data-clickable]:focus-visible > td {
+  background: var(--fy-navy-tint);
+}
+
+/* File buttons (components/file-picker.tsx): the input inside is hidden from
+   the eye only, so the ring goes on the button when the keyboard is on it. */
+.file-picker {
+  position: relative;
+  cursor: pointer;
+}
+.file-picker:has(input:focus-visible) {
+  outline: 3px solid var(--fy-navy);
+  outline-offset: 2px;
+}
+.file-picker.is-disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Loading, empty and error (components/state-view.tsx). */
+.state-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 24px;
+  text-align: center;
+  color: #5b677d;
+}
+.state-view > svg {
+  color: #5b677d;
+}
+.state-view .state-view-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #3b4963;
+}
+.state-view p {
+  max-width: 460px;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.state-view.is-error > svg,
+.state-view.is-error .state-view-title {
+  color: #9c3f37;
+}
+.state-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.state-view-spin {
+  animation: state-view-spin 1s linear infinite;
+}
+@keyframes state-view-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* The workspace's own error stands in for the whole page. */
+.workspace-state {
+  max-width: 720px;
+  margin: 35px auto;
+  padding: 55px 35px;
+}
+
+/* Reduced motion: for anyone whose system asks for less movement, the
+   pulsing placeholders, the sliding drawers and dialogs, the spinners and the
+   hover fades stop. Each ends at once in its final state. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

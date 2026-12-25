@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, Check, ImagePlus, RefreshCw, Send, X } from "lucide-react";
 import { LanguageToggle, useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
+import { FilePicker } from "@/components/file-picker";
 
 type Row = Record<string, any>;
 
@@ -224,11 +225,10 @@ export default function SupportPage() {
                   <button type="button" className="small-btn" onClick={() => setShot(null)}><X size={14} /> {t("Remove")}</button>
                 </div>
               ) : (
-                <label className="support-drop">
+                <FilePicker className="support-drop" accept="image/png,image/jpeg" onFile={(file) => takeScreenshot(file)}>
                   <ImagePlus size={18} aria-hidden="true" />
                   <span>{t("Choose a PNG or JPEG, or press Ctrl+V to paste one. Up to 4 MB.")}</span>
-                  <input type="file" accept="image/png,image/jpeg" hidden onChange={(e) => { takeScreenshot(e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
+                </FilePicker>
               )}
             </div>
             {error && <div className="form-error" role="alert">{t(error)}</div>}

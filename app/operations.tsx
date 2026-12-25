@@ -50,6 +50,10 @@ import { isOnlyCoach, isQualityOnly, keepsAccounts as keepsClientAccounts, secti
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
+import { ShellNav, SkipLink, useTabChange } from "./shell-nav";
+import { exportModuleFor, mainContentId, showsPageToolbar, toastPosition } from "@/lib/ui/shell";
+import { StateView } from "@/components/state-view";
+import { FilePicker } from "@/components/file-picker";
 import {
   Home,
   CheckCheck,
@@ -111,13 +115,7 @@ import {
   SidebarProvider,
   Sidebar,
   SidebarHeader,
-  SidebarContent,
   SidebarFooter,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarGroup,
-  SidebarGroupLabel,
   SidebarInset,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
@@ -1239,10 +1237,9 @@ export default function Operations({ module: initialModule }: { module: string }
           }
         />
       </label>
-      <label className="small-btn camera-btn">
+      <FilePicker className="small-btn camera-btn" accept="image/jpeg,image/png" capture="environment" disabled={busy} onFile={(file) => upload(file, key)}>
         <Upload size={15} /> {t("Take a photo")}
-        <input type="file" accept="image/jpeg,image/png" capture="environment" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], key)} />
-      </label>
+      </FilePicker>
       {form[key] && (
         <span className="proof-ready">
           <CheckCircle2 size={15} /> {t("Screenshot linked to this student")}
@@ -5935,8 +5932,11 @@ See you there!`,
       }
     }
   }, [module]);
+  // The browser tab names the page, and focus goes to the new page's heading (app/shell-nav.tsx).
+  useTabChange(module, t("{v0} · DEPI Operations", { v0: t(pageName(module) || "Overview") }));
   return (
     <SidebarProvider style={{ "--sidebar-width": "238px" } as any}>
+      <SkipLink />
       <Sidebar className="app-sidebar" side={dir === "rtl" ? "right" : "left"}>
         <SidebarHeader>
           <a className="brand" href="/">
@@ -5960,28 +5960,13 @@ See you there!`,
             <LockKeyhole size={14} />
           </div>
         </SidebarHeader>
-        <SidebarContent>
-          {shownSections.map((section) => (
-          <SidebarGroup key={section.id}>
-            <SidebarGroupLabel>{t(section.label)}</SidebarGroupLabel>
-            <SidebarMenu>
-              {section.items.map(([id, label, Icon]) => (
-                <SidebarMenuItem key={id}>
-                  <SidebarMenuButton asChild isActive={module === id}>
-                    <a href={id === "home" ? "/" : "/" + id} onClick={(event) => goTo(id, event)}>
-                      <Icon />
-                      <span>{t(id === "quality" || id === "feedback-review" ? pageName(id) : label)}</span>
-                      {id === "work" && overdue.length > 0 && (
-                        <b className="nav-count">{overdue.length}</b>
-                      )}
-                    </a>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-          ))}
-        </SidebarContent>
+        <ShellNav
+          sections={shownSections}
+          active={module}
+          onGo={goTo}
+          labelFor={(id, label) => t(id === "quality" || id === "feedback-review" ? pageName(id) : label)}
+          badge={(id) => id === "work" && overdue.length > 0 && <b className="nav-count">{overdue.length}</b>}
+        />
         <SidebarFooter>
           {/* Bugs, access problems and error messages; how-to questions go to the team leader. */}
           <a className="report-problem" href={"/support?from=" + encodeURIComponent(module)}>
@@ -6050,7 +6035,7 @@ See you there!`,
             <span className="avatar navy small">{user.name?.[0] || "A"}</span>
           </div>
         </header>
-        <main className="workspace">
+        <main className="workspace" id={mainContentId} tabIndex={-1}>
           {!d.setup && (
             <div className="demo-banner">
               <span className="demo-label">
@@ -6082,19 +6067,18 @@ See you there!`,
             </div>
           )}
           {error ? (
-            <div className="error-panel" role="alert">
-              <AlertTriangle />
-              <h2>{t("Workspace unavailable")}</h2>
-              <p>{error}</p>
-              <button className="primary" onClick={refresh}>
-                {t("Try again")}
-              </button>
-              <a href="/login">
-                {t("Sign in")}
-              </a>
-            </div>
+            <StateView
+              kind="error"
+              heading="h2"
+              className="workspace-state"
+              title={t("Workspace unavailable")}
+              text={error}
+              retry={refresh}
+              retryClassName="primary"
+              action={<a className="text-link" href="/login">{t("Sign in")}</a>}
+            />
           ) : loading ? (
-            <div className="loading">
+            <StateView kind="loading" className="loading" title={t("Loading the workspace…")}>
               <Skeleton className="h-10 w-80" />
               <div className="stats">
                 {[1, 2, 3, 4].map((i) => (
@@ -6102,7 +6086,7 @@ See you there!`,
                 ))}
               </div>
               <Skeleton className="h-96" />
-            </div>
+            </StateView>
           ) : d.setup ? (
             <div className="setup panel">
               {/* eslint-disable-next-line @next/next/no-img-element -- a static local logo; the Worker build does not run the image optimizer */}
@@ -6228,7 +6212,8 @@ See you there!`,
                       </button>
                     )}
                   </div>
-                  {!["administration", "program", "weekly", "service-operations"].includes(module) && !(module === "students" && onlyCoach) && (
+                  {/* Only on the tabs whose lists read it (lib/ui/shell.ts, 25 December 2026). */}
+                  {showsPageToolbar(module, onlyCoach) && (
                     <div className="toolbar">
                       <label className="search-box">
                         <Search size={17} />
@@ -6311,14 +6296,7 @@ See you there!`,
                           value=""
                           options={["CSV", "XLSX", "Workbook (all)"]}
                           onChange={(v) => {
-                            const m =
-                              (
-                                {
-                                  work: "tasks",
-                                  quality: "evidence",
-                                  reports: "students",
-                                } as Row
-                              )[module] || module;
+                            const m = exportModuleFor(module);
                             window.location.href = v.startsWith("Workbook")
                               ? "/api/export?module=workbook"
                               : "/api/export?module=" +
@@ -6346,7 +6324,9 @@ See you there!`,
           </span>
         </footer>
       </SidebarInset>
-      <Toaster richColors position="bottom-right" containerAriaLabel={t("Notifications")} />
+      {/* On the side away from the sidebar, which flips with the language; light like the
+          rest of the app, which has no dark mode (25 December 2026). */}
+      <Toaster richColors position={toastPosition(dir)} theme="light" containerAriaLabel={t("Notifications")} />
       <Sheet open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
         <SheetContent className="student-sheet sm:max-w-[800px] overflow-y-auto" side={dir === "rtl" ? "left" : "right"}>
           <SheetHeader>
@@ -7394,10 +7374,9 @@ See you there!`,
                           <button type="button" className="small-btn" onClick={() => setForm({ ...form, marks: Object.fromEntries(roster.map((s: Row) => [s.id, "Present"])), teams: "" })}>
                             {t("Mark all present")}
                           </button>
-                          <label className="small-btn attendance-upload">
+                          <FilePicker className="small-btn attendance-upload" accept=".csv,.txt,.xlsx" onFile={(f) => readTeamsFile(f, modal!)}>
                             <Upload size={14} /> {t("Upload Teams attendance file")}
-                            <input type="file" accept=".csv,.txt,.xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) readTeamsFile(f, modal!); e.target.value = ""; }} />
-                          </label>
+                          </FilePicker>
                           <small>{t("{v0} present · {v1} absent · {v2} not marked", {
                             v0: roster.filter((s: Row) => marks[s.id] === "Present").length,
                             v1: roster.filter((s: Row) => marks[s.id] === "Absent").length,

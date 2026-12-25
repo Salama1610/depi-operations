@@ -11,6 +11,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { Download, RefreshCw, X } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { useLiveReload } from "@/lib/use-live-reload";
+import { rowOpener } from "@/lib/ui/row-opener";
 import { servicesComplete } from "@/lib/domain/service-links";
 import { sumPortalFigures, graduateSplit } from "@/lib/domain/portal-figures";
 import { assignedStudents } from "@/lib/domain/assigned-students";
@@ -642,7 +643,7 @@ export function Dashboard() {
                   </thead>
                   <tbody>
                     {members.slice(0, 300).map((m: Row) => (
-                      <tr key={m.id} className={f.person === m.id ? "is-picked" : ""} onClick={() => pickPerson(m.id)}>
+                      <tr key={m.id} className={f.person === m.id ? "is-picked" : ""} {...rowOpener(() => pickPerson(m.id))}>
                         <td><strong>{m.name}</strong></td>
                         <td>{t(m.role)}</td>
                         <td>{num(m.groups)}</td>
@@ -674,7 +675,7 @@ export function Dashboard() {
                   </thead>
                   <tbody>
                     {people.slice(0, 300).map((p: Row) => (
-                      <tr key={p.id} className={f.person === p.id ? "is-picked" : ""} onClick={() => pickPerson(p.id)}>
+                      <tr key={p.id} className={f.person === p.id ? "is-picked" : ""} {...rowOpener(() => pickPerson(p.id))}>
                         <td><strong>{p.name}</strong>{p.team ? <small>{t(p.team)}</small> : null}</td>
                         <td>{t(p.role)}</td>
                         <td className={p.actions ? "" : "is-zero"}>{num(p.actions)}</td>
@@ -744,7 +745,7 @@ export function Dashboard() {
                   <thead><tr><th>{t("Group")}</th><th>{t("Week")}</th><th>{t("Coordinator")}</th><th>{t("Marked")}</th></tr></thead>
                   <tbody>
                     {unmarkedRegisters.slice(0, 100).map((s) => (
-                      <tr key={s.id} onClick={() => pickGroup(s.group_id)}>
+                      <tr key={s.id} {...rowOpener(() => pickGroup(s.group_id))}>
                         <td><bdi>{s.group_id}</bdi></td>
                         <td>{num(s.week)}</td>
                         <td>{who(s.coordinator_id || groupById.get(s.group_id)?.coordinator)}</td>
@@ -785,7 +786,7 @@ export function Dashboard() {
                   <thead><tr><th>{t("Case")}</th><th>{t("Type")}</th><th>{t("Severity")}</th><th>{t("Status")}</th><th>{t("Owner")}</th><th>{t("Due")}</th></tr></thead>
                   <tbody>
                     {openCases.slice(0, 100).map((c) => (
-                      <tr key={c.id} onClick={() => c.owner && pickPerson(c.owner)}>
+                      <tr key={c.id} {...(c.owner ? rowOpener(() => pickPerson(c.owner)) : {})}>
                         <td><bdi>{c.group_id || c.id}</bdi></td>
                         <td>{t(c.type)}</td>
                         <td>{t(c.severity)}</td>

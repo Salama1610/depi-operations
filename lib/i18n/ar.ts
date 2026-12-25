@@ -3673,4 +3673,12 @@ export const ar: Record<string, string> = {
   "Assign {v0} of the {v1} accounts shown…": "تعيين {v0} من {v1} حسابًا معروضًا…",
   "Only the accounts whose first place has no student are assigned: {v0} of the {v1} shown. The others keep their coordinator.": "تُعيَّن فقط الحسابات التي لا طالب في مكانها الأول: {v0} من {v1} معروضة. تبقى الحسابات الأخرى مع منسقها.",
   "Account sections": "أقسام الحسابات",
+  // next: ui-shell
+  "Main menu": "القائمة الرئيسية",
+  "Skip to the page content": "انتقل إلى محتوى الصفحة",
+  "{v0} · DEPI Operations": "{v0} · عمليات DEPI",
+  "Menu": "القائمة",
+  "The tabs of the workspace.": "تبويبات مساحة العمل.",
+  "Show or hide the menu": "إظهار القائمة أو إخفاؤها",
+  "Loading the workspace…": "جارٍ تحميل مساحة العمل…",
 };
