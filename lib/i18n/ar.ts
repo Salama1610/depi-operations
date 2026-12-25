@@ -3398,4 +3398,5 @@ export const ar: Record<string, string> = {
   "Choose a priority: Normal, High or Urgent.": "اختر الأولوية: عادي أو مرتفع أو عاجل.",
 // next: loose
   "Too many reset requests. Wait a while and try again.": "طلبات إعادة تعيين كثيرة. انتظر قليلاً ثم حاول مرة أخرى.",
+  "Open the private version": "فتح النسخة الخاصة",
 };

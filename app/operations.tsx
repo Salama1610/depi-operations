@@ -36,6 +36,7 @@ import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
+import { holdsPrivateAccess, PRIVATE_SITE } from "@/lib/private-version";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { isOnlyCoach, isQualityOnly, keepsAccounts as keepsClientAccounts, sectionsFor, seesServiceQueue, tabsFor } from "@/lib/domain/access";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
@@ -5785,6 +5786,16 @@ See you there!`,
             <AlertTriangle size={16} aria-hidden="true" />
             <span>{t("Report a technical problem")}</span>
           </a>
+          {/* The owner's private version (25 December 2026): a second copy of the
+              app with fixes under review, on the same records. The link shows only
+              for the person whose record carries the mark; that copy refuses
+              everybody else on its own, so the link is a shortcut, not the lock. */}
+          {holdsPrivateAccess(user.scopes) && (
+            <a className="report-problem" href={PRIVATE_SITE} target="_blank" rel="noreferrer">
+              <ShieldCheck size={16} aria-hidden="true" />
+              <span>{t("Open the private version")}</span>
+            </a>
+          )}
           <div className="staff-only">
             <ShieldCheck size={17} />
             <span>{t("Staff-only workspace")}</span>

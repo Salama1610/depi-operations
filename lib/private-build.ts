@@ -15,10 +15,10 @@ import { env } from "./env.ts";
  * merging this file into `main` locks nobody out. `PRIVATE_BUILD=1` forces it
  * on, for a host that does not say.
  */
-export const PRIVATE_SCOPE = "next-version";
-
-/** Where everyone else works. */
-export const MAIN_SITE = "https://depi-r5.vercel.app";
+// The mark's name, the two addresses and the check for the mark live in
+// private-version.ts, which the main app has too (its owner-only link reads
+// them); they are handed on here so there is one definition.
+export { holdsPrivateAccess, MAIN_SITE, PRIVATE_SCOPE, PRIVATE_SITE } from "./private-version.ts";
 
 export const PRIVATE_REFUSAL =
   "This is a private test version of the workspace. Use the main address: depi-r5.vercel.app.";
@@ -29,9 +29,4 @@ export function isPrivateBuild() {
   const host = env as unknown as HostEnv;
   if (host.PRIVATE_BUILD?.trim() === "1") return true;
   return host.VERCEL_ENV?.trim() === "preview";
-}
-
-/** Whether this member of staff may use the private version. */
-export function holdsPrivateAccess(scopes: unknown) {
-  return Array.isArray(scopes) && scopes.includes(PRIVATE_SCOPE);
 }
