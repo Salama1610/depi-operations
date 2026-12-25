@@ -3306,7 +3306,9 @@ test("the students export and the workbook keep the columns they had: this week'
   const shown = ((await (await api.GET()).json()).students || []).find((s) => s.id === pupil);
   assert.equal(shown?.week_contact, "reached", "the app has it");
   const [after, again] = await studentsCsv();
-  assert.equal(again[after.indexOf("id")], pupil, "the same first row");
+  // The export has no fixed row order: PostgreSQL moves a row it has just updated, so the first row can be another student now.
+  // On SQLite the row stays first, which is the case that would have put week_contact among the columns; the columns are compared either way.
+  if (backend === "sqlite") assert.equal(again[after.indexOf("id")], pupil, "the same first row");
   assert.ok(!after.includes("week_contact"), "not a column of the export");
   assert.deepEqual(after, before, "the same columns, in the same order");
   const { unzipSync, strFromU8 } = await import("fflate");
