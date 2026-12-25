@@ -18,9 +18,11 @@
  * already recorded stays a flag while its score is below 3, however many
  * answers there are.
  *
- * Every screen counts red flags with redFlags() below (25 December 2026), so
- * the feedback page, the quality team's Feedback review and the dashboard give
- * the same number for the same sessions.
+ * The feedback page and the quality team's Feedback review count red flags
+ * with redFlags() below (25 December 2026), so they give the same number for
+ * the same sessions to anyone who may know which flags were handled. The
+ * administrators' dashboard keeps its own count: every figure on its feedback
+ * tab goes by when the answer was given, and its red flags do too.
  */
 
 export type FeedbackLevel = "good" | "watch" | "flag";
@@ -259,11 +261,12 @@ export function openFlags(summaries: SessionSummary[], handled: Set<string>) {
 }
 
 /**
- * The one count of red flags (25 December 2026). The feedback page, the
- * quality team's Feedback review and the dashboard's two red-flag tiles all
- * ask this, so they agree. Until then the review page left out sessions
- * already handled as a flag that now have too few answers, and the dashboard
- * scored each session only on the answers given inside the chosen period.
+ * The one count of red flags (25 December 2026). The feedback page and the
+ * quality team's Feedback review both ask this, so they agree. Until then the
+ * review page left out sessions already handled as a flag that now have too
+ * few answers. (The dashboard was moved to it too and moved back the same day:
+ * it scores each session on the answers given inside the chosen period, like
+ * the other figures on its feedback tab.)
  *
  * Give it the sessions in view (a period picks sessions by when they started),
  * every answer the viewer may see for them (the server already leaves out a

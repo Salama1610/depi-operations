@@ -17,6 +17,11 @@ export const dynamic = "force-dynamic";
 // reading their own sessions' feedback still does not see who answered.
 const lead = ["Quality Lead", "Operations Systems / Admin"];
 const team = ["Quality Member", ...lead];
+// Who may know which sessions Coach Operations handled as a red flag: the
+// roles that read it across every group on the feedback page
+// (app/api/feedback). A coach and the quality team are not told, as that page
+// has it; for them a red flag here is counted by the three-answer rule alone.
+const seesHandling = ["Coach Operations", "Project Operations", "Operations Systems / Admin"];
 const noStore = { headers: { "Cache-Control": "no-store" } };
 
 /** The active Quality Members on the caller's side (demo or real), with their pending load. */
@@ -53,7 +58,9 @@ export async function GET() {
     // handled: only the ids of the sessions Coach Operations handled as a red
     // flag, so this page counts red flags by the same rule as the feedback page
     // (redFlags() in lib/domain/feedback.ts, 25 December 2026). Who handled
-    // it and the note stay on the feedback page.
+    // it and the note stay on the feedback page. Sent only to a caller who may
+    // read handling there (seesHandling); everyone else gets an empty list.
+    const handling = can(u.roles, seesHandling);
     if (!can(u.roles, team)) {
       const own = "coalesce(t.coach_id,g.coach)=?";
       const [sessions, responses, handled] = await Promise.all([
@@ -69,11 +76,13 @@ export async function GET() {
            WHERE ${side} AND ${own} AND ${notRevoked(u, "f.student_id")} ORDER BY f.created_at`,
           u.id,
         ),
-        all(
-          `SELECT h.session_id FROM feedback_flags h JOIN sessions t ON t.id=h.session_id JOIN groups g ON g.id=t.group_id
-           WHERE ${side} AND ${own}`,
-          u.id,
-        ),
+        handling
+          ? all(
+              `SELECT h.session_id FROM feedback_flags h JOIN sessions t ON t.id=h.session_id JOIN groups g ON g.id=t.group_id
+               WHERE ${side} AND ${own}`,
+              u.id,
+            )
+          : [],
       ]);
       return Response.json(
         { sessions, responses, handled: handled.map((h: any) => h.session_id), lead: false, coach: true, me: u.id },
@@ -124,11 +133,13 @@ export async function GET() {
          WHERE ${side}${mine} AND ${notRevoked(u, "f.student_id")} ORDER BY f.created_at`,
         ...args,
       ),
-      all(
-        `SELECT h.session_id FROM feedback_flags h JOIN feedback_reviews r ON r.session_id=h.session_id JOIN sessions t ON t.id=h.session_id JOIN groups g ON g.id=t.group_id
-         WHERE ${side}${mine}`,
-        ...args,
-      ),
+      handling
+        ? all(
+            `SELECT h.session_id FROM feedback_flags h JOIN feedback_reviews r ON r.session_id=h.session_id JOIN sessions t ON t.id=h.session_id JOIN groups g ON g.id=t.group_id
+             WHERE ${side}${mine}`,
+            ...args,
+          )
+        : [],
     ]);
     return Response.json(
       {

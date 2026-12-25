@@ -8,8 +8,9 @@
 //
 // The quality team starts from "Needs a look" (25 December 2026): the sessions
 // whose register the rules in lib/domain/quality-exceptions.ts point at, then
-// this programme week's random sample of the rest. "All sessions" is the list
-// as it was before. Nothing is recorded for a session that is not listed.
+// a random tenth of the rest. A register already checked Valid is off that
+// list. "All sessions" is the list as it was before. Nothing is recorded for a
+// session that is not listed.
 
 import { rememberDates } from "@/lib/workspace-index";
 import { useEffect, useMemo, useState } from "react";
@@ -18,7 +19,8 @@ import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { attendanceReasons, needsALook, sampleWeek } from "@/lib/domain/quality-exceptions";
+import { attendanceReasons, checkDone, needsALook, sampleWeek } from "@/lib/domain/quality-exceptions";
+import { sessionEnd } from "@/lib/domain/session-time";
 import { GroupId, groupLabel } from "./group-tag";
 import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
 
@@ -70,7 +72,7 @@ export function AttendanceCheck() {
   const [registerError, setRegisterError] = useState("");
   const [note, setNote] = useState("");
   const [view, setView] = useState<LookView>("look");
-  // When the list was loaded: the reasons and the week's sample are as of then.
+  // When the list was loaded: the reasons are as of then.
   const [loadedAt, setLoadedAt] = useState(0);
 
   async function load() {
@@ -189,7 +191,13 @@ export function AttendanceCheck() {
   // "Needs a look" is for the people who check; Coach Operations and Project
   // Operations read every check, so their list stays as it was.
   const looks = checks && view === "look";
-  const look = needsALook(shown as (Row & { id: string })[], reasonsOf, sampleWeek(loadedAt));
+  // The sample is drawn once per session (by the week it started in) and only
+  // from sessions that have ended; a register checked Valid is done.
+  const look = needsALook(shown as (Row & { id: string })[], reasonsOf, {
+    weekOf: (s) => sampleWeek(s.starts_at),
+    done: (s) => checkDone(s as Row),
+    sampleable: (s) => sessionEnd(s as any) <= loadedAt,
+  });
   const list: Row[] = looks ? look.listed : shown;
 
   return (

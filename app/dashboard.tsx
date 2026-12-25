@@ -18,7 +18,7 @@ import { sessionEnded } from "@/lib/domain/session-time";
 import { rememberDates } from "@/lib/workspace-index";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { redFlags, scoreOf } from "@/lib/domain/feedback";
+import { levelFor, minFlagResponses, scoreOf } from "@/lib/domain/feedback";
 import { kpiTone, percentLevel } from "@/lib/domain/levels";
 
 type Row = Record<string, any>;
@@ -317,11 +317,13 @@ export function Dashboard() {
   const sessionScores = new Map([...sessionRows.entries()].map(([id, rows]) => [id, scoreOf(rows as any)]));
   const ratedHeld = held.filter((s) => sessionScores.has(s.id)).length;
   const handled = new Set(flags.map((x: Row) => x.session_id));
-  // The two red-flag tiles count by the one rule the feedback screens use
-  // (redFlags() in lib/domain/feedback.ts, 25 December 2026): the sessions
-  // that started in the period, each scored on all its answers. They used to
-  // score each session on the answers given inside the period only.
-  const { flagged, open: openFlags } = redFlags(sessions as any, bySession(data?.feedback) as any, handled);
+  const flagged = [...sessionScores.entries()]
+    .filter(([id, score]) => {
+      const answers = (sessionRows.get(id) || []).length;
+      return levelFor(score, answers) === "flag" || (levelFor(score, minFlagResponses) === "flag" && handled.has(id));
+    })
+    .map(([id]) => id);
+  const openFlags = flagged.filter((id) => !handled.has(id));
   const accounts: Row[] = data?.accounts || [];
   const topups = ledger.filter((e) => Number(e.delta) > 0 && !/^Opening/.test(e.reason || "")).reduce((n, e) => n + Number(e.delta), 0);
   const charged = ledger.filter((e) => Number(e.delta) < 0).reduce((n, e) => n + Math.abs(Number(e.delta)), 0);

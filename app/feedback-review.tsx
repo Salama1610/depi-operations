@@ -11,9 +11,10 @@
 //
 // The quality team's Sessions list starts from "Needs a look" (25 December
 // 2026): the sessions whose feedback the rules in
-// lib/domain/quality-exceptions.ts point at, then this programme week's random
-// sample of the rest. "All sessions" is the list as it was before. Nothing is
-// recorded for a session that is not listed. A coach's own view is unchanged.
+// lib/domain/quality-exceptions.ts point at, then a random tenth of the rest.
+// A session already reviewed is off that list. "All sessions" is the list as
+// it was before. Nothing is recorded for a session that is not listed. A
+// coach's own view is unchanged.
 
 import { rememberDates } from "@/lib/workspace-index";
 import { useEffect, useMemo, useState } from "react";
@@ -24,7 +25,7 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { redFlags, scoreOf } from "@/lib/domain/feedback";
-import { feedbackReasons, needsALook, sampleWeek } from "@/lib/domain/quality-exceptions";
+import { feedbackReasons, needsALook, reviewDone, sampleWeek } from "@/lib/domain/quality-exceptions";
 import { FeedbackScore, StudentFeedback, downloadCsv } from "./feedback-view";
 import { GroupId, groupLabel } from "./group-tag";
 import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
@@ -201,8 +202,7 @@ export function FeedbackReview() {
   const [note, setNote] = useState("");
   const [limit, setLimit] = useState(sessionsPage);
   const [view, setView] = useState<LookView>("look");
-  // When the list was loaded: the week's sample is as of then.
-  const [loadedAt, setLoadedAt] = useState(0);
+
 
   async function load() {
     setLoading(true);
@@ -212,7 +212,6 @@ export function FeedbackReview() {
       const body = await res.json().catch(() => null);
       if (!res.ok || !body || body.error) throw new Error(body?.error || t("Request failed"));
       setData(body);
-      setLoadedAt(Date.now());
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -247,8 +246,13 @@ export function FeedbackReview() {
 
   const sessions: Row[] = useMemo(() => data?.sessions || [], [data]);
   const responses: Row[] = useMemo(() => data?.responses || [], [data]);
-  // The sessions Coach Operations handled as a red flag (ids only).
+  // The sessions Coach Operations handled as a red flag (ids only). The
+  // server sends them only to someone who may read that on the feedback page;
+  // for the quality team and a coach the list is empty.
   const handled = useMemo(() => new Set<string>(data?.handled || []), [data]);
+  // Worked out once per load from every session the page has, so a filter
+  // cannot make a shared-out review look like one handed over by itself.
+  const reasonsOf = useMemo(() => feedbackReasons(sessions as any, responses as any, handled), [sessions, responses, handled]);
   const bySession = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of responses) m.set(r.session_id, [...(m.get(r.session_id) || []), r]);
@@ -331,7 +335,9 @@ export function FeedbackReview() {
   // handled as a flag still counts while it is below 3, even with too few answers.
   const flagged = redFlags(shown as any, shownResponses as any, handled).flagged.length;
   const looks = !data.coach && view === "look";
-  const look = needsALook(shown as (Row & { id: string })[], feedbackReasons(shown as any, shownResponses as any, handled), sampleWeek(loadedAt));
+  // A reviewed session is done; the sample is drawn once per session, by the
+  // week it started in.
+  const look = needsALook(shown as (Row & { id: string })[], reasonsOf, { weekOf: (s) => sampleWeek(s.starts_at), done: (s) => reviewDone(s as Row) });
   const list: Row[] = looks ? look.listed : shown;
   const set = (k: string, v: any) => {
     setF({ ...f, [k]: v });

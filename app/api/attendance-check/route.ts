@@ -77,9 +77,11 @@ export async function GET(req: Request) {
          WHERE ${held(u)} ORDER BY t.starts_at DESC`,
         "Present", "Absent", t,
       ),
-      // first_at: the earliest time a mark was last saved, which the "Needs a
-      // look" view reads to see whether the register was taken within a day
-      // of the session (lib/domain/quality-exceptions.ts, 25 December 2026).
+      // first_at: the earliest of the times its marks were last saved, which
+      // the "Needs a look" view reads to see whether the register was saved or
+      // changed more than a day after the session
+      // (lib/domain/quality-exceptions.ts, 25 December 2026). Saving a register
+      // saves every mark again, so it is not the time it was first taken.
       all(
         `SELECT a.session_id,a.recorder,coalesce(r.name,a.recorder) name,count(*) n,min(a.updated_at) first_at
          FROM attendance a JOIN sessions t ON t.id=a.session_id JOIN groups g ON g.id=t.group_id LEFT JOIN users r ON r.id=a.recorder

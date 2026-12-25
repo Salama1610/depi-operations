@@ -3694,7 +3694,12 @@ test("session feedback goes at random to the quality team, who read the results 
   const lead = await get();
   assert.equal(lead.error, undefined, lead.error);
   assert.ok(lead.lead);
-  assert.ok(lead.handled.includes("SES-FR-1"), "the lead's page knows which sessions were handled as a flag");
+  // Which sessions Coach Operations handled as a flag is not for the quality team (app/api/feedback):
+  // only someone who reads handling on the feedback page gets the ids here.
+  assert.deepEqual(lead.handled, [], "the quality team is not told which sessions were handled as a flag");
+  current = { id: "owner", email: "owner@example.com" };
+  assert.ok((await get()).handled.includes("SES-FR-1"), "an administrator's page knows, so it counts flags as the feedback page does");
+  current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
   const withFeedback = (await dbRows("SELECT DISTINCT f.session_id FROM session_feedback f JOIN sessions t ON t.id=f.session_id WHERE t.group_id NOT LIKE 'DEMO-%'")).length;
   assert.equal(lead.sessions.length, withFeedback, "every session with feedback is given out");
   const load = await dbRows(
@@ -3718,7 +3723,7 @@ test("session feedback goes at random to the quality team, who read the results 
   current = { id: other, email: other + "@example.invalid" };
   const theirs = await get();
   assert.ok(theirs.sessions.every((s) => s.reviewer === other) && !theirs.sessions.some((s) => s.id === "SES-FR-1"));
-  assert.ok(!theirs.handled.includes("SES-FR-1"), "only for the member's own sessions");
+  assert.deepEqual(theirs.handled, [], "a member is not told either");
   assert.ok(theirs.responses.every((r) => "student_id" in r && "student_name" in r), "a member sees the students of their sessions too");
   assert.match((await send({ action: "review", session_id: "SES-FR-1", note: "x" })).error, /reviewer it was given to/);
   assert.match((await send({ action: "reassign", session_id: "SES-FR-1", reviewer: other })).error, /Quality Lead/);
@@ -3748,7 +3753,7 @@ test("session feedback goes at random to the quality team, who read the results 
   assert.ok(own.coach);
   assert.ok(own.sessions.some((s) => s.id === "SES-FR-1"), "the coach sees the session they led");
   assert.ok(own.sessions.every((s) => s.coach_id === coachUser.id), "and only their own");
-  assert.ok(own.handled.includes("SES-FR-1") && own.handled.every((id) => own.sessions.some((s) => s.id === id)), "the handled flags among them, by id only");
+  assert.deepEqual(own.handled, [], "a coach is not told which of their sessions were handled as a flag");
   assert.ok(!/reviewer|"note"|student_id|student_name/.test(JSON.stringify(own)), "no reviewer, note or student: " + JSON.stringify(own).match(/.{40}(reviewer|"note"|student_id|student_name).{40}/)?.[0]);
   assert.match((await send({ action: "review", session_id: "SES-FR-1", note: "Mine" })).error, /role/, "a coach cannot change anything");
 
