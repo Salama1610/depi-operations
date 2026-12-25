@@ -8,6 +8,13 @@
 // their groups, over a few groups or one, broken down by coach, group, session
 // or week. The Students tab (the quality team only, not a coach) reads it
 // student by student, with each student's responses one by one.
+//
+// The quality team's Sessions list starts from "Needs a look" (25 December
+// 2026): the sessions whose feedback the rules in
+// lib/domain/quality-exceptions.ts point at, then a random tenth of the rest.
+// A session already reviewed is off that list. "All sessions" is the list as
+// it was before. Nothing is recorded for a session that is not listed. A
+// coach's own view is unchanged.
 
 import { rememberDates } from "@/lib/workspace-index";
 import { useEffect, useMemo, useState } from "react";
@@ -17,9 +24,11 @@ import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { levelFor, scoreOf } from "@/lib/domain/feedback";
+import { redFlags, scoreOf } from "@/lib/domain/feedback";
+import { feedbackReasons, needsALook, reviewDone, sampleWeek } from "@/lib/domain/quality-exceptions";
 import { FeedbackScore, StudentFeedback, downloadCsv } from "./feedback-view";
 import { GroupId, groupLabel } from "./group-tag";
+import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
 
 type Row = Record<string, any>;
 
@@ -192,6 +201,8 @@ export function FeedbackReview() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [limit, setLimit] = useState(sessionsPage);
+  const [view, setView] = useState<LookView>("look");
+
 
   async function load() {
     setLoading(true);
@@ -235,6 +246,13 @@ export function FeedbackReview() {
 
   const sessions: Row[] = useMemo(() => data?.sessions || [], [data]);
   const responses: Row[] = useMemo(() => data?.responses || [], [data]);
+  // The sessions Coach Operations handled as a red flag (ids only). The
+  // server sends them only to someone who may read that on the feedback page;
+  // for the quality team and a coach the list is empty.
+  const handled = useMemo(() => new Set<string>(data?.handled || []), [data]);
+  // Worked out once per load from every session the page has, so a filter
+  // cannot make a shared-out review look like one handed over by itself.
+  const reasonsOf = useMemo(() => feedbackReasons(sessions as any, responses as any, handled), [sessions, responses, handled]);
   const bySession = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of responses) m.set(r.session_id, [...(m.get(r.session_id) || []), r]);
@@ -312,8 +330,15 @@ export function FeedbackReview() {
   if (!data) return <div className="dash-loading">{t("Loading…")}</div>;
 
   const pending = shown.filter((s) => s.status === "Pending").length;
-  // A red flag needs at least three answers (lib/domain/feedback.ts, 25 December 2026).
-  const flagged = shown.filter((s) => levelFor(scoreOfSession(s.id), (bySession.get(s.id) || []).length) === "flag").length;
+  // Counted by the one red-flag rule (redFlags() in lib/domain/feedback.ts,
+  // 25 December 2026), so it agrees with the feedback page: a session already
+  // handled as a flag still counts while it is below 3, even with too few answers.
+  const flagged = redFlags(shown as any, shownResponses as any, handled).flagged.length;
+  const looks = !data.coach && view === "look";
+  // A reviewed session is done; the sample is drawn once per session, by the
+  // week it started in.
+  const look = needsALook(shown as (Row & { id: string })[], reasonsOf, { weekOf: (s) => sampleWeek(s.starts_at), done: (s) => reviewDone(s as Row) });
+  const list: Row[] = looks ? look.listed : shown;
   const set = (k: string, v: any) => {
     setF({ ...f, [k]: v });
     setLimit(sessionsPage);
@@ -409,17 +434,18 @@ export function FeedbackReview() {
         <TabsContent value="sessions">
           <section className="fr-panel">
             <header>
-              <h3>{t("Sessions with feedback · {v0}", { v0: shown.length })}</h3>
+              <h3>{t("Sessions with feedback · {v0}", { v0: list.length })}</h3>
               <button
                 type="button"
                 className="small-btn"
                 onClick={() =>
                   downloadCsv(
                     "session-feedback",
-                    shown.map((s) => ({
+                    list.map((s) => ({
                       session: s.title, group: s.group_id, week: s.week, date: cairoParts(s.starts_at).day, time: cairoParts(s.starts_at).time,
                       coach: s.coach_name || "", responses: (bySession.get(s.id) || []).length, score: scoreOfSession(s.id) ?? "",
                       ...(data.coach ? {} : { reviewer: s.reviewer_name || "", review: s.status, note: s.note || "" }),
+                      ...(looks ? { needs_a_look: s.sample ? t("Sample") : (s.reasons as any[]).map((r) => reasonText(t, r)).join("; ") } : {}),
                     })),
                   )
                 }
@@ -427,7 +453,15 @@ export function FeedbackReview() {
                 <Download size={14} /> {t("Export CSV")}
               </button>
             </header>
-            {shown.length ? (
+            {!data.coach && (
+              <LookBar
+                view={view}
+                onView={(v) => { setView(v); setLimit(sessionsPage); }}
+                counts={look.counts}
+                unlisted={t("Sessions not listed here were not reviewed by a person; the system only left them out.")}
+              />
+            )}
+            {list.length ? (
               <div className="fr-table-wrap">
                 <table className="fr-table">
                   <thead>
@@ -444,17 +478,18 @@ export function FeedbackReview() {
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.slice(0, limit).map((s) => (
+                    {list.slice(0, limit).map((s) => (
                       <tr key={s.id}>
                         <td>
                           <strong>{s.title || t("Session")}</strong>
                           <small className="table-subline"><GroupId id={s.group_id} /></small>
+                          {looks && <ReasonPills reasons={s.reasons} sample={s.sample} />}
                         </td>
                         <td>{t("Week {v0}", { v0: s.week })}</td>
                         <td>{when(s.starts_at)}</td>
                         <td>{s.coach_name || "—"}</td>
                         <td><bdi dir="ltr">{(bySession.get(s.id) || []).length}</bdi></td>
-                        <td><FeedbackScore score={scoreOfSession(s.id)} responses={(bySession.get(s.id) || []).length} /></td>
+                        <td><FeedbackScore score={scoreOfSession(s.id)} responses={(bySession.get(s.id) || []).length} handledFlag={handled.has(s.id)} /></td>
                         {data.lead && <td>{s.reviewer_name || "—"}</td>}
                         {!data.coach && (
                           <td>
@@ -472,14 +507,20 @@ export function FeedbackReview() {
                     ))}
                   </tbody>
                 </table>
-                {shown.length > limit && (
+                {list.length > limit && (
                   <button type="button" className="small-btn ac-more" onClick={() => setLimit(limit + sessionsPage)}>
-                    {t("Show {v0} more", { v0: Math.min(sessionsPage, shown.length - limit) })} · {t("{v0} of {v1}", { v0: limit, v1: shown.length })}
+                    {t("Show {v0} more", { v0: Math.min(sessionsPage, list.length - limit) })} · {t("{v0} of {v1}", { v0: limit, v1: list.length })}
                   </button>
                 )}
               </div>
             ) : (
-              <p className="fr-empty">{sessions.length ? t("No session matches these filters.") : t("No session feedback to review yet.")}</p>
+              <p className="fr-empty">
+                {looks && shown.length
+                  ? t("Nothing in this selection needs a look. Switch to All sessions to see every one.")
+                  : sessions.length
+                    ? t("No session matches these filters.")
+                    : t("No session feedback to review yet.")}
+              </p>
             )}
           </section>
         </TabsContent>
@@ -553,7 +594,7 @@ export function FeedbackReview() {
                       <td><bdi dir="ltr">{r.satisfaction ?? "—"}</bdi></td>
                       <td><bdi dir="ltr">{r.clarity ?? "—"}</bdi></td>
                       <td><bdi dir="ltr">{r.usefulness ?? "—"}</bdi></td>
-                      <td><FeedbackScore score={r.score} responses={r.responses.length} /></td>
+                      <td><FeedbackScore score={r.score} responses={r.responses.length} handledFlag={by === "session" && handled.has(r.key)} /></td>
                     </tr>
                   ))}
                 </tbody>

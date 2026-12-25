@@ -1,5 +1,5 @@
 import { failure } from "@/lib/errors";
-import { actor, all, permit, rateLimit, refuseDemo } from "@/lib/server";
+import { actor, all, notRevoked, permit, rateLimit, refuseDemo } from "@/lib/server";
 import { portalFiguresByStudent, withTrackGraduates } from "@/lib/domain/portal-figures";
 import { proofKeySql } from "@/lib/domain/portal-review";
 
@@ -63,7 +63,10 @@ export async function GET() {
       all(`SELECT r.service_link_id,r.decision,r.reviewed_by,r.reviewed_at,l.student_id FROM service_link_reviews r JOIN service_links l ON l.id=r.service_link_id ${viaStudent("l")}`),
       all(`SELECT z.id,z.student_id,z.platform,z.status,z.value,z.currency,z.created_at,z.paid_on FROM gigs z ${viaStudent("z")}`),
       all(`SELECT e.student_id,e.status,e.recorder,e.qc_actor,e.stage_at,e.created_at FROM evidence e ${viaStudent("e")}`),
-      all(`SELECT f.session_id,f.satisfaction,f.clarity,f.usefulness,f.created_at FROM session_feedback f ${viaSession("f")}`),
+      // Answers by the same revoked-student rule as the feedback pages (25 December
+      // 2026). Only administrators open the dashboard and they see revoked
+      // students everywhere, so today this leaves nothing out.
+      all(`SELECT f.session_id,f.satisfaction,f.clarity,f.usefulness,f.created_at FROM session_feedback f ${viaSession("f")} AND ${notRevoked(u, "f.student_id")}`),
       all(`SELECT x.session_id,x.score,x.handled_by,x.handled_at FROM feedback_flags x ${viaSession("x")}`).catch(() => []),
       all(`SELECT k.session_id,k.item,k.done_by,k.done_at FROM session_checks k ${viaSession("k")}`),
       all(`SELECT id,platform,status,credits,pending_credits,coordinator_id FROM accounts WHERE ${real("id")}`),

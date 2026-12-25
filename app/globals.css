@@ -1480,6 +1480,11 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 .ac-more{align-self:center}
 .ac-note{margin:0;background:#f6f8fc;border-radius:8px;padding:8px 10px;font-size:14px;color:#2b3a55;white-space:pre-wrap;overflow-wrap:anywhere}
 .ac-problem:not(:disabled){color:#b0564e;border-color:#f1cdc7}
+/* "Needs a look" on the Attendance check and the Feedback review (app/quality-exceptions-view.tsx, 25 December 2026). */
+.qx-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.qx-bar>small{color:#52627b}
+.qx-reasons{display:flex;flex-wrap:wrap;gap:4px;margin-block-start:6px}
+.qx-reasons .cue{white-space:normal;min-height:22px;min-width:0;text-align:start}
 @media (max-width:640px){.fr-filters>*{max-width:none}.ac-nowrap{white-space:normal}}
 
 /* Feedback by student (app/feedback-view.tsx StudentFeedback; reused on the quality team's Students tab) */

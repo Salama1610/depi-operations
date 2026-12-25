@@ -5,15 +5,24 @@
 // who was marked present or absent and by whom, and marks the register Valid
 // or Has problems with a comment. The marks themselves are not changed here;
 // Coach Operations and Project Operations read the checks and act on them.
+//
+// The quality team starts from "Needs a look" (25 December 2026): the sessions
+// whose register the rules in lib/domain/quality-exceptions.ts point at, then
+// a random tenth of the rest. A register already checked Valid is off that
+// list. "All sessions" is the list as it was before. Nothing is recorded for a
+// session that is not listed.
 
 import { rememberDates } from "@/lib/workspace-index";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { attendanceReasons, checkDone, needsALook, sampleWeek } from "@/lib/domain/quality-exceptions";
+import { sessionEnd } from "@/lib/domain/session-time";
 import { GroupId, groupLabel } from "./group-tag";
+import { LookBar, ReasonPills, reasonText, type LookView } from "./quality-exceptions-view";
 
 type Row = Record<string, any>;
 
@@ -62,6 +71,9 @@ export function AttendanceCheck() {
   const [register, setRegister] = useState<Row[] | null>(null);
   const [registerError, setRegisterError] = useState("");
   const [note, setNote] = useState("");
+  const [view, setView] = useState<LookView>("look");
+  // When the list was loaded: the reasons are as of then.
+  const [loadedAt, setLoadedAt] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -71,6 +83,7 @@ export function AttendanceCheck() {
       const body = await res.json().catch(() => null);
       if (!res.ok || !body || body.error) throw new Error(body?.error || t("Request failed"));
       setData(body);
+      setLoadedAt(Date.now());
       setF((old) => old || blankOf(Boolean(body.checks)));
     } catch (e: any) {
       setError(t(e.message));
@@ -120,6 +133,9 @@ export function AttendanceCheck() {
   }
 
   const sessions: Row[] = data?.sessions || [];
+  // Worked out once per load, from every held session, so a filter does not
+  // hide the group's previous session that a register is compared with.
+  const reasonsOf = useMemo(() => attendanceReasons((data?.sessions || []) as any, loadedAt), [data, loadedAt]);
   const dateTag = ar ? "ar-EG-u-nu-latn" : "en-GB";
   const when = (iso: string) =>
     new Date(iso).toLocaleString(dateTag, { timeZone: "Africa/Cairo", weekday: "short", day: "numeric", month: "short", hour: "numeric", hour12: true, minute: "2-digit" });
@@ -172,6 +188,17 @@ export function AttendanceCheck() {
   const active = JSON.stringify(f) !== JSON.stringify(blank);
   const statusLabel = (status: string) => t(status);
   const unmarked = (s: Row) => Math.max(0, s.enrolled - s.marked);
+  // "Needs a look" is for the people who check; Coach Operations and Project
+  // Operations read every check, so their list stays as it was.
+  const looks = checks && view === "look";
+  // The sample is drawn once per session (by the week it started in) and only
+  // from sessions that have ended; a register checked Valid is done.
+  const look = needsALook(shown as (Row & { id: string })[], reasonsOf, {
+    weekOf: (s) => sampleWeek(s.starts_at),
+    done: (s) => checkDone(s as Row),
+    sampleable: (s) => sessionEnd(s as any) <= loadedAt,
+  });
+  const list: Row[] = looks ? look.listed : shown;
 
   return (
     <div className="fr">
@@ -244,19 +271,20 @@ export function AttendanceCheck() {
 
       <section className="fr-panel">
         <header>
-          <h3>{t("Held sessions · {v0}", { v0: shown.length })}</h3>
+          <h3>{t("Held sessions · {v0}", { v0: list.length })}</h3>
           <button
             type="button"
             className="small-btn"
-            disabled={!shown.length}
+            disabled={!list.length}
             onClick={() =>
               downloadCsv(
                 "attendance-check",
-                shown.map((s) => ({
+                list.map((s) => ({
                   session: s.title, group: s.group_id, track: s.track || "", provider: s.provider || "", week: s.week,
                   date: cairoParts(s.starts_at).day, time: clock(cairoParts(s.starts_at).time), coach: s.coach_name || "", coordinator: s.coordinator_name || "",
                   present: s.present, absent: s.absent, not_marked: unmarked(s), recorded_by: (s.recorded_by || []).join("; "),
                   check: checkOf(s), note: s.check_note || "", checked_by: s.checked_by_name || "", checked_at: s.checked_at ? when(s.checked_at) : "",
+                  ...(looks ? { needs_a_look: s.sample ? t("Sample") : (s.reasons as any[]).map((r) => reasonText(t, r)).join("; ") } : {}),
                 })),
               )
             }
@@ -264,7 +292,15 @@ export function AttendanceCheck() {
             <Download size={14} /> {t("Export CSV")}
           </button>
         </header>
-        {shown.length ? (
+        {checks && (
+          <LookBar
+            view={view}
+            onView={(v) => { setView(v); setLimit(page); }}
+            counts={look.counts}
+            unlisted={t("Sessions not listed here were not checked by a person; the system only left them out.")}
+          />
+        )}
+        {list.length ? (
           <>
             <div className="fr-table-wrap">
               <table className="fr-table">
@@ -282,11 +318,12 @@ export function AttendanceCheck() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.slice(0, limit).map((s) => (
+                  {list.slice(0, limit).map((s) => (
                     <tr key={s.id}>
                       <td>
                         <strong>{s.title || t("Session")}</strong>
                         <small className="table-subline"><GroupId id={s.group_id} /> · {t("Week {v0}", { v0: s.week })}</small>
+                        {looks && <ReasonPills reasons={s.reasons} sample={s.sample} />}
                       </td>
                       <td className="ac-nowrap">{when(s.starts_at)}</td>
                       <td>{s.coach_name || "—"}</td>
@@ -308,14 +345,20 @@ export function AttendanceCheck() {
                 </tbody>
               </table>
             </div>
-            {shown.length > limit && (
+            {list.length > limit && (
               <button type="button" className="small-btn ac-more" onClick={() => setLimit(limit + page)}>
-                {t("Show {v0} more", { v0: Math.min(page, shown.length - limit) })} · {t("{v0} of {v1}", { v0: limit, v1: shown.length })}
+                {t("Show {v0} more", { v0: Math.min(page, list.length - limit) })} · {t("{v0} of {v1}", { v0: limit, v1: list.length })}
               </button>
             )}
           </>
         ) : (
-          <p className="fr-empty">{sessions.length ? t("No session matches these filters.") : t("No held session to check yet.")}</p>
+          <p className="fr-empty">
+            {looks && shown.length
+              ? t("Nothing in this selection needs a look. Switch to All sessions to see every one.")
+              : sessions.length
+                ? t("No session matches these filters.")
+                : t("No held session to check yet.")}
+          </p>
         )}
       </section>
 

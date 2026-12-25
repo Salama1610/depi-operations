@@ -6,6 +6,7 @@ import {
   levelOf,
   minFlagResponses,
   openFlags,
+  redFlags,
   scoreOf,
   sessionSummaries,
   totals,
@@ -148,4 +149,38 @@ test("open flags are the red sessions nobody has handled, the longest-waiting fi
   // One student's low rating of S4 is not a flag, and nothing waits on it.
   const one = sessionSummaries(sessions, [...rows, response("S4", 1)]);
   assert.deepEqual(openFlags(one, new Set()), []);
+});
+
+test("one red-flag count for every screen: flags by the rule, handled ones kept while below 3, open ones oldest first", () => {
+  const more = [...flaggedRows, response("S4", 1), response("S4", 2), response("S4", 1)];
+  const none = redFlags(sessions, more, new Set());
+  assert.deepEqual(none.summaries, sessionSummaries(sessions, more), "the same summaries the screens show");
+  assert.deepEqual(none.flagged.map((s) => s.session_id), ["S4", "S2"]);
+  assert.deepEqual(none.open.map((s) => s.session_id), ["S2", "S4"]);
+  // S2 handled: still a flag, no longer open.
+  const some = redFlags(sessions, more, new Set(["S2"]));
+  assert.deepEqual(some.flagged.map((s) => s.session_id), ["S4", "S2"]);
+  assert.deepEqual(some.open.map((s) => s.session_id), ["S4"]);
+  assert.deepEqual(some.open, openFlags(some.summaries, new Set(["S2"])));
+});
+
+test("the red-flag count keeps a handled flag with too few answers, which the review page used to leave out", () => {
+  // S2 has two answers averaging 2.2: orange by the rule, but Coach Operations handled it as a flag earlier.
+  const counted = redFlags(sessions, rows, new Set(["S2"]));
+  assert.deepEqual(counted.flagged.map((s) => s.session_id), ["S2"]);
+  assert.deepEqual(counted.open, []);
+  assert.deepEqual(redFlags(sessions, rows, new Set()).flagged, [], "not handled: not a flag");
+  // Once later answers lift it to 3 or more, the handled record no longer lists it.
+  const lifted = [...rows, response("S2", 5), response("S2", 5)];
+  assert.deepEqual(redFlags(sessions, lifted, new Set(["S2"])).flagged, []);
+});
+
+test("the red-flag count scores each session in view on all its answers, whenever they were given", () => {
+  // The dashboard picks the sessions that started in the period and gives every answer;
+  // a session outside the period is not counted, whatever its answers say.
+  const more = [...flaggedRows, response("S4", 1), response("S4", 2), response("S4", 1)];
+  const inPeriod = sessions.filter((s) => s.starts_at >= "2026-10-09" && s.starts_at < "2026-10-16");
+  assert.deepEqual(redFlags(inPeriod, more, new Set()).flagged.map((s) => s.session_id), ["S2"]);
+  // Answers given to sessions that are not in view do not make them flags.
+  assert.deepEqual(redFlags([], more, new Set()).flagged, []);
 });

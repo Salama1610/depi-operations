@@ -66,7 +66,7 @@ export async function GET(req: Request) {
     const marks = `(SELECT count(*) FROM attendance a WHERE a.session_id=t.id AND a.status=? AND ${notRevoked(u, "a.student_id")})`;
     const [sessions, recorders] = await Promise.all([
       all(
-        `SELECT t.id,t.title,t.group_id,t.week,t.starts_at,t.duration_minutes,g.track,g.provider,
+        `SELECT t.id,t.title,t.group_id,t.week,t.starts_at,t.duration_minutes,t.ended_at,g.track,g.provider,
                 coalesce(t.coach_id,g.coach) coach_id,c.name coach_name,g.coordinator coordinator_id,o.name coordinator_name,
                 ${marks} present,${marks} absent,
                 (SELECT count(*) FROM students s WHERE s.group_id=t.group_id AND s.lifecycle IN ('Active','Paused') AND ${notRevoked(u, "s.id")}) enrolled,
@@ -77,15 +77,26 @@ export async function GET(req: Request) {
          WHERE ${held(u)} ORDER BY t.starts_at DESC`,
         "Present", "Absent", t,
       ),
+      // first_at: the earliest of the times its marks were last saved, which
+      // the "Needs a look" view reads to see whether the register was saved or
+      // changed more than a day after the session
+      // (lib/domain/quality-exceptions.ts, 25 December 2026). Saving a register
+      // saves every mark again, so it is not the time it was first taken.
       all(
-        `SELECT a.session_id,a.recorder,coalesce(r.name,a.recorder) name,count(*) n
+        `SELECT a.session_id,a.recorder,coalesce(r.name,a.recorder) name,count(*) n,min(a.updated_at) first_at
          FROM attendance a JOIN sessions t ON t.id=a.session_id JOIN groups g ON g.id=t.group_id LEFT JOIN users r ON r.id=a.recorder
          WHERE ${held(u)} GROUP BY a.session_id,a.recorder,r.name`,
         t,
       ),
     ]);
     const bySession = new Map<string, string[]>();
-    for (const r of recorders as any[]) bySession.set(r.session_id, [...(bySession.get(r.session_id) || []), String(r.name)]);
+    const firstMark = new Map<string, number>();
+    for (const r of recorders as any[]) {
+      bySession.set(r.session_id, [...(bySession.get(r.session_id) || []), String(r.name)]);
+      const at = r.first_at ? Date.parse(String(r.first_at)) : NaN;
+      const known = firstMark.get(r.session_id);
+      if (Number.isFinite(at) && (known === undefined || at < known)) firstMark.set(r.session_id, at);
+    }
     return Response.json(
       {
         sessions: sessions.map((s: any) => {
@@ -99,6 +110,7 @@ export async function GET(req: Request) {
             enrolled: Number(s.enrolled) || 0,
             coach_name: realName(s.coach_name),
             recorded_by: (bySession.get(s.id) || []).sort(),
+            first_marked_at: firstMark.has(s.id) ? new Date(firstMark.get(s.id)!).toISOString() : null,
           };
         }),
         ...role,

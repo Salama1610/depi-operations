@@ -3683,12 +3683,23 @@ test("session feedback goes at random to the quality team, who read the results 
       "INSERT INTO session_feedback(id,session_id,student_id,satisfaction,clarity,searched_gig,usefulness,liked,comments,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
       `SFB-FR-${i}`, "SES-FR-1", l.id, 5 - i, 4, i, 4, i ? null : "The examples", null, new Date().toISOString(),
     );
+  // Recorded as a handled red flag, so the page counts flags as the feedback page does (25 December 2026).
+  await dbExec(
+    "INSERT INTO feedback_flags(session_id,score,note,case_id,handled_by,handled_at) VALUES(?,?,?,?,?,?)",
+    "SES-FR-1", 2.5, "Handled before the three-answer rule", null, "staff-coach-ops", new Date().toISOString(),
+  );
 
   // The lead's first look gives every session with feedback to a member, evenly.
   current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
   const lead = await get();
   assert.equal(lead.error, undefined, lead.error);
   assert.ok(lead.lead);
+  // Which sessions Coach Operations handled as a flag is not for the quality team (app/api/feedback):
+  // only someone who reads handling on the feedback page gets the ids here.
+  assert.deepEqual(lead.handled, [], "the quality team is not told which sessions were handled as a flag");
+  current = { id: "owner", email: "owner@example.com" };
+  assert.ok((await get()).handled.includes("SES-FR-1"), "an administrator's page knows, so it counts flags as the feedback page does");
+  current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
   const withFeedback = (await dbRows("SELECT DISTINCT f.session_id FROM session_feedback f JOIN sessions t ON t.id=f.session_id WHERE t.group_id NOT LIKE 'DEMO-%'")).length;
   assert.equal(lead.sessions.length, withFeedback, "every session with feedback is given out");
   const load = await dbRows(
@@ -3712,6 +3723,7 @@ test("session feedback goes at random to the quality team, who read the results 
   current = { id: other, email: other + "@example.invalid" };
   const theirs = await get();
   assert.ok(theirs.sessions.every((s) => s.reviewer === other) && !theirs.sessions.some((s) => s.id === "SES-FR-1"));
+  assert.deepEqual(theirs.handled, [], "a member is not told either");
   assert.ok(theirs.responses.every((r) => "student_id" in r && "student_name" in r), "a member sees the students of their sessions too");
   assert.match((await send({ action: "review", session_id: "SES-FR-1", note: "x" })).error, /reviewer it was given to/);
   assert.match((await send({ action: "reassign", session_id: "SES-FR-1", reviewer: other })).error, /Quality Lead/);
@@ -3741,6 +3753,7 @@ test("session feedback goes at random to the quality team, who read the results 
   assert.ok(own.coach);
   assert.ok(own.sessions.some((s) => s.id === "SES-FR-1"), "the coach sees the session they led");
   assert.ok(own.sessions.every((s) => s.coach_id === coachUser.id), "and only their own");
+  assert.deepEqual(own.handled, [], "a coach is not told which of their sessions were handled as a flag");
   assert.ok(!/reviewer|"note"|student_id|student_name/.test(JSON.stringify(own)), "no reviewer, note or student: " + JSON.stringify(own).match(/.{40}(reviewer|"note"|student_id|student_name).{40}/)?.[0]);
   assert.match((await send({ action: "review", session_id: "SES-FR-1", note: "Mine" })).error, /role/, "a coach cannot change anything");
 
@@ -3780,6 +3793,7 @@ test("session feedback goes at random to the quality team, who read the results 
   current = { id: "coordinator", email: "staff-sara@example.invalid" };
   assert.match((await get()).error, /role/);
   current = { id: "owner", email: "owner@example.com" };
+  await dbExec("DELETE FROM feedback_flags WHERE session_id='SES-FR-1'");
   await dbExec("DELETE FROM feedback_reviews WHERE reviewer='staff-quality-2'");
   await dbExec("UPDATE users SET active=0 WHERE id='staff-quality-2'");
 });
@@ -5352,6 +5366,7 @@ test("the quality team checks each held session's attendance register, which Coa
 
   // A Quality Member sees held sessions only, with the counts and who recorded them.
   current = { id: "staff-quality", email: "staff-quality@example.invalid" };
+  const checksBefore = (await dbRow("SELECT count(*) n FROM attendance_checks")).n;
   const member = await get();
   assert.equal(member.error, undefined, member.error);
   assert.ok(member.checks && !member.lead);
@@ -5363,6 +5378,11 @@ test("the quality team checks each held session's attendance register, which Coa
   assert.ok(row.enrolled >= 3);
   assert.ok(row.recorded_by.length === 1 && row.recorded_by[0] !== "staff-coach", "the recorder is named");
   assert.equal(row.check_status, null);
+  // "Needs a look" (25 December 2026) reads when the earliest mark was saved and when the session
+  // ended; loading the list records no check for anything.
+  assert.ok(Math.abs(Date.parse(row.first_marked_at) - Date.now()) < 3600000, "the earliest mark's time is given");
+  assert.ok("ended_at" in row);
+  assert.equal((await dbRow("SELECT count(*) n FROM attendance_checks")).n, checksBefore, "nothing is written by looking");
   assert.ok(!member.sessions.some((s) => s.id === "SES-AC-2"), "a session that has not started is not checked yet");
   assert.ok(member.sessions.every((s) => !String(s.group_id).startsWith("DEMO-")));
 
