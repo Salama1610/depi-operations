@@ -36,6 +36,8 @@ import { PortalCoaches } from "./portal-coaches";
 import { BuyNext } from "./buy-next";
 import { Opportunities } from "./opportunities";
 import { Inbox } from "./inbox";
+import { AttendanceToggle, FilteredEmpty, GroupsEmpty, HomeContactButtons, SessionFigureButton, SortedGroups, StudentExtras, TaskFlags, WorkQueue } from "./people-ui";
+import { figureIsOn, figureTarget, listedTotals, primaryStep, servicesSummary, studentFilterOptions, taskIsLate } from "@/lib/domain/people-ui";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
 import { holdsPrivateAccess, PRIVATE_SITE } from "@/lib/private-version";
@@ -1264,7 +1266,8 @@ export default function Operations({ module: initialModule }: { module: string }
   const selectedStudent = selected
     ? students.find((s) => s.id === selected.id) || selected
     : null;
-  function studentRows(rows: Row[]) {
+  // `extras` draws a further line under a student (the Students page adds last contact and service links).
+  function studentRows(rows: Row[], extras?: (s: Row) => any) {
     return (
       <div className="student-list">
         {rows.map((s) => (
@@ -1294,6 +1297,7 @@ export default function Operations({ module: initialModule }: { module: string }
                   <> <span className="badge muted">{t(s.round_1)}</span></>
                 ) : null}
               </small>
+              {extras?.(s)}
             </span>
             <span className="student-next">
               <span>{s.next_task?.title || t("No next action")}</span>
@@ -1347,6 +1351,7 @@ export default function Operations({ module: initialModule }: { module: string }
               ) : (
                 <strong>{task.title}</strong>
               )}
+              <TaskFlags priority={task.priority} late={taskIsLate(task, new Date().toISOString())} />
               <button
                 className="text-link muted"
                 onClick={() =>
@@ -1812,7 +1817,8 @@ See you there!`,
   };
   const filterOpts =
     module === "students"
-      ? ["All", "At risk in my groups", "No contact this week", "Active", "At Risk", "Critical", "No Contact", "Graduated"]
+      ? // The same values in the same order; only the words people read changed (lib/domain/people-ui.ts).
+        [...studentFilterOptions]
       : module === "work"
         ? [
             "All",
@@ -2089,14 +2095,24 @@ See you there!`,
           ...(withContact ? [{ key: "overdue", label: "Overdue actions" }] : []),
         ],
       );
-    const heading = (
+    const pageHeading = (
       <div className="page-heading">
         <div>
           <div className="eyebrow">{t("YOUR DASHBOARD")}</div>
           <h1>{t(role === "project" ? "Programme today and this week" : role === "coachOps" ? "Coaching today and this week" : role === "supervisor" ? "Your team today and this week" : role === "coordinator" ? "Your groups today and this week" : role === "quality" ? "Your review work" : "Your sessions and students")}</h1>
           <p>{t("This week: {v0}", { v0: weekLabel })}</p>
         </div>
+        {/* Contact is the coordinators' weekly job, and it had no button on their own page: the people the
+            server lets log a contact (the same check as the dialog) get both ways to log it here (25 December 2026). */}
+        {may("contact") && <HomeContactButtons onContact={() => open("contact")} onGroup={() => open("group_contact", { channel: "WhatsApp", outcome: "Responded" })} />}
       </div>
+    );
+    // The title first, then what is waiting on this person: the list sat above the title until now.
+    const heading = (
+      <>
+        {pageHeading}
+        {inboxPanel}
+      </>
     );
     if (role === "coach") {
       const myGroups = new Set(groups.filter((g) => g.coach === user.id || groupCoaches.some((c) => c.group_id === g.id && c.user_id === user.id && c.status === "Active")).map((g) => g.id));
@@ -2247,8 +2263,9 @@ See you there!`,
           {panel(
             t("Next actions"),
             taskRows([...mineOverdue, ...mineToday].slice(0, 5)),
-            <a href="/work" className="text-link">
-              {t("View all")}{" "}<ChevronRight size={16} />
+            // Opens My work in the page, not a reload; the arrow points the way the text reads.
+            <a href="/work" className="text-link" onClick={(event) => goTo("work", event)}>
+              {t("View all")}{" "}{dir === "rtl" ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
             </a>,
           )}
         </>
@@ -2356,7 +2373,7 @@ See you there!`,
   const content: any = useMemo(() => {
   let content: any;
   if (module === "home" && dashboardRole) {
-    content = <>{inboxPanel}{roleDashboard(dashboardRole)}</>;
+    content = roleDashboard(dashboardRole);
   } else if (module === "home") {
     const stats = [
       {
@@ -2641,24 +2658,47 @@ See you there!`,
     // groups that they can reach through a client account or a coach role stay in the list for the work but are shown apart.
     const ownGroupIds = dashboardRole === "coordinator" ? groupsHeldBy(groups, user.id, ["coordinator"]) : dashboardRole === "supervisor" ? groupsHeldBy(groups, user.id, ["supervisor"]) : new Set<string>();
     const ownRows = ownGroupIds.size ? rows.filter((s) => ownGroupIds.has(s.group_id)) : rows;
+    // The split behind the note under the filters (25 December 2026): how many are listed, how many are the person's own and
+    // how many belong to other groups. The number in the panel heading is still the person's own students, as it always was.
+    const total = listedTotals(rows.length, ownRows.length);
     content = (
       <>
         <div className="filter-row">
           {providerPick}
           {serviceSubmissionStatus.length > 0 && (
             <>
-              <Pick label={t("Services uploaded")} value={studentServices.uploaded} onChange={(uploaded) => setStudentServices({ ...studentServices, uploaded })} options={[{ value: "All", label: t("Any number") }, { value: "0", label: t("None") }, "1", "2", "3+"]} />
-              <Pick label={t("Services approved")} value={studentServices.approved} onChange={(approved) => setStudentServices({ ...studentServices, approved })} options={[{ value: "All", label: t("Any number") }, { value: "0", label: t("None") }, "1", "2", "3+"]} />
+              <Pick label={t("Service links submitted")} value={studentServices.uploaded} onChange={(uploaded) => setStudentServices({ ...studentServices, uploaded })} options={[{ value: "All", label: t("Any number") }, { value: "0", label: t("None") }, "1", "2", "3+"]} />
+              <Pick label={t("Service links approved")} value={studentServices.approved} onChange={(approved) => setStudentServices({ ...studentServices, approved })} options={[{ value: "All", label: t("Any number") }, { value: "0", label: t("None") }, "1", "2", "3+"]} />
               <Pick label={t("Sent back by quality")} value={studentServices.rejected} onChange={(rejected) => setStudentServices({ ...studentServices, rejected })} options={[{ value: "All", label: t("Either") }, { value: "Yes", label: t("Has a link to correct") }, { value: "No", label: t("Nothing to correct") }]} />
             </>
           )}
         </div>
-        {ownRows.length < rows.length && (
-          <p className="table-subline">{t("{v0} students of other groups are listed too, reached through your client accounts or coach roles. They are not counted as your students.", { v0: rows.length - ownRows.length })}</p>
+        {total.others > 0 && (
+          <p className="table-subline">{t("{v0} listed: {v1} are your students and {v2} are students of other groups, shown because you reach them through your client accounts or coach roles.", { v0: total.listed, v1: total.own, v2: total.others })}</p>
         )}
         {panel(
           t("Student directory"),
-          paginate(rows, studentRows),
+          rows.length ? (
+            paginate(rows, (pageRows) =>
+              studentRows(pageRows, (s) => (
+                <StudentExtras lastContact={s.last_contact} services={serviceSubmissionStatus.length ? servicesSummary(servicesOf.get(s.id)) : null} day={fmt} />
+              )),
+            )
+          ) : students.length ? (
+            <FilteredEmpty
+              title={t("No student matches these filters")}
+              text={t("Clear the search or a filter to see more students.")}
+              clearLabel={t("Clear filters")}
+              onClear={() => {
+                setSearch("");
+                setFilter("All");
+                setProviderFilter("All");
+                setStudentServices({ uploaded: "All", approved: "All", rejected: "All" });
+              }}
+            />
+          ) : (
+            <FilteredEmpty filtered={false} title={t("There are no students in your workspace yet")} />
+          ),
           <span className="count">{ownRows.length}</span>,
         )}
       </>
@@ -2704,48 +2744,113 @@ See you there!`,
           (c: Row) => c.student_id === t.student_id && c.status !== "Closed",
         ),
       );
+    // The queue tabs, a My actions / Everyone switch and the list are app/people-ui.tsx (25 December 2026).
+    // It opens on Everyone, as the page always did; the switch keeps the person's own actions.
     content = (
-      <>
-        <div className="queue-tabs">
-          {["All", "Overdue", "Due Today", "No Contact"].map((q) => (
-            <button
-              className={filter === q ? "active" : ""}
-              key={q}
-              onClick={() => setFilter(q)}
-            >
-              {t(q)}
-              <span>
-                {q === "All"
-                  ? openTasks.length
-                  : q === "Overdue"
-                    ? overdue.length
-                    : q === "Due Today"
-                      ? dueToday.length
-                      : noContact.length}
-              </span>
-            </button>
-          ))}
-        </div>
-        {panel(
-          filter === "All" ? t("Open actions") : t(filter),
-          paginate(
-            rows.sort((a, b) => a.due.localeCompare(b.due)),
-            taskRows,
-          ),
-        )}
-      </>
+      <WorkQueue
+        rows={rows}
+        open={openTasks}
+        userId={user.id}
+        filter={filter}
+        onFilter={setFilter}
+        everyone={{ all: openTasks.length, overdue: overdue.length, dueToday: dueToday.length, noContact: noContact.length }}
+        noContactIds={new Set(noContact.map((s) => String(s.id)))}
+        nowIso={nowIso}
+        searching={searchQuery.trim() !== ""}
+        render={(shown) => paginate([...shown].sort((a, b) => a.due.localeCompare(b.due)), taskRows)}
+        onClear={() => {
+          setFilter("All");
+          setSearch("");
+        }}
+      />
     );
   } else if (module === "groups") {
+    // The cards come from app/people-ui.tsx, which adds the sort and the empty block (25 December 2026).
     content = (
-      <>
-      <div className="filter-row">{providerPick}</div>
-      <div className="group-grid">
-        {groups.filter(qMatch).filter((g) => inProvider(g.id)).map((g) => {
+      <SortedGroups
+        groups={groups.filter(qMatch).filter((g) => inProvider(g.id))}
+        before={providerPick}
+        measure={(g) => {
+          const ss = students.filter((s) => s.group_id === g.id);
+          return { critical: ss.filter((s) => s.risk.status === "Critical").length, students: ss.length };
+        }}
+        empty={
+          <GroupsEmpty
+            hasGroups={groups.length > 0}
+            onClear={() => {
+              setSearch("");
+              setProviderFilter("All");
+            }}
+          />
+        }
+        render={(g) => {
           const ss = students.filter((s) => s.group_id === g.id);
           const cc = ss.filter((s) => s.risk.status === "Critical").length;
           // The group's job profile: the one most of its students are enrolled on.
           const profiles = ss.reduce((out: Row, s) => (s.job_profile ? ((out[s.job_profile] = (out[s.job_profile] || 0) + 1), out) : out), {} as Row);
           const jobProfile = Object.entries(profiles).sort((a: any, b: any) => b[1] - a[1])[0]?.[0];
+          // The changes people make now and then sit behind one Manage button, each with the same
+          // check it had as a button on the card; the links people use every day stay in view
+          // (25 December 2026).
+          const peopleGroup = t("People");
+          const manage: RowAction[] = [
+            ...(can(user.roles, ["Project Operations", "Operations Systems / Admin"]) || (can(user.roles, ["Team Supervisor"]) && g.supervisor === user.id)
+              ? [
+                  {
+                    key: "coordinator",
+                    group: peopleGroup,
+                    label: t("Change coordinator"),
+                    onClick: () => open("bulk_group_owner", { group_ids: [g.id], owner_type: "Coordinator", owner: g.coordinator }),
+                  },
+                ]
+              : []),
+            ...(can(user.roles, ["Coach Operations"]) && g.status !== "Archived"
+              ? [
+                  {
+                    key: "coach",
+                    group: peopleGroup,
+                    label: t("Change coach"),
+                    onClick: () =>
+                      open("group_coach", {
+                        group_ids: [g.id],
+                        owner_type: "Coach",
+                        owner: g.coach && g.coach !== "system-unassigned-coach" ? g.coach : "",
+                        from: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }),
+                      }),
+                  },
+                ]
+              : []),
+            ...(can(user.roles, ["Coach Operations"]) && g.status !== "Archived" && g.coach && g.coach !== "system-unassigned-coach"
+              ? [
+                  {
+                    key: "remove-coach",
+                    group: peopleGroup,
+                    label: t("Remove coach"),
+                    onClick: () =>
+                      open("group_coach_remove", {
+                        group_ids: [g.id],
+                        owner_type: "Coach",
+                        remove: true,
+                        coach_name: g.coach_name,
+                        from: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }),
+                      }),
+                  },
+                ]
+              : []),
+            ...(can(user.roles, ["Project Operations", "Operations Systems / Admin"]) || g.coordinator === user.id || g.supervisor === user.id
+              ? [
+                  {
+                    key: "whatsapp",
+                    group: t("Links"),
+                    label: g.whatsapp_link ? t("Change WhatsApp link") : t("Add WhatsApp group link"),
+                    onClick: () => open("group_whatsapp", { id: g.id, whatsapp_link: g.whatsapp_link || "" }),
+                  },
+                ]
+              : []),
+            ...(can(user.roles, ["Operations Systems / Admin"])
+              ? [{ key: "gate", group: t("Administration"), label: t("Weekly gate"), onClick: () => open("group_gate", { group_id: g.id, week: g.week }) }]
+              : []),
+          ];
           return (
             <section className="panel group-card" key={g.id}>
               <div className="group-top">
@@ -2790,52 +2895,6 @@ See you there!`,
                 </span>
               </div>
               <div className="detail-actions">
-                {(can(user.roles, ["Project Operations", "Operations Systems / Admin"]) ||
-                  (can(user.roles, ["Team Supervisor"]) && g.supervisor === user.id)) && (
-                  <button
-                    className="small-btn"
-                    onClick={() =>
-                      open("bulk_group_owner", {
-                        group_ids: [g.id],
-                        owner_type: "Coordinator",
-                        owner: g.coordinator,
-                      })
-                    }
-                  >
-                    {t("Change coordinator")}
-                  </button>
-                )}
-                {can(user.roles, ["Coach Operations"]) && g.status !== "Archived" && (
-                  <button
-                    className="small-btn"
-                    onClick={() =>
-                      open("group_coach", {
-                        group_ids: [g.id],
-                        owner_type: "Coach",
-                        owner: g.coach && g.coach !== "system-unassigned-coach" ? g.coach : "",
-                        from: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }),
-                      })
-                    }
-                  >
-                    {t("Change coach")}
-                  </button>
-                )}
-                {can(user.roles, ["Coach Operations"]) && g.status !== "Archived" && g.coach && g.coach !== "system-unassigned-coach" && (
-                  <button
-                    className="small-btn"
-                    onClick={() =>
-                      open("group_coach_remove", {
-                        group_ids: [g.id],
-                        owner_type: "Coach",
-                        remove: true,
-                        coach_name: g.coach_name,
-                        from: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }),
-                      })
-                    }
-                  >
-                    {t("Remove coach")}
-                  </button>
-                )}
                 {g.session_link && (
                   <a className="small-btn" href={safeHref(g.session_link)} target="_blank" rel="noreferrer">
                     <ExternalLink size={14} /> {t("Session link")}
@@ -2846,11 +2905,7 @@ See you there!`,
                     <MessageCircle size={14} /> {t("WhatsApp group")}
                   </a>
                 )}
-                {(can(user.roles, ["Project Operations", "Operations Systems / Admin"]) || g.coordinator === user.id || g.supervisor === user.id) && (
-                  <button className="small-btn" onClick={() => open("group_whatsapp", { id: g.id, whatsapp_link: g.whatsapp_link || "" })}>
-                    {g.whatsapp_link ? t("Change WhatsApp link") : t("Add WhatsApp group link")}
-                  </button>
-                )}
+                <RowActions actions={manage} label={t("Manage")} />
                 <button
                   className="group-link"
                   onClick={() => {
@@ -2863,22 +2918,11 @@ See you there!`,
                 >
                   {t("Open student group")}{" "}<ArrowRight size={16} />
                 </button>
-                {can(user.roles, ["Operations Systems / Admin"]) && (
-                  <button
-                    className="small-btn"
-                    onClick={() =>
-                      open("group_gate", { group_id: g.id, week: g.week })
-                    }
-                  >
-                    {t("Weekly gate")}
-                  </button>
-                )}
               </div>
             </section>
           );
-        })}
-      </div>
-      </>
+        }}
+      />
     );
   } else if (module === "sessions") {
     const activeSessions = sessions.filter((s) => s.status !== "Cancelled");
@@ -2943,8 +2987,10 @@ See you there!`,
       .filter((x) => insightFilters.coach === "All" || x.coach_id === insightFilters.coach)
       .filter((x) => inRange(x.starts_at));
     const coachesSeen = Array.from(new Set(sessions.map((x) => x.coach_id).filter(Boolean))) as string[];
+    // The provider chosen on the Schedule also narrows the registers, so the control is here too (25 December 2026).
     const insightFilterRow = (
       <div className="filter-row">
+        {providerPick}
         <Pick label={t("Group")} value={insightFilters.group} onChange={(group) => setInsightFilters({ ...insightFilters, group })} options={[{ value: "All", label: t("Every group") }, ...groups.map((g) => ({ value: g.id, label: groupLabel(g.id, t) }))]} />
         <Pick label={t("Coach")} value={insightFilters.coach} onChange={(coach) => setInsightFilters({ ...insightFilters, coach })} options={[{ value: "All", label: t("Every coach") }, ...coachesSeen.map((id) => ({ value: id, label: owner(id) }))]} />
         <label className="field date-filter">{t("From")}<input type="date" value={insightFilters.from} onChange={(e) => setInsightFilters({ ...insightFilters, from: e.target.value })} /></label>
@@ -3073,6 +3119,10 @@ See you there!`,
     // Payment calculations are Coach Operations' (and the administrators').
     const paysPeople = can(user.roles, ["Coach Operations", "Operations Systems / Admin"]);
     const egp = (v: number) => "EGP " + Math.round(v).toLocaleString("en-US");
+    // Who marks a session done once it has started, so its feedback opens at once.
+    const marksDone = (r: Row) =>
+      r.status !== "Cancelled" &&
+      (can(user.roles, ["Coach Operations", "Project Operations", "Operations Systems / Admin"]) || sessionGroupOf(r)?.coordinator === user.id || r.coordinator_id === user.id);
 
     content = (
       <Tabs value={sessionTab} onValueChange={setSessionTab}>
@@ -3084,52 +3134,70 @@ See you there!`,
           {paysPeople && <TabsTrigger value="pay">{t("Sessions held")}</TabsTrigger>}
         </TabsList>
         <TabsContent value="schedule">
+        {/* The figures count every week, not the week below. Four are buttons: three filter the week shown (on top of
+            the other filters, so a figure can read more than the schedule then lists) and Missing attendance opens the
+            Attendance tab. A figure with no filter of its own stays plain. Same numbers as before (25 December 2026). */}
         <div className="mini-stats session-stats">
-          <span>
-            <strong>
-              {
-                activeSessions.filter(
-                  (session) =>
-                    (session.session_day ||
-                      programDay(new Date(session.starts_at))) === programDay(),
-                ).length
+          {(() => {
+            const view = { filter, week: sessionWeek, day: sessionFilters.day };
+            const todayName = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "Africa/Cairo" }).format(new Date());
+            const allWeeks = t("all weeks");
+            const press = (figure: "today" | "unconfirmed" | "attendance" | "cancelled") => () => {
+              const to = figureTarget(figure, view, todayName);
+              if ("tab" in to) setSessionTab(to.tab);
+              else {
+                setFilter(to.view.filter);
+                setSessionWeek(to.view.week);
+                setSessionFilters({ ...sessionFilters, day: to.view.day });
               }
-            </strong>
-            {t("Sessions today")}
-          </span>
-          <span>
-            <strong>
-              {sessions.filter((session) => session.status === "Scheduled").length}
-            </strong>
-            {t("Unconfirmed coaches")}
-          </span>
-          <span>
-            <strong>{missingAttendance.length}</strong>
-            {t("Missing attendance")}
-          </span>
-          <span>
-            <strong>
-              {sessions.filter((session) => session.status === "Cancelled").length}
-            </strong>
-            {t("Cancelled sessions")}
-          </span>
-          <span>
-            <strong>
-              {
-                evidence.filter(
-                  (item) =>
-                    item.status === "Coordinator L1" &&
-                    Date.now() - Date.parse(item.stage_at) > 24 * 3600000,
-                ).length
-              }
-            </strong>
-            {t("Coordinator checks >24h")}
-          </span>
-          <span>
-            <strong>{coverageGaps.length}</strong>
-            {t("Coverage gaps")}
-          </span>
+            };
+            return (
+              <>
+                <SessionFigureButton
+                  value={
+                    activeSessions.filter(
+                      (session) =>
+                        (session.session_day ||
+                          programDay(new Date(session.starts_at))) === programDay(),
+                    ).length
+                  }
+                  label={t("Sessions today")}
+                  title={t("Today's sessions that are not cancelled. Pressing it shows today and keeps your other filters, the status filter included.")}
+                  pressed={figureIsOn("today", view, todayName)}
+                  onPress={press("today")}
+                />
+                <SessionFigureButton
+                  value={sessions.filter((session) => session.status === "Scheduled").length}
+                  label={t("Unconfirmed coaches")}
+                  scope={allWeeks}
+                  pressed={figureIsOn("unconfirmed", view, todayName)}
+                  onPress={press("unconfirmed")}
+                />
+                <SessionFigureButton value={missingAttendance.length} label={t("Missing attendance")} scope={allWeeks} onPress={press("attendance")} />
+                <SessionFigureButton
+                  value={sessions.filter((session) => session.status === "Cancelled").length}
+                  label={t("Cancelled sessions")}
+                  scope={allWeeks}
+                  pressed={figureIsOn("cancelled", view, todayName)}
+                  onPress={press("cancelled")}
+                />
+                <SessionFigureButton
+                  value={
+                    evidence.filter(
+                      (item) =>
+                        item.status === "Coordinator L1" &&
+                        Date.now() - Date.parse(item.stage_at) > 24 * 3600000,
+                    ).length
+                  }
+                  label={t("Coordinator checks >24h")}
+                  scope={allWeeks}
+                />
+                <SessionFigureButton value={coverageGaps.length} label={t("Coverage gaps")} />
+              </>
+            );
+          })()}
         </div>
+        <p className="footnote">{t("Pressing a figure filters the week shown and keeps your other filters.")}</p>
         <div className="filter-row">
           <div className="week-nav" role="group" aria-label={t("Week")}>
             <button type="button" className="small-btn" onClick={() => setSessionWeek(sessionWeek - 1)} aria-label={t("Previous week")}>
@@ -3165,6 +3233,9 @@ See you there!`,
           generic(
             sessionRows,
         [
+          // Week and duration sit under the time, and the group under the session's name, so the
+          // table has fewer columns and the buttons stay on screen (25 December 2026). The time
+          // reads in the page's language; it was always English ("5:00 PM" on the Arabic page).
           {
             key: "starts_at",
             label: t("Date & time"),
@@ -3172,12 +3243,13 @@ See you there!`,
               <>
                 <strong>{fmt(r.starts_at)}</strong>
                 <small className="block">
-                  {new Date(r.starts_at).toLocaleTimeString("en", {
+                  {new Date(r.starts_at).toLocaleTimeString(locale === "ar" ? "ar-EG-u-nu-latn" : "en", {
                     hour: "numeric", hour12: true,
                     minute: "2-digit",
                     timeZone: "Africa/Cairo",
                   })}
                 </small>
+                <small className="table-subline">{t("Week {v0}", { v0: r.week })} · {t("{v0} min", { v0: r.duration_minutes || 180 })}</small>
               </>
             ),
           },
@@ -3186,15 +3258,20 @@ See you there!`,
             label: t("Session"),
             render: (r) =>
               takesAttendance(r) ? (
-                <button className="text-link session-open" onClick={() => openAttendance(r)} title={t("Take attendance")}>
-                  <strong>{sessionName(r.title)}</strong>
-                  <small className="table-subline">{t("Attendance: {v0}/{v1}", { v0: marksOf(r.id).length, v1: rosterOf(r).length })}</small>
-                </button>
+                <>
+                  <button className="text-link session-open" onClick={() => openAttendance(r)} title={t("Take attendance")}>
+                    <strong>{sessionName(r.title)}</strong>
+                    <small className="table-subline">{t("Attendance: {v0}/{v1}", { v0: marksOf(r.id).length, v1: rosterOf(r).length })}</small>
+                  </button>
+                  <small className="table-subline"><GroupId id={r.group_id} /></small>
+                </>
               ) : (
-                <strong>{sessionName(r.title)}</strong>
+                <>
+                  <strong>{sessionName(r.title)}</strong>
+                  <small className="table-subline"><GroupId id={r.group_id} /></small>
+                </>
               ),
           },
-          { key: "group_id", label: t("Group"), render: (r: Row) => <GroupId id={r.group_id} /> },
           // Supervisors and the leaders follow up with the coordinator directly.
           ...(can(user.roles, ["Team Supervisor", "Project Operations", "Coach Operations", "Operations Systems / Admin", "Higher Board"])
             ? [
@@ -3250,25 +3327,22 @@ See you there!`,
               );
             },
           },
-          { key: "week", label: t("Week") },
+          // The status and the two answers (coordinator, coach) are one column; "Marked done" moved here from the buttons.
           {
-            key: "duration_minutes",
-            label: t("Duration"),
-            render: (r) => t("{v0} min", { v0: r.duration_minutes || 180 }),
-          },
-          statusCol,
-          {
-            key: "confirmations",
-            label: t("Responses"),
-            render: (r) =>
-              r.status === "Cancelled" ? (
-                "—"
-              ) : (
-                <span className="confirm-pills">
-                  {answer(t("Coordinator"), r.coordinator_confirmed_at, r.coordinator_unavailable)}
-                  {answer(t("Coach"), r.coach_confirmed_at, r.coach_unavailable)}
-                </span>
-              ),
+            key: "status",
+            label: t("Status"),
+            render: (r) => (
+              <>
+                <Badge value={r.status} />
+                {r.ended_at && marksDone(r) && <small className="table-subline">{t("Marked done {v0}", { v0: fmt(r.ended_at) })}</small>}
+                {r.status !== "Cancelled" && (
+                  <span className="confirm-pills">
+                    {answer(t("Coordinator"), r.coordinator_confirmed_at, r.coordinator_unavailable)}
+                    {answer(t("Coach"), r.coach_confirmed_at, r.coach_unavailable)}
+                  </span>
+                )}
+              </>
+            ),
           },
           {
             key: "checklist",
@@ -3354,93 +3428,69 @@ See you there!`,
             },
           },
         ],
-            (r) => (
-          <div className="detail-actions">
-            {canAttend(r) && (
-              <button
-                className="small-btn"
-                disabled={busy}
-                title={
-                  answersAsCoordinator(r) && !r.coordinator_confirmed_at
+            (r) => {
+              // One button in front, the step this person is on: confirm before the session, take
+              // attendance once it has started, write feedback after it. Every other action is still
+              // here, behind "More", in the order of the session's life (25 December 2026).
+              const asCoordinator = answersAsCoordinator(r) && !r.coordinator_confirmed_at;
+              const reply = t("Your answer");
+              const session = t("This session");
+              const plan = t("Change the schedule");
+              // While a save is running the steps that save, and Unavailable, are switched off, as their buttons were.
+              const steps: RowAction[] = [];
+              if (canAttend(r))
+                steps.push({
+                  key: "confirm",
+                  group: reply,
+                  icon: <Check size={14} />,
+                  disabled: busy,
+                  label: asCoordinator ? t("Confirm · then message the group") : t("Attending"),
+                  title: asCoordinator
                     ? t("Recorded in the app. You then get a ready message to paste in the group's WhatsApp.")
-                    : t("Recorded in the app for the coordinator and Coach Operations. Nobody is messaged.")
-                }
-                onClick={async () => {
-                  const asCoordinator = answersAsCoordinator(r) && !r.coordinator_confirmed_at;
-                  if ((await quick("session_confirm", { id: r.id })) && asCoordinator) setGroupMessage(confirmMessage(r));
-                }}
-              >
-                {answersAsCoordinator(r) && !r.coordinator_confirmed_at ? t("Confirm · then message the group") : t("Attending")}
-              </button>
-            )}
-            {confirmLater(r)}
-            {/* The coordinator can send the group its confirmation again. */}
-            {answersAsCoordinator(r) && r.status === "Confirmed" && Date.parse(r.starts_at) > Date.now() && (
-              <button className="small-btn" onClick={() => setGroupMessage(confirmMessage(r))}>
-                <MessageCircle size={14} /> {t("Message the group")}
-              </button>
-            )}
-            {canDecline(r) && (
-              <button
-                className="small-btn"
-                disabled={busy}
-                onClick={() => open("session_unavailable", r)}
-              >
-                {t("Unavailable")}
-              </button>
-            )}
-            {["Scheduled", "Confirmed"].includes(r.status) &&
-              plansSession(r) && (
-                <>
-                  {can(user.roles, ["Coach Operations", "Operations Systems / Admin"]) && (
-                    <button
-                      className="small-btn"
-                      onClick={() => open("session_reschedule", r)}
-                    >
-                      {t("Reschedule")}
+                    : t("Recorded in the app for the coordinator and Coach Operations. Nobody is messaged."),
+                  onClick: async () => {
+                    if ((await quick("session_confirm", { id: r.id })) && asCoordinator) setGroupMessage(confirmMessage(r));
+                  },
+                });
+              // The coordinator can send the group its confirmation again.
+              if (answersAsCoordinator(r) && r.status === "Confirmed" && Date.parse(r.starts_at) > Date.now())
+                steps.push({ key: "message", group: reply, icon: <MessageCircle size={14} />, label: t("Message the group"), onClick: () => setGroupMessage(confirmMessage(r)) });
+              if (canDecline(r)) steps.push({ key: "unavailable", group: reply, label: t("Unavailable"), disabled: busy, onClick: () => open("session_unavailable", r) });
+              if (takesAttendance(r)) steps.push({ key: "attendance", group: session, label: t("Take attendance"), onClick: () => openAttendance(r) });
+              if (r.status !== "Cancelled" && sessionEnded(r as any) && (sessionGroupOf(r)?.coordinator === user.id || r.coordinator_id === user.id || myNotes.has(r.id)))
+                steps.push({
+                  key: "feedback",
+                  group: session,
+                  icon: <MessageSquareText size={14} />,
+                  label: myNotes.has(r.id) ? t("Edit your feedback") : t("Write feedback"),
+                  onClick: () => open("session_note", { id: r.id, title: r.title, group_id: r.group_id, starts_at: r.starts_at, comments: myNotes.get(r.id)?.comments || "", written: myNotes.has(r.id) }),
+                });
+              if (marksDone(r)) {
+                if (r.ended_at)
+                  steps.push({ key: "undo-done", group: session, label: t("Undo marking the session done"), disabled: busy, onClick: () => quick("session_done", { id: r.id, undo: true }) });
+                else if (Date.parse(r.starts_at) <= Date.now() && Date.parse(r.starts_at) + Number(r.duration_minutes || 180) * 60000 > Date.now())
+                  steps.push({ key: "done", group: session, icon: <Check size={14} />, label: t("Mark session done"), title: t("Ends the session now so students can give their feedback straight away."), disabled: busy, onClick: () => quick("session_done", { id: r.id }) });
+              }
+              if (can(user.roles, ["Coach Operations", "Operations Systems / Admin"]) && r.status !== "Cancelled")
+                steps.push({ key: "coach", group: session, label: Date.parse(r.starts_at) > Date.now() ? t("Change coach") : t("Who held it"), onClick: () => open("session_coach", { ...r, mode: "existing", coach_id: "" }) });
+              if (["Scheduled", "Confirmed"].includes(r.status) && plansSession(r)) {
+                if (can(user.roles, ["Coach Operations", "Operations Systems / Admin"])) steps.push({ key: "reschedule", group: plan, label: t("Reschedule"), onClick: () => open("session_reschedule", r) });
+                steps.push({ key: "cancel", group: plan, label: t("Cancel"), onClick: () => open("session_cancel", r) });
+              }
+              const first = steps.find((x) => x.key === primaryStep(steps.map((y) => y.key)));
+              const later: RowAction[] = steps.filter((x) => x !== first);
+              return (
+                <div className="detail-actions">
+                  {first && (
+                    <button type="button" className="small-btn step-primary" disabled={first.disabled} title={first.title} onClick={first.onClick}>
+                      {first.icon} {first.label}
                     </button>
                   )}
-                  <button
-                    className="small-btn"
-                    onClick={() => open("session_cancel", r)}
-                  >
-                    {t("Cancel")}
-                  </button>
-                </>
-              )}
-            {takesAttendance(r) && (
-              <button className="small-btn" onClick={() => openAttendance(r)}>
-                {t("Attendance")}
-              </button>
-            )}
-            {/* The coordinator marks a session done once it has started, so its feedback opens at once. */}
-            {r.status !== "Cancelled" &&
-              (can(user.roles, ["Coach Operations", "Project Operations", "Operations Systems / Admin"]) || sessionGroupOf(r)?.coordinator === user.id || r.coordinator_id === user.id) &&
-              (r.ended_at ? (
-                <span className="session-done">
-                  <Check size={13} /> {t("Marked done {v0}", { v0: fmt(r.ended_at) })}
-                  <button className="student-link-btn" disabled={busy} onClick={() => quick("session_done", { id: r.id, undo: true })}>{t("Undo")}</button>
-                </span>
-              ) : (
-                Date.parse(r.starts_at) <= Date.now() &&
-                Date.parse(r.starts_at) + Number(r.duration_minutes || 180) * 60000 > Date.now() && (
-                  <button className="small-btn" disabled={busy} title={t("Ends the session now so students can give their feedback straight away.")} onClick={() => quick("session_done", { id: r.id })}>
-                    <Check size={14} /> {t("Mark session done")}
-                  </button>
-                )
-              ))}
-            {r.status !== "Cancelled" && sessionEnded(r as any) && (sessionGroupOf(r)?.coordinator === user.id || r.coordinator_id === user.id || myNotes.has(r.id)) && (
-              <button className="small-btn" onClick={() => open("session_note", { id: r.id, title: r.title, group_id: r.group_id, starts_at: r.starts_at, comments: myNotes.get(r.id)?.comments || "", written: myNotes.has(r.id) })}>
-                <MessageSquareText size={14} /> {myNotes.has(r.id) ? t("Edit your feedback") : t("Write feedback")}
-              </button>
-            )}
-            {can(user.roles, ["Coach Operations", "Operations Systems / Admin"]) && r.status !== "Cancelled" && (
-              <button className="small-btn" onClick={() => open("session_coach", { ...r, mode: "existing", coach_id: "" })}>
-                {Date.parse(r.starts_at) > Date.now() ? t("Change coach") : t("Who held it")}
-              </button>
-            )}
-          </div>
-            ),
+                  <RowActions actions={later} label={t("More")} />
+                  {confirmLater(r)}
+                </div>
+              );
+            },
           ),
         )}
         </TabsContent>
@@ -3499,7 +3549,9 @@ See you there!`,
           <TabsContent value="notes">
             {(() => {
               const shown = sessionNotes.filter(qMatch).filter((n) => inProvider(n.group_id));
-              return panel(
+              return (<>
+                <div className="filter-row">{providerPick}</div>
+                {panel(
                 t("Coordinators' feedback"),
                 shown.length
                   ? paginate(shown, (pageRows) => generic(pageRows, [
@@ -3510,7 +3562,7 @@ See you there!`,
                       { key: "comments", label: t("Comment"), render: (n) => <span className="session-note" dir="auto">{n.comments}</span> },
                     ]), [sessionNotesPage, setSessionNotesPage])
                   : <Empty title={t("No coordinator feedback to show")} />,
-              );
+              )}</>);
             })()}
           </TabsContent>
         )}
@@ -7291,10 +7343,7 @@ See you there!`,
                           {roster.map((s: Row) => (
                             <div className="attendance-row" key={s.id}>
                               <span><strong>{s.name}</strong><small>{s.id}</small></span>
-                              <span className="attendance-toggle">
-                                <button type="button" className={marks[s.id] === "Present" ? "is-on present" : ""} onClick={() => mark(s.id, "Present")}>{t("Present")}</button>
-                                <button type="button" className={marks[s.id] === "Absent" ? "is-on absent" : ""} onClick={() => mark(s.id, "Absent")}>{t("Absent")}</button>
-                              </span>
+                              <AttendanceToggle name={s.name} value={marks[s.id]} onChange={(status) => mark(s.id, status)} />
                             </div>
                           ))}
                         </div>

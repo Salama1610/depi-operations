@@ -315,6 +315,10 @@ export function CoachAvailability() {
                           className={"ca-heat-cell" + (on ? " is-on" : "")}
                           style={{ ["--ca-level" as any]: n / most }}
                           title={t("{v0} free coaches on {v1} at {v2}", { v0: n, v1: t(dayNames[d]), v2: hour(h) })}
+                          // The cell's number alone said nothing to a screen reader; the sentence of its tooltip is its name,
+                          // and it says whether the filter is already on this hour (25 December 2026).
+                          aria-label={t("{v0} free coaches on {v1} at {v2}", { v0: n, v1: t(dayNames[d]), v2: hour(h) })}
+                          aria-pressed={on}
                           onClick={() => setF((x) => ({ ...x, days: [d], from: h, to: h + 1, match: "all" }))}
                         >
                           <bdi dir="ltr">{n || ""}</bdi>

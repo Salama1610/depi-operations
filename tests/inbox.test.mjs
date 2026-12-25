@@ -271,14 +271,16 @@ const nav = { goTo: () => {}, search: () => {}, student: () => {}, bell: () => {
 const render = (data, locale = "en") =>
   renderToStaticMarkup(React.createElement(LocaleProvider, { locale }, React.createElement(Inbox, { data, nav })));
 
-test("the panel shows the first ten, a count per level and Show all", () => {
+// 25 December 2026: the panel opens with five rows, so Home has room for the rest of the page.
+test("the panel shows the first five, a count per level and Show all", () => {
   const tasks = Array.from({ length: 12 }, (_, i) => task("T" + String(i + 1).padStart(2, "0"), { priority: i < 2 ? "Urgent" : "Normal" }));
   const html = render({ user: coordinator, tasks, students, groups: [] });
   assert.match(html, /Needs attention/);
   assert.match(html, /Act now: 2/);
   assert.match(html, /No warning: 10/);
   assert.match(html, /Show all \(12\)/);
-  assert.equal((html.match(/class="student-row"/g) || []).length, 11, "ten rows and the Show all line");
+  assert.equal((html.match(/class="student-row"/g) || []).length, 6, "five rows and the Show all line");
+  assert.doesNotMatch(html, /Call T06/, "the sixth waits behind Show all");
   assert.doesNotMatch(html, /Call T12/, "the twelfth waits behind Show all");
   assert.match(html, /Student One/);
 });

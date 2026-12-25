@@ -22,7 +22,8 @@ function Share({ pct }: { pct: number }) {
   );
 }
 
-export function GraduatesByGroup() {
+/** `startOpen` is whether the table opens expanded. It starts closed everywhere (25 December 2026): the table is a second job on the page. */
+export function GraduatesByGroup({ startOpen = false }: { startOpen?: boolean }) {
   const t = useT();
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
@@ -76,7 +77,7 @@ export function GraduatesByGroup() {
   }
 
   return (
-    <details className="panel portal-gap" open>
+    <details className="panel portal-gap" open={startOpen}>
       <summary>{t(data?.coach_only ? "Graduates per group" : "Graduates per person and group")}</summary>
       {!data ? (
         <small>{t("Loading…")}</small>

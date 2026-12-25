@@ -875,6 +875,37 @@ input:focus-visible {
 .attendance-toggle button.is-on.present{background:#e7f6f0;color:#32856f;font-weight:600}
 .attendance-toggle button.is-on.absent{background:#fdeeea;color:#b26054;font-weight:600}
 
+/* next: ui-people (25 December 2026). My day and People: the owner on every task row at every width, the
+   My actions / Everyone switch, priority words, session figures that are buttons, the one step in front of a
+   session row, the attendance toggle's state word, the extra line on a student row and the empty states.
+   Colours that carry words are #5b677d or darker on white, so they pass 4.5 to 1. */
+.task-row .task-owner{display:block;font-size:12px;color:#5b677d}
+.task-flags{display:inline-flex;flex-wrap:wrap;gap:6px;margin-inline-start:8px;vertical-align:middle}
+.task-flags .badge{font-size:12px}
+.people-scope{display:inline-flex;margin-bottom:14px;border:1px solid #d3dbe9;border-radius:8px;background:#fff;overflow:hidden}
+.people-scope button{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;font-size:13px;font-weight:500;color:#44546f;background:transparent;border:0}
+.people-scope button+button{border-inline-start:1px solid #d3dbe9}
+.people-scope button span{padding:0 6px;border-radius:4px;background:#e9eef7;font-size:12px;color:#44546f}
+.people-scope button[aria-pressed="true"]{background:#315ce8;color:#fff}
+.people-scope button[aria-pressed="true"] span{background:#ffffff;color:#244ac8}
+.people-scope button:hover:not([aria-pressed="true"]){background:#f4f6ff}
+.mini-stats.session-stats>span,.mini-stats.session-stats .people-figure{color:#5b677d}
+.mini-stats .people-figure{display:block;text-align:start;font:inherit;font-size:12px;background:none;border:1px solid transparent;border-inline-start:3px solid transparent;border-radius:7px;padding:6px 10px;margin:-7px 0;min-width:0}
+.mini-stats .people-figure:hover{background:#f4f6ff}
+.mini-stats .people-figure[aria-pressed="true"]{border-color:#8ba5f5;border-inline-start-color:#315ce8;background:#edf1ff;color:#244ac8}
+.people-figure-scope{display:block;font-size:12px;color:#5b677d;margin-top:2px}
+.small-btn.step-primary{background:#315ce8;border-color:#315ce8;color:#fff;font-weight:600}
+.small-btn.step-primary:hover{background:#244ac8;border-color:#244ac8;color:#fff}
+.attendance-control{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+.attendance-state{color:#5b677d;font-size:12px}
+.attendance-toggle button.is-on.present{color:#1f6b57}
+.attendance-toggle button.is-on.absent{color:#9a4f45}
+.student-extra{display:block;margin-top:4px;font-size:12px;color:#5b677d}
+.student-extra-warn{color:#9a4f45;font-weight:600}
+.people-empty{padding:44px 24px}
+.people-empty .small-btn{margin-top:4px}
+.page-heading .home-actions{margin:0}
+
 /* Session feedback: the student's form and the staff summary. */
 .feedback-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .feedback-head small{color:#8a98ad}
