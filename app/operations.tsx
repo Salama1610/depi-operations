@@ -34,6 +34,7 @@ import { CoachGigs, CoachGigsNotice } from "./coach-gigs";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { Opportunities } from "./opportunities";
+import { Inbox } from "./inbox";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
 import { contactShares, type ContactShares } from "@/lib/domain/weekly-contact";
@@ -2320,6 +2321,24 @@ See you there!`,
       options={[{ value: "All", label: t("Every provider") }, ...providers.map((v) => ({ value: v, label: v }))]}
     />
   );
+  // "Needs attention" at the top of Home for every role (25 December 2026,
+  // app/inbox.tsx): each row opens where it is handled, as Home's own links do.
+  const inboxPanel = (
+    <Inbox
+      data={d}
+      bellOpen={notifications}
+      nav={{
+        goTo: (id) => goTo(id),
+        search: setSearch,
+        student: (id) => setSelected(students.find((s) => s.id === id) || null),
+        bell: () => setNotifications(true),
+        feedback: () => {
+          setSessionTab("feedback");
+          goTo("sessions");
+        },
+      }}
+    />
+  );
   // The page under any open form. Typing in a form, marking a register or
   // opening and closing a dialog changes only the form, and nothing here reads
   // it, so the page is not worked out and drawn again for each of them: at the
@@ -2329,7 +2348,7 @@ See you there!`,
   const content: any = useMemo(() => {
   let content: any;
   if (module === "home" && dashboardRole) {
-    content = roleDashboard(dashboardRole);
+    content = <>{inboxPanel}{roleDashboard(dashboardRole)}</>;
   } else if (module === "home") {
     const stats = [
       {
@@ -2367,6 +2386,7 @@ See you there!`,
     ];
     content = (
       <>
+        {inboxPanel}
         {/* Sessions students rated below 3 of 5, until someone handles each one. */}
         {can(user.roles, ["Coach Operations"]) && (
           <FeedbackAlertCard
