@@ -134,7 +134,14 @@ export async function startPostgresTestDatabase({ applyMigrations = true, transp
       await caller?.end().catch(() => {});
       await wire.end().catch(() => {});
       await server.stop().catch(() => {});
-      fs.rmSync(databaseDir, { recursive: true, force: true });
+      // On Windows the stopped server keeps its files locked for a moment, and
+      // removing them at once fails with EPERM. Retry, and if the folder still
+      // will not go, leave it: a leftover temp folder is not a failed test.
+      try {
+        fs.rmSync(databaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      } catch (error) {
+        if (!["EPERM", "EBUSY", "ENOTEMPTY"].includes(error?.code)) throw error;
+      }
     },
   };
 }
