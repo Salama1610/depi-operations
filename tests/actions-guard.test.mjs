@@ -252,6 +252,8 @@ const SWEEP = "Only the people who keep the accounts can run this.";
 //   body runs it for real; here nothing is planned but the audit row is still written.
 // - demo_refresh: resets every DEMO- record (by design for administrators),
 //   one statement at a time and with no audit row at all.
+//   Since the inbox slice it also writes this-week contact rows for the demo
+//   students it marks as contacted (DEMO- records only), so the table list has contacts.
 // - evidence_qc_assign, service_qc_assign: with no reviewer named, hand out
 //   the whole open queue. A pure administrator passes the Quality Lead gate.
 // - policy_check: the full policy run (tasks, cases, notices), then the
@@ -293,7 +295,7 @@ const golden = {
   // FINDING: writes for an administrator with an empty body (by design: the demo reset).
   demo_refresh: {
     coordinator: [400, "Only a demo account or an administrator can refresh the demo.", []],
-    admin: [200, null, ["account_credit_ledger", "accounts", "attendance", "groups", "service_links", "service_submissions", "session_checks", "session_feedback", "sessions", "students", "tasks", "users"]],
+    admin: [200, null, ["account_credit_ledger", "accounts", "attendance", "contacts", "groups", "service_links", "service_submissions", "session_checks", "session_feedback", "sessions", "students", "tasks", "users"]],
   },
   engagement: { coordinator: [400, ROLE, []], admin: [400, "Student and override reason are required.", []] },
   evidence: { coordinator: [400, RETIRED, []], admin: [400, RETIRED, []] },
