@@ -11,6 +11,7 @@ import {
   statusLevel,
   statusLevels,
   taskPriorities,
+  taskPriority,
 } from "../lib/domain/levels.ts";
 
 const levels = ["ok", "watch", "act", "none"];
@@ -66,6 +67,14 @@ test("task priority is one list, and the older Critical still reads as urgent", 
   assert.equal(statusLevel("High", "taskPriority"), "watch");
   assert.equal(statusLevel("Urgent", "taskPriority"), "act");
   assert.equal(statusLevel("Critical", "taskPriority"), "act");
+});
+
+test("the priority a task is stored with: nothing is Normal, Critical is Urgent, any other word is refused", () => {
+  for (const nothing of [undefined, null, ""]) assert.equal(taskPriority(nothing), "Normal", String(nothing));
+  for (const priority of taskPriorities) assert.equal(taskPriority(priority), priority);
+  assert.equal(taskPriority("Critical"), "Urgent");
+  for (const refused of ["urgent", "HIGH", " High", "Whenever", "P1", "Low", "Critical ", 5, true, {}, ["High"]])
+    assert.equal(taskPriority(refused), null, JSON.stringify(refused));
 });
 
 // ---- The status pill, before and after ------------------------------------
@@ -126,9 +135,14 @@ const changes = {
   "Does not work": ["neutral", "red"],
 };
 
+// The kinds added for the Program screens. They are compared with the Program
+// screens' own old rule further down, not with the Operations rule above.
+const programKinds = ["applicationStatus", "groupStatus", "certificateStatus", "outcomeStatus", "withdrawalDecision", "readiness", "reportFormat"];
+
 test("the status pill keeps every colour except the ones listed", () => {
   const values = new Set(otherBadgeText);
-  for (const [kind, table] of Object.entries(statusLevels)) if (kind !== "feedback") for (const value of Object.keys(table)) values.add(value);
+  for (const [kind, table] of Object.entries(statusLevels))
+    if (kind !== "feedback" && !programKinds.includes(kind)) for (const value of Object.keys(table)) values.add(value);
   const found = {};
   for (const value of values) {
     const before = oldColour(value);
@@ -144,6 +158,71 @@ test("the status pill keeps every colour except the ones listed", () => {
 test("text that is not a status was grey and stays grey", () => {
   for (const value of otherBadgeText) assert.equal(oldColour(value), "neutral", `${value} was grey and stays grey`);
   for (const value of otherBadgeText) assert.equal(newColour(value), "neutral", value);
+});
+
+// ---- The Program screens' status pill, before and after ---------------------
+//
+// app/program-flow.tsx had a Badge of its own until 25 December 2026, with this
+// rule, word for word: three lists of English words looked for anywhere inside
+// the value.
+const oldProgramColour = (value) =>
+  /Block|Ineligible|Needs|Withdrawn|Archived|Approval missing/.test(value)
+    ? "red"
+    : /Warn|Wait|Pending|Submitted|Reported/.test(value)
+      ? "amber"
+      : /Pass|Eligible|Admitted|Complete|Issued|Verified|Active|Closed/.test(value)
+        ? "green"
+        : "neutral";
+
+// Every value the Program screens give their Badge, by where it comes from.
+const programBadgeText = {
+  "applications.status": ["Submitted", "Screening", "Waitlisted", "Eligible", "Ineligible", "Admitted"],
+  "groups.status": ["Active", "Closed", "Archived"],
+  "sessions.status": ["Scheduled", "Confirmed", "Completed", "Cancelled"],
+  "certificates.status": ["Issued"],
+  "post_program_outcomes.status": ["Reported", "Verified", "Follow-up due", "Closed"],
+  "withdrawal_decisions.decision": ["Approved", "Declined"],
+  "launch readiness": ["Pass", "Warn", "Block"],
+  "report_definitions.status": ["Draft", "Active", "Superseded", "Approval missing"],
+};
+
+// The colours that change, and why. Everything else the Program screens show
+// keeps the colour it had.
+const programChanges = {
+  Active: ["green", "neutral"], // the ordinary state is grey everywhere else: a student, a group, a report format
+  Closed: ["green", "neutral"], // a closed group or outcome is finished, not good news (as a closed case is grey)
+  Archived: ["red", "neutral"], // a retired group is read-only, nothing to act on (as a retired account is grey)
+  Verified: ["green", "neutral"], // a verified outcome reads as a verified case does
+  Approved: ["neutral", "green"], // the Ministry's decision: Approved is green on every other screen
+  Declined: ["neutral", "red"], // the same idea as Rejected, which is red on every other screen
+};
+
+test("every word the Program screens show is named in the table", () => {
+  const named = new Set(Object.values(statusLevels).flatMap((table) => Object.keys(table)));
+  for (const [where, words] of Object.entries(programBadgeText))
+    for (const word of words) assert.ok(named.has(word), `${where}: ${word} is not in the table`);
+});
+
+test("the Program screens' pill keeps every colour except the ones listed", () => {
+  const found = {};
+  for (const word of Object.values(programBadgeText).flat()) {
+    const before = oldProgramColour(word);
+    const after = newColour(word);
+    if (before !== after) found[word] = [before, after];
+  }
+  assert.deepEqual(Object.fromEntries(Object.entries(found).sort()), Object.fromEntries(Object.entries(programChanges).sort()));
+});
+
+test("the Program words that read the same as an Operations word have the same level", () => {
+  assert.equal(statusLevel("Waitlisted"), "watch", "waiting, as a case that is Waiting");
+  assert.equal(statusLevel("Submitted"), "watch", "as a service link or a piece of proof that is Submitted");
+  assert.equal(statusLevel("Completed"), "ok", "as a session that is Completed on the Operations screens");
+  assert.equal(statusLevel("Approved"), statusLevel("Approved", "serviceLinkReview"));
+  assert.equal(statusLevel("Declined"), statusLevel("Rejected"));
+  assert.equal(statusLevel("Block"), statusLevel("Blocked", "accountStatus"));
+  assert.equal(statusLevel("Active"), statusLevel("Active", "lifecycle"));
+  assert.equal(statusLevel("Verified"), statusLevel("Verified", "caseStatus"));
+  assert.equal(statusLevel("Superseded"), statusLevel("Superseded", "policyStatus"));
 });
 
 // ---- Percentages ----------------------------------------------------------
@@ -196,6 +275,13 @@ test("the status pill takes its colour from the table, not from words inside the
   assert.ok(!operations.includes("Graduat|Complete"), "the old word-matching rule is gone");
 });
 
+test("the Program screens' pill takes its colour from the table too, with the same classes as the Operations pill", () => {
+  const program = source("app/program-flow.tsx");
+  assert.ok(program.includes('"badge " + badgeColour[statusLevel(value)]'), "the same classes as the Operations pill");
+  assert.ok(!/\/Block\||\/Warn\||\/Pass\|/.test(program), "the old word-matching rule is gone");
+  assert.ok(!/"red"|"amber"|"green"/.test(program), "no colour is picked by hand");
+});
+
 test("percentages take their colour from the one pair of cut-offs", () => {
   assert.ok(source("app/operations.tsx").includes("const rateTone = (pct: number | null) => cueTone[percentLevel(pct)];"));
   const today = source("app/today.tsx");
@@ -206,9 +292,30 @@ test("percentages take their colour from the one pair of cut-offs", () => {
   assert.ok(!/>= (50|60|80|90) \? "(good|warn)"/.test(dashboard), "no cut-off written into a tile");
 });
 
+test("Data accuracy has one pair of cut-offs, 95 and 85, on the coordinator's card and in the supervisor's table", () => {
+  const today = source("app/today.tsx");
+  assert.equal(today.match(/const accuracyCutoffs = \{ good: 95, fair: 85 \};/g)?.length, 1, "named once");
+  assert.ok(today.includes('<Kpi label={t("Data accuracy")} value={k.accuracy} good={accuracyCutoffs.good} fair={accuracyCutoffs.fair} />'));
+  assert.ok(today.includes("i === 3 ? tone(v, accuracyCutoffs.good, accuracyCutoffs.fair) : tone(v)"));
+  assert.ok(today.includes("[k.sameDay, k.reviews48, k.contact, k.accuracy].map("), "the fourth figure of the table is Data accuracy");
+  assert.ok(!/good=\{95\}|fair=\{85\}/.test(today), "no second copy of the numbers");
+  // What the table showed before: 90% was green there (80 and 60) and amber on the card (95 and 85).
+  assert.equal(badgeColour[percentLevel(90)], "green");
+  assert.equal(badgeColour[percentLevel(90, { ok: 95, watch: 85 })], "amber");
+});
+
 test("both forms that create a task offer the same three priorities", () => {
   assert.ok(source("app/program-flow.tsx").includes('select("priority", "Priority", [...taskPriorities])'));
   const taskForm = source("app/operations.tsx").match(/choice\("priority", t\("Priority"\), \[([^\]]*)\]/);
   assert.ok(taskForm, "the task form's priority list");
   assert.deepEqual(taskForm[1].match(/"[^"]+"/g).map((word) => word.slice(1, -1)), [...taskPriorities]);
+});
+
+test("the bulk-task action, the single-task action and the tasks import all take the priority from that one rule", () => {
+  assert.ok(source("app/api/program/route.ts").includes("taskPriority(x.priority)"));
+  assert.ok(source("app/api/operations/route.ts").includes("const priority = taskPriority(x.priority);"));
+  // The tasks import hands each row to the single-task action (tests/loose.test.mjs runs one through it).
+  // No second list of the three words in either route.
+  for (const file of ["app/api/program/route.ts", "app/api/operations/route.ts"])
+    assert.ok(!/"Normal"\s*,\s*"High"/.test(source(file)), file);
 });

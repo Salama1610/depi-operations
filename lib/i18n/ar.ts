@@ -3396,4 +3396,6 @@ export const ar: Record<string, string> = {
   "A session that at least {v0} students rated, below 3 out of 5 on average. It stays open until Coach Operations records what was done.": "جلسة قيّمها {v0} طلاب على الأقل بمتوسط أقل من 3 من 5. تبقى مفتوحة حتى يسجّل فريق عمليات المدربين ما تم اتخاذه.",
   "Only a session rated below 3 out of 5 by at least three students is a flag to handle.": "الإنذار يخص فقط الجلسات التي قيّمها ثلاثة طلاب على الأقل بأقل من 3 من 5.",
   "Choose a priority: Normal, High or Urgent.": "اختر الأولوية: عادي أو مرتفع أو عاجل.",
+// next: loose
+  "Too many reset requests. Wait a while and try again.": "طلبات إعادة تعيين كثيرة. انتظر قليلاً ثم حاول مرة أخرى.",
 };
