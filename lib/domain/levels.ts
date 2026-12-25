@@ -371,3 +371,26 @@ export const kpiTone: Record<Level, "good" | "warn" | "bad" | undefined> = {
   act: "bad",
   none: undefined,
 };
+
+/**
+ * The levels of the buy-next panel at the top of Client accounts
+ * (lib/domain/buy-next.ts, 25 December 2026). These are not statuses stored
+ * on a record, so they sit apart from the table above and the pill does not
+ * read them.
+ */
+export const buyNextLevels = {
+  // Someone has to place the order, or give the student a place first.
+  buy: "act",
+  "needs-place": "act",
+  // An order or a portal decision is on its way: nothing to do yet.
+  waiting: "none",
+  // A place is there, but something has to be settled before an order is
+  // right: no approved service on it, marked in use with no order recorded,
+  // or the account needs a top-up (25 December 2026, after review).
+  check: "watch",
+  // An open order nobody has moved for days.
+  stuck: "act",
+  // No credit left, so the next order cannot be paid; or less than one usual order.
+  "no-credit": "act",
+  "low-credit": "watch",
+} as const satisfies Record<string, Level>;
