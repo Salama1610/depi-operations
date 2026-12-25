@@ -1,10 +1,10 @@
 // The money screens' wording and counts (25 December 2026, wave 3 UI): what a
-// button that spends, refunds or moves accounts says, the charge a refund or a
-// cancelled order gives back, what an account in the pool needs next, and the
-// counts the bulk confirmations state. Pure: it reads the lists the page
-// already holds and changes nothing. Every number here mirrors the rule the
-// server applies (app/api/operations/route.ts); where the page cannot know the
-// number, the wording says so instead of guessing.
+// button that spends, refunds or moves accounts says, the charge a refund
+// gives back, what an account in the pool needs next, the counts the bulk
+// confirmations state, and the request bodies they send. Pure: it reads the
+// lists the page already holds and changes nothing. Every number here mirrors
+// the rule the server applies (app/api/operations/route.ts); where the page
+// cannot know the number, the wording says so instead of guessing.
 
 type Row = Record<string, any>;
 
@@ -36,20 +36,49 @@ export function refundFor(gig: Row, ledger: Row[], accounts: Row[]) {
   return { amount, account, now, after: amount !== null && now !== null ? cents(now + amount) : null };
 }
 
+// A cancelled order gives back what was charged for it, not its price: the
+// server charged at most the credit the account held, and nothing for an
+// order priced before charging began (orderCreditJobs). The page cannot be
+// sure it holds every credit change of an order, so the cancel wording names
+// no number (25 December 2026, review of the money screens).
+
 /**
- * The price a cancellation gives back to the account: the service's current
- * order (its latest that is not finished with a POH, as account_service_status
- * picks it), when it has a price and is not cancelled already. Null when
- * nothing goes back.
+ * The pickers' "nothing yet" choice. The list under a picker cannot highlight
+ * an item whose value is empty, so "No price yet" and "No order yet" could not
+ * be reached with the keyboard; they carry this value instead, and it is
+ * turned back into "" before anything is sent.
  */
-export function cancelReturn(orders: Row[], accountId: unknown, studentId: unknown) {
-  const current = orders
-    .filter((o) => o.account_id === accountId && o.student_id === studentId && o.status !== "Proof Uploaded")
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-  if (!current || current.status === "Cancelled") return null;
-  const price = current.amount === null || current.amount === undefined || current.amount === "" ? 0 : Number(current.amount);
-  return Number.isFinite(price) && price > 0 ? cents(price) : null;
-}
+export const NONE = "none";
+export const toPick = (v: unknown) => (v === "" || v === null || v === undefined ? NONE : String(v));
+export const fromPick = (v: string) => (v === NONE ? "" : v);
+
+// What the money screens send, kept here so a test notices if one changes:
+// a dropped `preview: true` would add accounts instead of counting them.
+/** account_repeat_purchases: the preview counts and writes nothing; the run adds the accounts. */
+export const repeatPurchasesBody = (preview: boolean): Row => (preview ? { preview: true } : {});
+/** account_link_sweep: the whole catch-up, nothing to choose. */
+export const linkSweepBody = (): Row => ({});
+/** service_qc_assign with no student: the whole queue, shared out. */
+export const shareOutBody = (): Row => ({});
+/** account_order_cost: the price picked, as the same string the old select sent ("" clears it). */
+export const orderCostBody = (row: Row, choice: string): Row => ({ account_id: row.id, student_id: row.student_id, amount: fromPick(choice) });
+/** account_service_status from its dialog (the POH or a cancellation): only the fields the server reads. */
+export const serviceStatusBody = (form: Row): Row => ({
+  account_id: form.account_id,
+  student_id: form.student_id,
+  status: form.status,
+  note: form.note ?? "",
+  proof_id: form.proof_id ?? "",
+});
+/**
+ * What the action dialog sends. The dialog's form carries a default for every
+ * kind of record (owner, due date, channel…), and the server writes the request
+ * into the audit row, so the service-status dialog sends only its own fields.
+ */
+export const dialogBody = (action: string, form: Row): Row => (action === "account_service_status" ? serviceStatusBody(form) : form);
+
+/** A request the server had already done answers `replayed` and nothing else: say that, not "0 accounts". */
+const already: LabelSpec = { key: "This was already done: it was not run a second time." };
 
 /** What an account in the pool needs next, from what the row already shows. */
 export type Need = "attention" | "no-credit" | "no-coordinator";
@@ -103,8 +132,24 @@ export function repeatPreviewLines(plan: Row): LabelSpec[] {
   return lines;
 }
 
+/** What the repeat purchases added, from the run's answer, for the message after it. */
+export function repeatRunLines(result: Row): LabelSpec[] {
+  if (result?.replayed) return [already];
+  const lines: LabelSpec[] = [
+    { key: "{v0} accounts added to {v1} students for repeat purchases", values: { v0: Number(result.linked) || 0, v1: Number(result.students) || 0 } },
+  ];
+  if (Number(result.refused) > 0)
+    lines.push({ key: "{v0} could not be added: the account or the service changed while it ran.", values: { v0: Number(result.refused) } });
+  return lines;
+}
+
+/** The share-out's message: the server answers with no count, so the message names none. */
+export const shareOutLines = (result: Row): LabelSpec[] =>
+  result?.replayed ? [already] : [{ key: "The waiting students without a reviewer were shared out among the reviewers." }];
+
 /** What the link sweep did, from its answer, for the message after it runs. */
 export function linkSweepLines(result: Row): LabelSpec[] {
+  if (result?.replayed) return [already];
   const lines: LabelSpec[] = [
     {
       key: "{v0} accounts linked. {v1} students had an approved service without an account. {v2} tasks opened for rejected links.",
@@ -129,7 +174,7 @@ const blockedStates = ["Blocked", "Access Issue", "Funding Block"];
 export function moneySubmitLabel(
   action: string | undefined,
   form: Row,
-  ctx: { modal?: Row | null; accounts?: Row[]; ledger?: Row[]; orders?: Row[]; nameOf?: (id: string) => string },
+  ctx: { modal?: Row | null; accounts?: Row[]; ledger?: Row[]; nameOf?: (id: string) => string },
 ): (LabelSpec & { signed?: string }) | null {
   const accounts = ctx.accounts || [];
   const amount = Number(form.amount);
@@ -150,7 +195,7 @@ export function moneySubmitLabel(
     }
     case "account_status": {
       const from = ctx.modal?.status;
-      if (!form.status || form.status === from) return { key: "Change the state" };
+      if (!form.status || form.status === from) return { key: "Change account status" };
       if (form.status === "Retired") return { key: "Retire the account" };
       if (form.status === "Available" && blockedStates.includes(from)) return { key: "Unblock the account" };
       return { key: "Move the account to {v0}", values: { v0: String(form.status) }, translate: ["v0"] };
@@ -169,9 +214,8 @@ export function moneySubmitLabel(
     }
     case "account_service_status": {
       if (form.status === "Proof Uploaded") return { key: "Mark the POH uploaded (finishes the order)" };
-      if (form.status !== "Cancelled") return null;
-      const back = cancelReturn(ctx.orders || [], form.account_id, form.student_id);
-      return back !== null ? { key: "Cancel the order and return {v0}", values: { v0: usd(back) } } : { key: "Cancel the order" };
+      // What was charged goes back, which can be less than the price, or nothing: no number (see above).
+      return form.status === "Cancelled" ? { key: "Cancel the order and return what was charged for it" } : null;
     }
     default:
       return null;
@@ -183,6 +227,10 @@ export const moneyLabelKeys = [
   "{v0} accounts would be added to {v1} students: {v2} on Kafeel and {v3} on Nafezly.",
   "Nothing to add now: no student short of three accounts can take one of the places left.",
   "{v0} students short of three accounts get none: there are not enough places that fit all of theirs.",
+  "This was already done: it was not run a second time.",
+  "{v0} accounts added to {v1} students for repeat purchases",
+  "{v0} could not be added: the account or the service changed while it ran.",
+  "The waiting students without a reviewer were shared out among the reviewers.",
   "{v0} accounts linked. {v1} students had an approved service without an account. {v2} tasks opened for rejected links.",
   "No free account on {v0}: add one.",
   "{v0} services wait for an account on the other marketplace.",
@@ -194,7 +242,7 @@ export const moneyLabelKeys = [
   "Set the credit to {v0}",
   "Refund {v0} to the account",
   "Refund the charge to the account",
-  "Change the state",
+  "Change account status",
   "Retire the account",
   "Unblock the account",
   "Move the account to {v0}",
@@ -206,6 +254,5 @@ export const moneyLabelKeys = [
   "Take the coordinator off the account",
   "Take the coordinator off {v0} accounts",
   "Mark the POH uploaded (finishes the order)",
-  "Cancel the order and return {v0}",
-  "Cancel the order",
+  "Cancel the order and return what was charged for it",
 ];

@@ -9,13 +9,25 @@
 // mirrors the server's rules. Nothing here writes on its own: the page passes
 // the same request function its other buttons use.
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link2, LockKeyhole, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n/context";
-import { linkSweepLines, refundFor, repeatPreviewLines, usd, type LabelSpec } from "@/lib/domain/money-actions";
+import type { Translate } from "@/lib/i18n";
+import {
+  linkSweepBody,
+  linkSweepLines,
+  refundFor,
+  repeatPreviewLines,
+  repeatPurchasesBody,
+  repeatRunLines,
+  shareOutBody,
+  shareOutLines,
+  usd,
+  type LabelSpec,
+} from "@/lib/domain/money-actions";
 import { CredentialPanel } from "./control-center";
 
 type Row = Record<string, any>;
@@ -128,25 +140,31 @@ function ConfirmDialog({
   open,
   onClose,
   title,
-  description,
   ...body
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
-  description?: string;
 } & Omit<Parameters<typeof ConfirmBody>[0], "onCancel">) {
+  const t = useT();
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !body.busy && onClose()}>
       <DialogContent className="action-dialog sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
+          {/* Read out with the title; the dialog library also asks for one. */}
+          <DialogDescription>{t("Nothing changes until you confirm.")}</DialogDescription>
         </DialogHeader>
         <ConfirmBody {...body} onCancel={onClose} />
       </DialogContent>
     </Dialog>
   );
+}
+
+/** The message after a bulk action: its first line, and the rest underneath. */
+function toastLines(t: Translate, lines: LabelSpec[]) {
+  const [first, ...rest] = lines;
+  toast.success(t(first.key, first.values), { description: rest.map((line) => t(line.key, line.values)).join(" ") || undefined });
 }
 
 /**
@@ -162,27 +180,34 @@ export function RepeatPurchases({ busy, send, done }: { busy: boolean; send: Sen
   // "preview" while the server works the plan out (Cancel still works), "run" while it adds the accounts.
   const [phase, setPhase] = useState<"" | "preview" | "run">("");
   const [error, setError] = useState("");
+  // Each opening has its own number: a preview that answers after the dialog
+  // was closed, or opened again, is not shown over the newer one.
+  const asked = useRef(0);
+  function close() {
+    asked.current++;
+    setOpen(false);
+    setPhase("");
+  }
   async function start() {
+    const mine = ++asked.current;
     setOpen(true);
     setPlan(null);
     setError("");
     setPhase("preview");
     try {
-      setPlan(await send("account_repeat_purchases", { preview: true }));
+      const answer = await send("account_repeat_purchases", repeatPurchasesBody(true));
+      if (mine === asked.current) setPlan(answer);
     } catch (e: any) {
-      setError(e.message);
+      if (mine === asked.current) setError(e.message);
     } finally {
-      setPhase("");
+      if (mine === asked.current) setPhase("");
     }
   }
   async function run() {
     setPhase("run");
     setError("");
     try {
-      const r = await send("account_repeat_purchases", {});
-      toast.success(t("{v0} accounts added to {v1} students for repeat purchases", { v0: r.linked, v1: r.students }), {
-        description: Number(r.refused) > 0 ? t("{v0} could not be added: the account or the service changed while it ran.", { v0: r.refused }) : undefined,
-      });
+      toastLines(t, repeatRunLines(await send("account_repeat_purchases", repeatPurchasesBody(false))));
       setOpen(false);
       done("account_repeat_purchases");
     } catch (e: any) {
@@ -199,7 +224,7 @@ export function RepeatPurchases({ busy, send, done }: { busy: boolean; send: Sen
       </button>
       <ConfirmDialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         title={t("Use the places left for repeat purchases")}
         busy={phase === "run"}
         error={error}
@@ -210,7 +235,10 @@ export function RepeatPurchases({ busy, send, done }: { busy: boolean; send: Sen
             ? t("Loading…")
             : planned
               ? <Phrase spec={{ key: "Add {v0} accounts for {v1} students", values: { v0: planned, v1: Number(plan?.students) || 0 } }} />
-              : t("Nothing to add")
+              : plan
+                ? t("Nothing to add")
+                : // No plan (the preview failed): the button keeps its name, unusable, beside the error.
+                  t("Add the accounts")
         }
       >
         {!plan && !error && <p role="status">{t("Counting what the places left could do…")}</p>}
@@ -236,8 +264,7 @@ export function LinkSweep({ busy, send, done }: { busy: boolean; send: Send; don
     setWorking(true);
     setError("");
     try {
-      const [first, ...rest] = linkSweepLines(await send("account_link_sweep", {}));
-      toast.success(t(first.key, first.values), { description: rest.map((line) => t(line.key, line.values)).join(" ") || undefined });
+      toastLines(t, linkSweepLines(await send("account_link_sweep", linkSweepBody())));
       setOpen(false);
       done("account_link_sweep");
     } catch (e: any) {
@@ -270,44 +297,54 @@ export function LinkSweep({ busy, send, done }: { busy: boolean; send: Send; don
 }
 
 /**
- * "Distribute waiting students evenly" on Quality: asks first, with the
- * number of students waiting without a reviewer on the list this page loaded
- * and the number of reviewers. The server counts again when it runs (it has
- * no preview), which the dialog says.
+ * "Distribute waiting students evenly" on Quality: asks first. The server has
+ * no preview and counts more than this page holds (it shares out every open
+ * service link without a reviewer, the groups this page leaves out included),
+ * so the page's number is given as "about" and the button names none.
  */
-export function ShareOutEvenly({ busy, waiting, reviewers, onConfirm }: { busy: boolean; waiting: number; reviewers: number; onConfirm: () => Promise<boolean> }) {
+export function ShareOutEvenly({ busy, waiting, reviewers, send, done }: { busy: boolean; waiting: number; reviewers: number; send: Send; done: (action: string) => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
   async function run() {
     setWorking(true);
+    setError("");
     try {
-      if (await onConfirm()) setOpen(false);
+      toastLines(t, shareOutLines(await send("service_qc_assign", shareOutBody())));
+      setOpen(false);
+      done("service_qc_assign");
+    } catch (e: any) {
+      setError(e.message);
     } finally {
       setWorking(false);
     }
   }
   return (
     <>
-      <button type="button" className="small-btn" disabled={busy} onClick={() => setOpen(true)}>
+      <button type="button" className="small-btn" disabled={busy} onClick={() => { setError(""); setOpen(true); }}>
         <Users size={15} /> {t("Distribute waiting students evenly")}…
       </button>
       <ConfirmDialog
         open={open}
         onClose={() => setOpen(false)}
         title={t("Distribute waiting students evenly")}
-        busy={working || busy}
+        busy={working}
+        error={error}
         onConfirm={run}
-        confirm={waiting ? <Phrase spec={{ key: "Share out {v0} students", values: { v0: waiting } }} /> : t("Share them out")}
+        confirm={t("Share them out")}
       >
         <strong>
           {waiting ? (
-            <Phrase spec={{ key: "{v0} students waiting for review have no reviewer in this page's list. They are shared out among the {v1} reviewers, each to whoever holds the fewest.", values: { v0: waiting, v1: reviewers } }} />
+            <Phrase spec={{ key: "About {v0} students are waiting for review without a reviewer in this page's list.", values: { v0: waiting } }} />
           ) : (
-            t("In this page's list every student waiting for review already has a reviewer, so there may be nothing to share out.")
+            t("In this page's list every student waiting for review already has a reviewer. If the server finds none either, it says so and changes nothing.")
           )}
         </strong>
-        <span>{t("A student's services stay together with one reviewer.")}</span>
+        <span>
+          <Phrase spec={{ key: "The run shares out every open service link that has no reviewer, which can be more than this page's list shows, among the reviewers ({v0} in this page's list): each student to whoever holds the fewest.", values: { v0: reviewers } }} />
+        </span>
+        <span>{t("Each student's services that have no reviewer yet are given to one reviewer.")}</span>
         <small>{t("The server counts the students again when it runs. It is not undone in one step: a student is moved to another reviewer from the list.")}</small>
       </ConfirmDialog>
     </>
@@ -372,7 +409,7 @@ export function AccountSignIn({ account, canStore, showReference }: { account: s
 /** Every English key the components above pass to t() through a variable or a Phrase, for the translation check. */
 export const moneyComponentKeys = [
   "Add {v0} accounts for {v1} students",
-  "Share out {v0} students",
-  "{v0} students waiting for review have no reviewer in this page's list. They are shared out among the {v1} reviewers, each to whoever holds the fewest.",
+  "About {v0} students are waiting for review without a reviewer in this page's list.",
+  "The run shares out every open service link that has no reviewer, which can be more than this page's list shows, among the reviewers ({v0} in this page's list): each student to whoever holds the fewest.",
   "Refund {v0}: the account's credit goes from {v1} to {v2}.",
 ];

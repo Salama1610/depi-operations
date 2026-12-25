@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -9,19 +10,30 @@ import ts from "typescript";
 import { createServer } from "vite";
 
 import {
+  NONE,
   accountNeeds,
-  cancelReturn,
+  dialogBody,
+  fromPick,
+  linkSweepBody,
   linkSweepLines,
   moneyLabelKeys,
   moneySubmitLabel,
+  orderCostBody,
   refundFor,
   repeatPreviewLines,
+  repeatPurchasesBody,
+  repeatRunLines,
+  serviceStatusBody,
+  shareOutBody,
+  shareOutLines,
   shareOutReviewers,
   signedUsd,
+  toPick,
   unlinkedAccounts,
   usd,
   waitingWithoutReviewer,
 } from "../lib/domain/money-actions.ts";
+import * as moneyRules from "../lib/domain/money-actions.ts";
 import { ar } from "../lib/i18n/ar.ts";
 
 // The money screens' confirmations and labels (25 December 2026, wave 3 UI):
@@ -82,17 +94,16 @@ test("a refund gives back the gig's first charge, and says the credit after it",
   assert.equal(unknown.after, null);
 });
 
-test("a cancellation returns the current order's price, and nothing for a finished or unpriced one", () => {
-  const orders = [
-    { account_id: "A", student_id: "S", status: "Proof Uploaded", amount: 9, created_at: "2026-12-03" },
-    { account_id: "A", student_id: "S", status: "Buy", amount: 6, created_at: "2026-12-02" },
-    { account_id: "A", student_id: "S", status: "Done", amount: 4, created_at: "2026-12-01" },
-  ];
-  assert.equal(cancelReturn(orders, "A", "S"), 6, "the latest order without a POH");
-  assert.equal(cancelReturn([{ account_id: "A", student_id: "S", status: "Buy", amount: null, created_at: "x" }], "A", "S"), null);
-  assert.equal(cancelReturn([{ account_id: "A", student_id: "S", status: "Cancelled", amount: 5, created_at: "x" }], "A", "S"), null);
-  assert.equal(cancelReturn(orders.slice(0, 1), "A", "S"), null, "only a finished order: nothing goes back");
-  assert.equal(cancelReturn(orders, "A", "OTHER"), null);
+test("a cancellation names no amount: the server gives back what was charged, which can be less than the price", () => {
+  // A $10 price on an account that held $3 was charged $3; an order priced
+  // before charging began was charged nothing. Neither is the price.
+  const form = { status: "Cancelled", account_id: "ACC-1", student_id: "S1", amount: "10" };
+  const ctx = { accounts: [{ id: "ACC-1", credits: 0 }], ledger: [{ gig_id: null, delta: -3, reason: "Service bought [order O-1]", created_at: "2026-12-01" }] };
+  const label = moneySubmitLabel("account_service_status", form, ctx);
+  assert.deepEqual(label, { key: "Cancel the order and return what was charged for it" });
+  assert.equal(label.values, undefined, "no number on the button");
+  assert.equal(moneyRules.cancelReturn, undefined, "the price-based return is gone");
+  assert.doesNotMatch(read("app/operations.tsx"), /orders: accountOrders, nameOf/, "the dialog's button is not given the orders to price a return");
 });
 
 // ---------- the pool ----------
@@ -105,9 +116,45 @@ test("an account's needs come from its state, credit and coordinator; a retired 
   assert.deepEqual(accountNeeds({ status: "Retired", credits: 0, coordinator_id: null }, attention), []);
 });
 
-test("Assign the N shown counts only the accounts it really sends", () => {
-  const pool = [{ id: "1", student_id: "S1" }, { id: "2", student_id: null }, { id: "3" }, { id: "4", student_id: "S4" }];
-  assert.deepEqual(unlinkedAccounts(pool).map((a) => a.id), ["2", "3"]);
+test("Assign N of the M shown counts only the accounts it really sends", () => {
+  // An account with only a second student has no first student: it is sent.
+  const pool = [{ id: "1", student_id: "S1" }, { id: "2", student_id: null }, { id: "3" }, { id: "4", student_id: "S4" }, { id: "5", student_id: null, second: { student_id: "S5" } }];
+  assert.deepEqual(unlinkedAccounts(pool).map((a) => a.id), ["2", "3", "5"]);
+});
+
+// ---------- the pickers ----------
+
+test("the pickers' 'nothing yet' item has a value the keyboard can reach, never sent to the server", () => {
+  assert.notEqual(NONE, "", "the list cannot highlight an item whose value is empty");
+  assert.equal(toPick(""), NONE);
+  assert.equal(toPick(null), NONE);
+  assert.equal(toPick(undefined), NONE);
+  assert.equal(toPick("5"), "5");
+  assert.equal(fromPick(NONE), "");
+  assert.equal(fromPick("Buy"), "Buy");
+  const row = { id: "ACC-1", student_id: "S1" };
+  assert.deepEqual(orderCostBody(row, NONE), { account_id: "ACC-1", student_id: "S1", amount: "" }, "clearing sends an empty price, as the old select did");
+  assert.deepEqual(orderCostBody(row, "7"), { account_id: "ACC-1", student_id: "S1", amount: "7" }, "the price is the same string as before");
+  for (const choice of [NONE, "1", "20"]) assert.ok(!JSON.stringify(orderCostBody(row, choice)).includes(NONE));
+
+  const operations = read("app/operations.tsx");
+  assert.doesNotMatch(operations, /\{ value: "", label: t\("No price yet"\) \}/);
+  assert.doesNotMatch(operations, /\{ value: "", label: t\("No order yet"\) \}/);
+  assert.match(operations, /\{ value: NONE, label: t\("No price yet"\) \}/);
+  assert.match(operations, /\{ value: NONE, label: t\("No order yet"\) \}/);
+  assert.match(operations, /const status = fromPick\(choice\);/, "the state picker turns the stand-in back before anything else");
+  assert.match(operations, /quick\("account_order_cost", orderCostBody\(r, choice\)\)/);
+});
+
+test("a picker can be disabled: its button is, and the price picker is while the page saves", async () => {
+  const { SearchableSelect } = await vite.ssrLoadModule("/components/searchable-select.tsx");
+  const props = { value: "5", onChange() {}, options: [{ value: "5", label: "$5" }], label: "Price paid" };
+  assert.match(await render("en", React.createElement(SearchableSelect, { ...props, disabled: true })), /<button[^>]*disabled=""/);
+  assert.doesNotMatch(await render("en", React.createElement(SearchableSelect, props)), /disabled/);
+  const cost = read("app/operations.tsx");
+  const cell = cost.slice(cost.indexOf("const costCell = "), cost.indexOf("const wordOn = "));
+  assert.match(cell, /disabled=\{busy\}/);
+  assert.doesNotMatch(cell, /!busy &&/, "no choice is dropped silently while busy");
 });
 
 // ---------- the share-out on Quality ----------
@@ -147,6 +194,48 @@ test("the link sweep's message reports what the server says it did", () => {
   assert.equal(linkSweepLines({ linked: 0, candidates: 0, tasks: 0 }).length, 1);
 });
 
+test("a request the server had already done says so, not '0 accounts' or 'undefined accounts'", () => {
+  const replay = { ok: true, replayed: true };
+  const already = [{ key: "This was already done: it was not run a second time." }];
+  assert.deepEqual(linkSweepLines(replay), already);
+  assert.deepEqual(repeatRunLines(replay), already);
+  assert.deepEqual(shareOutLines(replay), already);
+  assert.deepEqual(repeatRunLines({ linked: 4, students: 2, refused: 1 }), [
+    { key: "{v0} accounts added to {v1} students for repeat purchases", values: { v0: 4, v1: 2 } },
+    { key: "{v0} could not be added: the account or the service changed while it ran.", values: { v0: 1 } },
+  ]);
+  assert.equal(repeatRunLines({ linked: 4, students: 2, refused: 0 }).length, 1);
+  // The share-out's answer has no count, so the message names none.
+  assert.deepEqual(shareOutLines({ ok: true }), [{ key: "The waiting students without a reviewer were shared out among the reviewers." }]);
+});
+
+test("the bodies the money confirmations send: the preview counts, the run adds", () => {
+  assert.deepEqual(repeatPurchasesBody(true), { preview: true });
+  assert.deepEqual(repeatPurchasesBody(false), {});
+  assert.deepEqual(linkSweepBody(), {});
+  assert.deepEqual(shareOutBody(), {}, "no student: the whole queue");
+
+  // The service-status dialog (the POH and a cancellation) sends only what the server reads.
+  const form = {
+    account_id: "ACC-1", student_id: "S1", status: "Proof Uploaded", note: "", proof_id: "F-1",
+    owner: "U1", due: "2026-12-31T10:00:00.000Z", channel: "WhatsApp", outcome: "Responded", pathway: "Outcome",
+    currency: "USD", config: {}, checklist: [], student_name: "Made-up Student", account_label: "client.one@example.com",
+  };
+  const sent = { account_id: "ACC-1", student_id: "S1", status: "Proof Uploaded", note: "", proof_id: "F-1" };
+  assert.deepEqual(serviceStatusBody(form), sent);
+  assert.deepEqual(dialogBody("account_service_status", form), sent);
+  assert.deepEqual(serviceStatusBody({ account_id: "A", student_id: "S", status: "Cancelled", note: "Client left" }), { account_id: "A", student_id: "S", status: "Cancelled", note: "Client left", proof_id: "" });
+  assert.equal(dialogBody("contact", form), form, "every other dialog sends its form as before");
+
+  // The components send these, and the dialog's submit goes through dialogBody.
+  const components = read("app/money-actions.tsx");
+  assert.match(components, /send\("account_repeat_purchases", repeatPurchasesBody\(true\)\)/);
+  assert.match(components, /send\("account_repeat_purchases", repeatPurchasesBody\(false\)\)/);
+  assert.match(components, /send\("account_link_sweep", linkSweepBody\(\)\)/);
+  assert.match(components, /send\("service_qc_assign", shareOutBody\(\)\)/);
+  assert.match(read("app/operations.tsx"), /await mutate\(modal!\.action, dialogBody\(modal!\.action, f\)\)/);
+});
+
 // ---------- the action dialog's button ----------
 
 test("a money dialog's button names the action and the amount", () => {
@@ -164,7 +253,7 @@ test("a money dialog's button names the action and the amount", () => {
   assert.deepEqual(label("refund_credit", { id: "G-1", account_id: "ACC-1" }, { ledger }), { key: "Refund {v0} to the account", values: { v0: "$7" } });
   assert.deepEqual(label("refund_credit", { id: "G-2", account_id: "ACC-1" }, { ledger }), { key: "Refund the charge to the account" });
 
-  assert.deepEqual(label("account_status", { status: "Blocked" }, { modal: { status: "Blocked" } }), { key: "Change the state" });
+  assert.deepEqual(label("account_status", { status: "Blocked" }, { modal: { status: "Blocked" } }), { key: "Change account status" });
   assert.deepEqual(label("account_status", { status: "Retired" }, { modal: { status: "Available" } }), { key: "Retire the account" });
   assert.deepEqual(label("account_status", { status: "Available" }, { modal: { status: "Access Issue" } }), { key: "Unblock the account" });
   assert.deepEqual(label("account_status", { status: "Under Review" }, { modal: { status: "Available" } }), { key: "Move the account to {v0}", values: { v0: "Under Review" }, translate: ["v0"] });
@@ -177,10 +266,9 @@ test("a money dialog's button names the action and the amount", () => {
   assert.deepEqual(label("account_coordinator", { account_ids: ["a"], coordinator_id: "U1" }, { nameOf }), { key: "Assign the account to {v0}", values: { v0: "Mona Example" } });
   assert.deepEqual(label("account_coordinator", { account_ids: ["a", "b"], coordinator_id: "" }), { key: "Take the coordinator off {v0} accounts", values: { v0: 2 } });
 
-  const orders = [{ account_id: "ACC-1", student_id: "S1", status: "Buy", amount: 6, created_at: "2026-12-01" }];
-  assert.deepEqual(label("account_service_status", { status: "Cancelled", account_id: "ACC-1", student_id: "S1" }, { orders }), { key: "Cancel the order and return {v0}", values: { v0: "$6" } });
-  assert.deepEqual(label("account_service_status", { status: "Cancelled", account_id: "ACC-1", student_id: "S9" }, { orders }), { key: "Cancel the order" });
+  assert.deepEqual(label("account_service_status", { status: "Cancelled", account_id: "ACC-1", student_id: "S1" }), { key: "Cancel the order and return what was charged for it" });
   assert.deepEqual(label("account_service_status", { status: "Proof Uploaded" }), { key: "Mark the POH uploaded (finishes the order)" });
+  assert.equal(label("account_service_status", { status: "Buy" }), null);
 
   assert.equal(label("contact", {}), null, "other dialogs keep their own label");
   assert.equal(label("review", {}), null);
@@ -213,7 +301,7 @@ test("every string of the money blocks has an Arabic entry with the same placeho
     // descriptions, the sentences passed to Phrase).
     "The client accounts: who works each one, its credit, its sign-in and the orders bought through it.",
     "An archive of the services recorded before 12 November 2026, kept to read. New gigs come from the portal sheets.",
-    "Only the accounts not linked to a student are assigned: {v0} of the {v1} shown. An account linked to a student keeps its coordinator.",
+    "Only the accounts whose first place has no student are assigned: {v0} of the {v1} shown. The others keep their coordinator.",
     "This changes the amount by {v0}",
   ]);
   const missing = [...keys].filter((k) => !(k in ar));
@@ -221,11 +309,29 @@ test("every string of the money blocks has an Arabic entry with the same placeho
   for (const k of keys) assert.equal(placeholders(ar[k]), placeholders(k), `placeholders differ for "${k}"`);
 });
 
-test("the ui-money block sits once, before the end of the dictionary, with CRLF line ends", () => {
-  const source = read("lib/i18n/ar.ts");
-  assert.equal(source.split("// next: ui-money").length, 2);
-  const block = source.slice(source.indexOf("// next: ui-money"));
-  assert.ok(!/[^\r]\n/.test(block), "every line of the block ends in CRLF");
+/** The Arabic file as committed, when this is a git checkout; null otherwise. */
+function committedArabic() {
+  try {
+    return execFileSync("git", ["show", "HEAD:lib/i18n/ar.ts"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return null;
+  }
+}
+
+test("the ui-money block sits once before the end of the dictionary, and the file keeps one kind of line end", (t) => {
+  // A checkout may turn LF into CRLF (Windows) or not (the CI runners): what
+  // matters is that the file does not mix the two.
+  const check = (source, where) => {
+    assert.equal(source.split("// next: ui-money").length, 2, where + ": one ui-money block");
+    assert.ok(source.indexOf("// next: ui-money") < source.lastIndexOf("};"), where + ": before the end");
+    const crlf = (source.match(/\r\n/g) || []).length;
+    const lf = (source.match(/\n/g) || []).length;
+    assert.ok(crlf === 0 || crlf === lf, `${where}: ${crlf} of ${lf} line ends are CRLF`);
+  };
+  check(read("lib/i18n/ar.ts"), "working copy");
+  const committed = committedArabic();
+  if (committed === null) t.diagnostic("no git history here: only the working copy was checked");
+  else check(committed, "HEAD");
 });
 
 // ---------- markup ----------
@@ -279,8 +385,22 @@ test("the bulk buttons say they ask first (an ellipsis) and render no dialog unt
   const sweep = await render("en", React.createElement(LinkSweep, { busy: true, send, done() {} }));
   assert.match(sweep, /disabled=""/);
   assert.match(sweep, /Link accounts to eligible students…/);
-  const share = await render("ar", React.createElement(ShareOutEvenly, { busy: false, waiting: 4, reviewers: 2, onConfirm: async () => true }));
+  const share = await render("ar", React.createElement(ShareOutEvenly, { busy: false, waiting: 4, reviewers: 2, send, done() {} }));
   assert.match(share, /توزيع الطلاب المنتظرين بالتساوي…/);
+});
+
+test("the confirmations describe themselves, and the share-out claims no exact number", () => {
+  const components = read("app/money-actions.tsx");
+  const dialog = components.slice(components.indexOf("function ConfirmDialog("), components.indexOf("function toastLines("));
+  assert.match(dialog, /<DialogDescription>\{t\("Nothing changes until you confirm\."\)\}<\/DialogDescription>/, "always, not only when given one");
+  const share = components.slice(components.indexOf("export function ShareOutEvenly("), components.indexOf("export function AccountTabs("));
+  assert.match(share, /confirm=\{t\("Share them out"\)\}/, "the button names no count");
+  assert.match(share, /"About \{v0\} students are waiting/);
+  assert.doesNotMatch(share, /stay together/, "a student's links already assigned stay with their reviewer");
+  // A failed preview keeps the button's name; a late preview is not shown over a newer opening.
+  const repeat = components.slice(components.indexOf("export function RepeatPurchases("), components.indexOf("export function LinkSweep("));
+  assert.match(repeat, /t\("Add the accounts"\)/);
+  assert.match(repeat, /if \(mine === asked\.current\) setPlan\(answer\)/);
 });
 
 test("the refund summary shows the account, the amount and the credit after", async () => {
@@ -359,9 +479,20 @@ test("the action dialog's button goes through the money label, and Manage is two
   assert.match(operations, /<MoneySubmit spec=\{moneySubmitLabel\(modal\?\.action, form,/);
   assert.match(operations, /fallback=\{t\("Save record"\)\}/);
   assert.doesNotMatch(operations, /label: t\("Manage"\)/);
-  assert.match(operations, /open\("account_status", r\)/);
+  // The menu item and its dialog's title say the same.
+  assert.match(operations, /label: t\("Change account status"\), icon: <Settings2 size=\{14\} \/>, onClick: \(\) => open\("account_status", r\)/);
+  assert.match(operations, /account_status: "Change account status"/);
   assert.match(operations, /open\("account_signin", r\)/);
   assert.match(operations, /account_signin: "Sign-in details"/);
+  assert.match(operations, /<TabsList aria-label=\{t\("Account sections"\)\}>/);
+});
+
+test("the bulk assign sends only the accounts and the coordinator, and says which it changes", () => {
+  const button = between('{assignsAccounts && unlinkedAccounts(pool).length > 0 && (', "</button>");
+  assert.match(button, /open\("account_coordinator", \{ id: "", account_ids: unlinkedAccounts\(pool\)\.map\(\(a\) => a\.id\), coordinator_id: "" \}\)/);
+  assert.doesNotMatch(button.slice(button.indexOf("open("), button.indexOf("});")), /shown/, "the count shown is not in the request");
+  assert.match(button, /t\("Assign \{v0\} of the \{v1\} accounts shown…"/);
+  assert.match(operations, /Number\(modal\?\.shown\) > chosen\.length/);
 });
 
 test("signed amounts on the money screens are not built by hand", () => {

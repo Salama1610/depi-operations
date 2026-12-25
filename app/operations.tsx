@@ -12,7 +12,7 @@ import { WeeklyProgress } from "./weekly-progress";
 import { acceptedServicePlatforms, buysServices } from "@/lib/domain/service-links";
 import { accountPlaces } from "@/lib/domain/account-places";
 import { filterServiceRows, followsServiceRow, rowCoordinator, rowSupervisor, seesEveryServiceRow } from "@/lib/domain/service-rows";
-import { accountNeeds, moneySubmitLabel, shareOutReviewers, signedUsd, unlinkedAccounts, waitingWithoutReviewer } from "@/lib/domain/money-actions";
+import { NONE, accountNeeds, dialogBody, fromPick, moneySubmitLabel, orderCostBody, shareOutReviewers, signedUsd, toPick, unlinkedAccounts, waitingWithoutReviewer } from "@/lib/domain/money-actions";
 import { AccountSignIn, AccountTabs, LinkSweep, MoneySubmit, Phrase, RefundSummary, RepeatPurchases, ShareOutEvenly, SignedAmount } from "./money-actions";
 import { RowActions, type RowAction } from "@/components/row-actions";
 import { accountReviewRows, reviewColumns, reviewDropdowns, reviewHowTo, reviewInputColumns, studentColumns, studentServiceRows } from "@/lib/domain/account-review";
@@ -465,6 +465,7 @@ function Pick({
   options,
   label,
   bare = false,
+  disabled = false,
 }: {
   value: string;
   onChange: (s: string) => void;
@@ -472,6 +473,7 @@ function Pick({
   label: string;
   /** Inside a form field that already shows the label. */
   bare?: boolean;
+  disabled?: boolean;
 }) {
   const t = useT();
   // The name of the filter is always visible. With only the chosen value
@@ -483,6 +485,7 @@ function Pick({
       <SearchableSelect
         value={value}
         onChange={onChange}
+        disabled={disabled}
         label={label}
         placeholder={bare ? t("Choose") : label}
         className="pick"
@@ -1043,7 +1046,8 @@ export default function Operations({ module: initialModule }: { module: string }
       const f = { ...form };
       for (const k of ["due", "occurred_at", "starts_at"])
         if (f[k]) f[k] = new Date(f[k]).toISOString();
-      await mutate(modal!.action, f);
+      // The service-status dialog sends only its own fields: the request becomes the audit row (25 December 2026).
+      await mutate(modal!.action, dialogBody(modal!.action, f));
       toast.success(t("Saved to the activity history"));
       setModal(null);
       afterAction(modal!.action);
@@ -1066,10 +1070,6 @@ export default function Operations({ module: initialModule }: { module: string }
             ? t("The demo is back to its starting point, timed around now.")
           : action === "load_demo_data"
             ? t("Synthetic pilot loaded · {v0} students across {v1} groups", { v0: result.summary.students, v1: result.summary.groups })
-          : action === "account_repeat_purchases"
-            ? result.preview
-              ? t("{v0} accounts could be added to {v1} students for repeat purchases", { v0: result.planned, v1: result.students })
-              : t("{v0} accounts added to {v1} students for repeat purchases", { v0: result.linked, v1: result.students })
           : t("Updated"),
       );
       afterAction(action);
@@ -3673,7 +3673,9 @@ See you there!`,
     const setsServiceStatus = (r: Row) => followsServiceRow(user, r, (id) => groups.find((g) => g.id === id));
     const servicePicker = (r: Row) => {
       const latest = latestOrderOf(r);
-      const choose = (status: string) => {
+      const choose = (choice: string) => {
+        // "No order yet" carries a stand-in value so the keyboard reaches it (25 December 2026); it changes nothing.
+        const status = fromPick(choice);
         if (!status || status === latest?.status) return;
         // After the POH the order is finished (17 November 2026): Done is not a step for it.
         if (status === "Done" && latest?.status === "Proof Uploaded") {
@@ -3698,10 +3700,10 @@ See you there!`,
           <Pick
             bare
             label={t("Service status")}
-            value={latest?.status || ""}
+            value={toPick(latest?.status)}
             onChange={choose}
             options={[
-              { value: "", label: t("No order yet") },
+              { value: NONE, label: t("No order yet") },
               { value: "Buy", label: t("Buy") },
               { value: "In Progress", label: t("In progress") },
               { value: "Done", label: t("Done") },
@@ -3957,7 +3959,8 @@ See you there!`,
     // order as soon as it is chosen. A price saved earlier outside that range
     // still shows as it is. The picker is the order state's (25 December
     // 2026): a native select saved, and spent credit, on the first arrow key
-    // pressed over it; this one saves only on a click or Enter on a price.
+    // pressed over it; this one saves only on a click or Enter on a price,
+    // and cannot be opened while another change is being saved.
     const prices = Array.from({ length: 20 }, (_, i) => String(i + 1));
     const costCell = (rows: Row[]) =>
       rows.length ? (
@@ -3972,12 +3975,13 @@ See you there!`,
                 <Pick
                   bare
                   label={label}
-                  value={value}
-                  onChange={(amount) => {
-                    if (!busy && amount !== value) quick("account_order_cost", { account_id: r.id, student_id: r.student_id, amount });
+                  disabled={busy}
+                  value={toPick(value)}
+                  onChange={(choice) => {
+                    if (fromPick(choice) !== value) quick("account_order_cost", orderCostBody(r, choice));
                   }}
                   options={[
-                    { value: "", label: t("No price yet") },
+                    { value: NONE, label: t("No price yet") },
                     ...(value && !prices.includes(value) ? [{ value, label: "$" + value }] : []),
                     ...prices.map((p) => ({ value: p, label: "$" + p })),
                   ]}
@@ -4413,7 +4417,7 @@ See you there!`,
         <AccountTabs>
           {(show) => (
         <>
-          <TabsList>
+          <TabsList aria-label={t("Account sections")}>
             <TabsTrigger value="pool">
               {t("Account pool")}{" "}<span className="count">{accounts.length}</span>
             </TabsTrigger>
@@ -4571,10 +4575,17 @@ See you there!`,
                 ]}
               />
               {/* "Link accounts to eligible students" moved to Places and bulk tools (25 December 2026). */}
-              {/* Only the accounts not linked to a student are sent, so that is the number on the button (25 December 2026). */}
+              {/* Only the accounts with no first student are sent, so that is the number on the button (25 December 2026). */}
               {assignsAccounts && unlinkedAccounts(pool).length > 0 && (
-                <button className="small-btn" onClick={() => open("account_coordinator", { id: "", account_ids: unlinkedAccounts(pool).map((a) => a.id), coordinator_id: "", shown: pool.length })}>
-                  {t("Assign the {v0} unlinked accounts shown…", { v0: unlinkedAccounts(pool).length })}
+                <button
+                  className="small-btn"
+                  onClick={() => {
+                    open("account_coordinator", { id: "", account_ids: unlinkedAccounts(pool).map((a) => a.id), coordinator_id: "" });
+                    // How many were shown is for the dialog's footnote only: kept off the form, so it is not sent.
+                    setModal((m) => (m ? { ...m, shown: pool.length } : m));
+                  }}
+                >
+                  {t("Assign {v0} of the {v1} accounts shown…", { v0: unlinkedAccounts(pool).length, v1: pool.length })}
                 </button>
               )}
             </div>
@@ -4736,7 +4747,7 @@ See you there!`,
                       // for a reason, and someone after the sign-in had to go past it.
                       ...(managesAccounts
                         ? [
-                            { key: "manage", group: state, label: t("Change the account's state"), icon: <Settings2 size={14} />, onClick: () => open("account_status", r) },
+                            { key: "manage", group: state, label: t("Change account status"), icon: <Settings2 size={14} />, onClick: () => open("account_status", r) },
                             { key: "signin", group: state, label: t("Sign-in details"), icon: <LockKeyhole size={14} />, onClick: () => open("account_signin", r) },
                           ]
                         : []),
@@ -5284,7 +5295,8 @@ See you there!`,
                   busy={busy}
                   waiting={waitingWithoutReviewer(serviceLinks, { demo: demoAccount, revoked: (id) => index.studentsById.get(id)?.lifecycle === "Revoked" })}
                   reviewers={shareOutReviewers(qualityReviewers, demoAccount).length}
-                  onConfirm={() => quick("service_qc_assign", {})}
+                  send={mutate}
+                  done={afterAction}
                 />
                 <button
                   className="small-btn"
@@ -8122,9 +8134,9 @@ See you there!`,
                         : t("{v0} accounts", { v0: chosen.length })}
                     </p>
                     {/* The bulk assign says which of the accounts shown it changes (25 December 2026). */}
-                    {Number(form.shown) > chosen.length && (
+                    {Number(modal?.shown) > chosen.length && (
                       <p className="footnote">
-                        <Phrase spec={{ key: "Only the accounts not linked to a student are assigned: {v0} of the {v1} shown. An account linked to a student keeps its coordinator.", values: { v0: chosen.length, v1: Number(form.shown) } }} />
+                        <Phrase spec={{ key: "Only the accounts whose first place has no student are assigned: {v0} of the {v1} shown. The others keep their coordinator.", values: { v0: chosen.length, v1: Number(modal?.shown) } }} />
                       </p>
                     )}
                     {form.slot === "second" && (
@@ -8491,7 +8503,7 @@ See you there!`,
                   ? t("Saving…")
                   : modal?.action === "review"
                     ? t("Save review")
-                    : <MoneySubmit spec={moneySubmitLabel(modal?.action, form, { modal, accounts: d.accounts, ledger: d.creditLedger, orders: accountOrders, nameOf: owner })} fallback={t("Save record")} />}
+                    : <MoneySubmit spec={moneySubmitLabel(modal?.action, form, { modal, accounts: d.accounts, ledger: d.creditLedger, nameOf: owner })} fallback={t("Save record")} />}
               </button>
               )}
             </div>
