@@ -263,8 +263,8 @@ export function CoachProgress() {
           ))}
         </section>
       )}
-      {/* After the coach's own students and closed until opened: the table is a second job (25 December 2026). */}
-      <GraduatesByGroup startOpen={false} />
+      {/* After the coach's own students, and closed until opened: the table is a second job (25 December 2026). */}
+      <GraduatesByGroup />
     </div>
   );
 }

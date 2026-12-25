@@ -26,6 +26,7 @@ import {
   servicesSummary,
   sortGroups,
   studentFilterOptions,
+  taskIsLate,
   workCounts,
 } from "../lib/domain/people-ui.ts";
 
@@ -34,16 +35,35 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 const now = "2026-12-25T10:00:00.000Z";
 const task = (id, owner, extra = {}) => ({ id, owner, student_id: "S1", title: "Call " + id, due: "2026-12-30T10:00:00.000Z", priority: "Normal", status: "Open", ...extra });
 
+// The page pieces are loaded before any test is defined: node:test closes the server in `after` as soon as
+// the tests defined so far have finished, which could be before a late load of the first component came back.
+const root = fileURLToPath(new URL("..", import.meta.url));
+const vite = await createServer({
+  appType: "custom",
+  configFile: false,
+  root,
+  resolve: { alias: { "@": root } },
+  server: { middlewareMode: true },
+});
+after(async () => {
+  await vite.close();
+});
+const ui = await vite.ssrLoadModule("/app/people-ui.tsx");
+const { LocaleProvider } = await vite.ssrLoadModule("/lib/i18n/context.tsx");
+const { Inbox } = await vite.ssrLoadModule("/app/inbox.tsx");
+const draw = (element, locale = "en") => renderToStaticMarkup(React.createElement(LocaleProvider, { locale }, element));
+const h = React.createElement;
+
 // ---- My work ----------------------------------------------------------------------
 
-test("Mine keeps only the signed-in person's actions, and nobody signed in owns nothing", () => {
+test("My actions keeps only the signed-in person's actions, and nobody signed in owns nothing", () => {
   const all = [task("T1", "u1"), task("T2", "u2"), task("T3", "u1")];
   assert.deepEqual(mineTasks(all, "u1").map((x) => x.id), ["T1", "T3"]);
   assert.deepEqual(mineTasks(all, undefined), []);
   assert.deepEqual(mineTasks(all, ""), []);
 });
 
-test("Everyone shows the page's own tab counts; Mine counts the person's actions the same way", () => {
+test("Everyone shows the page's own tab counts; My actions counts the person's actions the same way", () => {
   const everyone = { all: 9, overdue: 4, dueToday: 2, noContact: 6 };
   const open = [
     task("T1", "u1", { due: "2026-12-20T09:00:00.000Z" }),
@@ -60,6 +80,20 @@ test("Everyone shows the page's own tab counts; Mine counts the person's actions
     noContact: 1,
   });
   assert.deepEqual(workCounts({ scope: "mine", everyone, open, userId: "nobody", nowIso: now, noContactIds }), { all: 0, overdue: 0, dueToday: 0, noContact: 0 });
+});
+
+test("only an open action can be Overdue: a done or cancelled one keeps its date but not the word", () => {
+  const late = "2026-12-20T09:00:00.000Z";
+  assert.equal(taskIsLate(task("T1", "u1", { due: late }), now), true);
+  assert.equal(taskIsLate(task("T2", "u1", { due: late, status: "Done" }), now), false, "a completed action is never overdue");
+  assert.equal(taskIsLate(task("T3", "u1", { due: late, status: "Cancelled" }), now), false);
+  assert.equal(taskIsLate(task("T4", "u1", { due: "2026-12-30T10:00:00.000Z" }), now), false, "not due yet");
+  assert.equal(taskIsLate(task("T5", "u1", { due: now }), now), false, "due this very moment is not late");
+});
+
+test("the task rows use that rule for the Overdue word, so the student panel's Tasks tab never shows it on a done task", async () => {
+  const source = await read("app/operations.tsx");
+  assert.match(source, /<TaskFlags priority=\{task\.priority\} late=\{taskIsLate\(task, new Date\(\)\.toISOString\(\)\)\} \/>/);
 });
 
 test("a priority gets a word only when it is High or Urgent (Critical reads as Urgent)", () => {
@@ -87,10 +121,17 @@ test("a student's service links come from the submission line, and none reads as
   assert.deepEqual(servicesSummary({ links_submitted: "x", links_locked: -4 }), { sent: 0, approved: 0, toCorrect: 0 });
 });
 
-test("the one total is what is listed, with the split when students of other groups are in it", () => {
+test("the split is worked out from what is listed; the panel count stays the person's own students", async () => {
   assert.deepEqual(listedTotals(40, 40), { listed: 40, own: 40, others: 0 });
   assert.deepEqual(listedTotals(46, 40), { listed: 46, own: 40, others: 6 });
   assert.deepEqual(listedTotals(3, 9), { listed: 3, own: 3, others: 0 }, "never more of their own than are listed");
+  // The heading count was the person's own students (40 of 46 listed) and must stay that number.
+  const source = await read("app/operations.tsx");
+  const from = source.indexOf("const total = listedTotals(");
+  const students = source.slice(from, source.indexOf("// The queue tabs", from));
+  assert.ok(from > 0 && students.length > 500, "the Students branch was found");
+  assert.match(students, /<span className="count">\{ownRows\.length\}<\/span>/);
+  assert.doesNotMatch(students, /<span className="count">\{rows\.length\}<\/span>/, "the heading does not count everything listed");
 });
 
 // ---- Groups -----------------------------------------------------------------------
@@ -134,22 +175,6 @@ test("the step in front is confirm, then attendance, then feedback, whichever th
 
 // ---- the pieces -------------------------------------------------------------------
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const vite = await createServer({
-  appType: "custom",
-  configFile: false,
-  root,
-  resolve: { alias: { "@": root } },
-  server: { middlewareMode: true },
-});
-after(async () => {
-  await vite.close();
-});
-const ui = await vite.ssrLoadModule("/app/people-ui.tsx");
-const { LocaleProvider } = await vite.ssrLoadModule("/lib/i18n/context.tsx");
-const { Inbox } = await vite.ssrLoadModule("/app/inbox.tsx");
-const draw = (element, locale = "en") => renderToStaticMarkup(React.createElement(LocaleProvider, { locale }, element));
-const h = React.createElement;
 
 test("the attendance toggle is two pressed-state buttons in a group named for the student", () => {
   const html = draw(h(ui.AttendanceToggle, { name: "Student One", value: "Absent", onChange: () => {} }));
@@ -175,7 +200,7 @@ test("a Sessions figure is a pressed-state button when it does something and pla
   assert.doesNotMatch(plain, /button/);
 });
 
-test("My work opens on Everyone, shows both switch buttons with counts, and tells Mine from Everyone when empty", () => {
+test("My work opens on Everyone, shows both switch buttons with counts, and tells My actions from Everyone when empty", () => {
   const rows = [task("T1", "u1"), task("T2", "u2")];
   const props = {
     rows,
@@ -191,7 +216,7 @@ test("My work opens on Everyone, shows both switch buttons with counts, and tell
     onClear: () => {},
   };
   const html = draw(h(ui.WorkQueue, props));
-  assert.match(html, /<button type="button" aria-pressed="false">Mine <span><bdi dir="ltr">1<\/bdi><\/span><\/button>/);
+  assert.match(html, /<button type="button" aria-pressed="false">My actions <span><bdi dir="ltr">1<\/bdi><\/span><\/button>/);
   assert.match(html, /<button type="button" aria-pressed="true">Everyone <span><bdi dir="ltr">2<\/bdi><\/span><\/button>/);
   assert.match(html, /Call T1/);
   assert.match(html, /Call T2/, "Everyone is the page as it was");
@@ -254,6 +279,69 @@ test("the group cards come in the listed order, with a sort in front and an empt
   assert.doesNotMatch(empty, /group-grid/);
 });
 
+test("a Sessions figure can say what it counts in its tooltip, and the footnote tells the truth about pressing", async () => {
+  const withTitle = draw(h(ui.SessionFigureButton, { value: 3, label: "Sessions today", title: "Not cancelled.", pressed: false, onPress: () => {} }));
+  assert.match(withTitle, /<button type="button" class="people-figure" title="Not cancelled\." aria-pressed="false">/);
+  assert.doesNotMatch(draw(h(ui.SessionFigureButton, { value: 3, label: "Sessions today", pressed: false, onPress: () => {} })), /title=/);
+  const source = await read("app/operations.tsx");
+  assert.match(source, /t\("Pressing a figure filters the week shown and keeps your other filters\."\)/);
+  assert.doesNotMatch(source, /Press a figure to show those sessions/, "the old sentence promised more than a figure does");
+  assert.match(source, /title=\{t\("Today's sessions that are not cancelled\./, "Sessions today says what it counts");
+  const { ar } = await vite.ssrLoadModule("/lib/i18n/ar.ts");
+  assert.ok(ar["Pressing a figure filters the week shown and keeps your other filters."]);
+  assert.ok(ar["Today's sessions that are not cancelled. Pressing it shows today and keeps your other filters, the status filter included."]);
+  // Pressing Sessions today leaves the status filter alone.
+  assert.deepEqual(figureTarget("today", { filter: "Cancelled", week: 3, day: "All" }, "Friday"), { view: { filter: "Cancelled", week: 0, day: "Friday" } });
+});
+
+test("while a save runs, the session steps that save (and Unavailable) are disabled in the menu and in front, not silently closed", async () => {
+  const menu = await read("components/row-actions.tsx");
+  assert.match(menu, /disabled=\{a\.disabled\}/);
+  assert.match(menu, /title=\{a\.title\}/);
+  const source = await read("app/operations.tsx");
+  for (const key of ["confirm", "unavailable", "undo-done", "done"]) {
+    const at = source.indexOf(`key: "${key}"`, source.indexOf('const reply = t("Your answer")'));
+    assert.ok(at > 0, key + " is a step");
+    assert.match(source.slice(at, at + 700), /disabled: busy/, key + " is switched off while busy");
+  }
+  assert.match(source, /disabled=\{first\.disabled\} title=\{first\.title\}/, "the button in front follows the same rule");
+  assert.match(source, /label: t\("Mark session done"\), title: t\("Ends the session now so students can give their feedback straight away\."\)/, "its tooltip is back");
+  assert.doesNotMatch(source, /saves: true/, "no step silently swallows a click while busy");
+});
+
+test("the count chip on the pressed My actions / Everyone button passes 4.5 to 1", async () => {
+  const css = await read("app/globals.css");
+  const rule = css.match(/\.people-scope button\[aria-pressed="true"\] span\{background:(#[0-9a-f]{3,6});color:(#[0-9a-f]{3,6})\}/i);
+  assert.ok(rule, "the chip rule is a solid colour pair, not a see-through one");
+  const full = (hex) => (hex.length === 4 ? "#" + [...hex.slice(1)].map((c) => c + c).join("") : hex);
+  const light = (short) => {
+    const hex = full(short);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  assert.ok(ratio(rule[1], rule[2]) >= 4.5, "chip text on chip: " + ratio(rule[1], rule[2]).toFixed(2));
+  const pressed = css.match(/\.people-scope button\[aria-pressed="true"\]\{background:(#[0-9a-f]{3,6});color:(#[0-9a-f]{3,6})\}/i);
+  assert.ok(pressed && ratio(pressed[1], pressed[2]) >= 4.5, "the pressed button's own words pass too");
+});
+
+test("the Groups page says there are no groups when there are none, and offers the way back only when a filter hid them", () => {
+  const none = draw(h(ui.GroupsEmpty, { hasGroups: false, onClear: () => {} }));
+  assert.match(none, /You have no groups yet/);
+  assert.doesNotMatch(none, /No group matches these filters/);
+  assert.doesNotMatch(none, /<button/, "nothing to clear");
+  assert.doesNotMatch(none, /lucide-filter-x/, "no filter icon when no filter is involved");
+  const hidden = draw(h(ui.GroupsEmpty, { hasGroups: true, onClear: () => {} }));
+  assert.match(hidden, /No group matches these filters/);
+  assert.match(hidden, /<button type="button" class="small-btn">Clear filters<\/button>/);
+  assert.match(draw(h(ui.GroupsEmpty, { hasGroups: false, onClear: () => {} }), "ar"), /ليست لديك مجموعات بعد/);
+});
+
+test("the Groups page hands its own group count to that block", async () => {
+  const source = await read("app/operations.tsx");
+  assert.match(source, /<GroupsEmpty\s+hasGroups=\{groups\.length > 0\}/);
+});
+
 test("Home has Log contact and Log a group message in its heading", () => {
   const html = draw(h(ui.HomeContactButtons, { onContact: () => {}, onGroup: () => {} }));
   assert.match(html, /class="primary"[^>]*>.*Log contact/);
@@ -298,11 +386,13 @@ test("the heat-map cells of coach availability say what they are and whether the
 
 test("Student progress folds Graduates per group away and its week figures follow the chosen week", async () => {
   const progress = await read("app/coach-progress.tsx");
-  assert.match(progress, /<GraduatesByGroup startOpen=\{false\} \/>/);
+  assert.match(progress, /<GraduatesByGroup \/>/, "it passes nothing: the table is closed everywhere by default");
+  assert.doesNotMatch(progress, /startOpen/);
   assert.match(progress, /t\("Attended in \{v0\}"/);
   assert.match(progress, /t\("Gigs rejected in \{v0\}"/);
   const fold = await read("app/graduates-by-group.tsx");
-  assert.match(fold, /startOpen = true/, "everywhere else it still opens");
+  assert.match(fold, /startOpen = false/, "closed unless a caller asks for it open");
+  assert.match(fold, /<details className="panel portal-gap" open=\{startOpen\}>/);
 });
 
 test("the new component file uses only logical CSS directions", async () => {
@@ -331,7 +421,7 @@ test("every string the new pieces show has its Arabic, with the same placeholder
   pull("people-ui.tsx", await read("app/people-ui.tsx"));
   // Labels that reach t() through a table are not literal calls.
   for (const o of [...groupSorts, ...studentFilterOptions]) found.add(o.label);
-  assert.ok(found.has("Mine") && found.has("Not marked yet") && found.has("Most students"), "the strings were found");
+  assert.ok(found.has("My actions") && found.has("Not marked yet") && found.has("Most students"), "the strings were found");
   assert.deepEqual([...found].filter((key) => !(key in ar)), []);
 
   // The block this slice added: every key has a translation and its own placeholders, and is used.
@@ -340,6 +430,8 @@ test("every string the new pieces show has its Arabic, with the same placeholder
   assert.ok(start > 0, "the block is in lib/i18n/ar.ts");
   const keys = [...file.slice(start).matchAll(/^ {2}("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),\r?$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]);
   assert.ok(keys.length >= 30, "the block holds the slice's strings");
+  assert.ok(!keys.some(([key]) => key === "Mine"), "\"Mine\" is another slice's key (my cases); this slice says \"My actions\"");
+  assert.ok(keys.some(([key]) => key === "My actions"));
   const sources = (await Promise.all(["app/operations.tsx", "app/people-ui.tsx", "app/coach-progress.tsx", "lib/domain/people-ui.ts"].map(read))).join("\n");
   for (const [key, value] of keys) {
     const holes = (text) => (text.match(/\{v\d+\}/g) || []).sort().join();

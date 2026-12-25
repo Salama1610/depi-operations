@@ -13,7 +13,7 @@ type Row = Record<string, any>;
 
 // ---- My work ----------------------------------------------------------------
 
-/** "Everyone" is the page as it was; "Mine" keeps the actions the signed-in person owns. */
+/** "Everyone" is the page as it was; "My actions" (scope "mine") keeps the actions the signed-in person owns. */
 export type WorkScope = "mine" | "everyone";
 
 /** The actions whose owner is this person. Nobody signed in owns nothing. */
@@ -27,7 +27,7 @@ export type QueueCounts = { all: number; overdue: number; dueToday: number; noCo
 /**
  * The counts on the four queue tabs. "Everyone" is the figures the page always
  * showed (the caller passes them: the "No Contact" one counts students, not
- * actions). For "Mine" the counts are worked out from the person's own open
+ * actions). For "My actions" the counts are worked out from the person's own open
  * actions the same way the page works them out for everyone: late is a due time
  * before now, due today is the same UTC day, and "No Contact" is how many
  * students whose weekly contact is due have an action of this person's.
@@ -51,6 +51,15 @@ export function workCounts(input: {
     dueToday: own.filter((task) => String(task.due).slice(0, 10) === day).length,
     noContact: students.size,
   };
+}
+
+/**
+ * Whether a row says "Overdue": the action is still open and its due time has passed.
+ * A done or cancelled action keeps its date but is not late any more. (The same rule
+ * as the page's Overdue count: open and due before now.)
+ */
+export function taskIsLate(task: Row, nowIso: string): boolean {
+  return task.status === "Open" && String(task.due) < nowIso;
 }
 
 /** The priorities that get a word on a row. Normal is the everyday case and stays silent. */
@@ -91,11 +100,12 @@ export function servicesSummary(line: Row | null | undefined): ServicesSummary {
 }
 
 /**
- * The one total above the Students list. The list can hold students of other
- * groups that the person reaches through a client account or a coach role; the
- * page counted the person's own students in the heading and everything listed in
- * the pager, so the two numbers differed. Now the line gives what is listed
- * first and, when it differs, the split.
+ * How the Students list splits. The list can hold students of other groups that
+ * the person reaches through a client account or a coach role. The panel heading
+ * counts only the person's own students and the pager counts everything listed,
+ * and both stay as they were: this only works out the split the note under the
+ * filters gives (listed, the person's own, and the others), shown when there are
+ * others.
  */
 export function listedTotals(listed: number, own: number): { listed: number; own: number; others: number } {
   const mine = Math.min(Math.max(0, own), listed);
@@ -155,8 +165,10 @@ export function figureIsOn(figure: SessionFigure, view: ScheduleView, todayName:
 
 /**
  * What pressing a figure does. The ones with a filter of their own set it (and
- * pressing again clears it); "missing attendance" opens the Attendance tab,
- * which lists the registers that are not complete.
+ * pressing again clears it). "Sessions today" sets the week and the day and leaves
+ * the status filter alone. "Missing attendance" opens the Attendance tab, which
+ * lists every held register (not only the incomplete ones), so the figure is a
+ * way in, not a filter.
  */
 export function figureTarget(figure: SessionFigure, view: ScheduleView, todayName: string): { view: ScheduleView } | { tab: "attendance" } {
   if (figure === "attendance") return { tab: "attendance" };

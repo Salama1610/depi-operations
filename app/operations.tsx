@@ -36,8 +36,8 @@ import { PortalCoaches } from "./portal-coaches";
 import { BuyNext } from "./buy-next";
 import { Opportunities } from "./opportunities";
 import { Inbox } from "./inbox";
-import { AttendanceToggle, FilteredEmpty, HomeContactButtons, SessionFigureButton, SortedGroups, StudentExtras, TaskFlags, WorkQueue } from "./people-ui";
-import { figureIsOn, figureTarget, listedTotals, primaryStep, servicesSummary, studentFilterOptions } from "@/lib/domain/people-ui";
+import { AttendanceToggle, FilteredEmpty, GroupsEmpty, HomeContactButtons, SessionFigureButton, SortedGroups, StudentExtras, TaskFlags, WorkQueue } from "./people-ui";
+import { figureIsOn, figureTarget, listedTotals, primaryStep, servicesSummary, studentFilterOptions, taskIsLate } from "@/lib/domain/people-ui";
 import { scoreOf } from "@/lib/domain/feedback";
 import { badgeColour, cueTone, percentLevel, statusLevel } from "@/lib/domain/levels";
 import { holdsPrivateAccess, PRIVATE_SITE } from "@/lib/private-version";
@@ -1351,7 +1351,7 @@ export default function Operations({ module: initialModule }: { module: string }
               ) : (
                 <strong>{task.title}</strong>
               )}
-              <TaskFlags priority={task.priority} late={task.due < new Date().toISOString()} />
+              <TaskFlags priority={task.priority} late={taskIsLate(task, new Date().toISOString())} />
               <button
                 className="text-link muted"
                 onClick={() =>
@@ -2658,7 +2658,8 @@ See you there!`,
     // groups that they can reach through a client account or a coach role stay in the list for the work but are shown apart.
     const ownGroupIds = dashboardRole === "coordinator" ? groupsHeldBy(groups, user.id, ["coordinator"]) : dashboardRole === "supervisor" ? groupsHeldBy(groups, user.id, ["supervisor"]) : new Set<string>();
     const ownRows = ownGroupIds.size ? rows.filter((s) => ownGroupIds.has(s.group_id)) : rows;
-    // One total (25 December 2026): the heading counted the person's own students and the pager counted everything listed.
+    // The split behind the note under the filters (25 December 2026): how many are listed, how many are the person's own and
+    // how many belong to other groups. The number in the panel heading is still the person's own students, as it always was.
     const total = listedTotals(rows.length, ownRows.length);
     content = (
       <>
@@ -2696,9 +2697,9 @@ See you there!`,
               }}
             />
           ) : (
-            <FilteredEmpty title={t("There are no students in your workspace yet")} />
+            <FilteredEmpty filtered={false} title={t("There are no students in your workspace yet")} />
           ),
-          <span className="count">{rows.length}</span>,
+          <span className="count">{ownRows.length}</span>,
         )}
       </>
     );
@@ -2743,7 +2744,7 @@ See you there!`,
           (c: Row) => c.student_id === t.student_id && c.status !== "Closed",
         ),
       );
-    // The queue tabs, a Mine / Everyone switch and the list are app/people-ui.tsx (25 December 2026).
+    // The queue tabs, a My actions / Everyone switch and the list are app/people-ui.tsx (25 December 2026).
     // It opens on Everyone, as the page always did; the switch keeps the person's own actions.
     content = (
       <WorkQueue
@@ -2774,10 +2775,8 @@ See you there!`,
           return { critical: ss.filter((s) => s.risk.status === "Critical").length, students: ss.length };
         }}
         empty={
-          <FilteredEmpty
-            title={t("No group matches these filters")}
-            text={t("Clear the search or the provider to see more groups.")}
-            clearLabel={t("Clear filters")}
+          <GroupsEmpty
+            hasGroups={groups.length > 0}
             onClear={() => {
               setSearch("");
               setProviderFilter("All");
@@ -3135,8 +3134,9 @@ See you there!`,
           {paysPeople && <TabsTrigger value="pay">{t("Sessions held")}</TabsTrigger>}
         </TabsList>
         <TabsContent value="schedule">
-        {/* The figures count every week, not the week below, and four of them open the schedule on what they
-            count (a figure with no filter of its own stays plain). Same numbers as before (25 December 2026). */}
+        {/* The figures count every week, not the week below. Four are buttons: three filter the week shown (on top of
+            the other filters, so a figure can read more than the schedule then lists) and Missing attendance opens the
+            Attendance tab. A figure with no filter of its own stays plain. Same numbers as before (25 December 2026). */}
         <div className="mini-stats session-stats">
           {(() => {
             const view = { filter, week: sessionWeek, day: sessionFilters.day };
@@ -3162,6 +3162,7 @@ See you there!`,
                     ).length
                   }
                   label={t("Sessions today")}
+                  title={t("Today's sessions that are not cancelled. Pressing it shows today and keeps your other filters, the status filter included.")}
                   pressed={figureIsOn("today", view, todayName)}
                   onPress={press("today")}
                 />
@@ -3196,7 +3197,7 @@ See you there!`,
             );
           })()}
         </div>
-        <p className="footnote">{t("Press a figure to show those sessions in the schedule below. The counts cover every week, not only the week shown.")}</p>
+        <p className="footnote">{t("Pressing a figure filters the week shown and keeps your other filters.")}</p>
         <div className="filter-row">
           <div className="week-nav" role="group" aria-label={t("Week")}>
             <button type="button" className="small-btn" onClick={() => setSessionWeek(sessionWeek - 1)} aria-label={t("Previous week")}>
@@ -3435,14 +3436,14 @@ See you there!`,
               const reply = t("Your answer");
               const session = t("This session");
               const plan = t("Change the schedule");
-              type Step = RowAction & { title?: string; saves?: boolean };
-              const steps: Step[] = [];
+              // While a save is running the steps that save, and Unavailable, are switched off, as their buttons were.
+              const steps: RowAction[] = [];
               if (canAttend(r))
                 steps.push({
                   key: "confirm",
                   group: reply,
                   icon: <Check size={14} />,
-                  saves: true,
+                  disabled: busy,
                   label: asCoordinator ? t("Confirm · then message the group") : t("Attending"),
                   title: asCoordinator
                     ? t("Recorded in the app. You then get a ready message to paste in the group's WhatsApp.")
@@ -3454,7 +3455,7 @@ See you there!`,
               // The coordinator can send the group its confirmation again.
               if (answersAsCoordinator(r) && r.status === "Confirmed" && Date.parse(r.starts_at) > Date.now())
                 steps.push({ key: "message", group: reply, icon: <MessageCircle size={14} />, label: t("Message the group"), onClick: () => setGroupMessage(confirmMessage(r)) });
-              if (canDecline(r)) steps.push({ key: "unavailable", group: reply, label: t("Unavailable"), onClick: () => open("session_unavailable", r) });
+              if (canDecline(r)) steps.push({ key: "unavailable", group: reply, label: t("Unavailable"), disabled: busy, onClick: () => open("session_unavailable", r) });
               if (takesAttendance(r)) steps.push({ key: "attendance", group: session, label: t("Take attendance"), onClick: () => openAttendance(r) });
               if (r.status !== "Cancelled" && sessionEnded(r as any) && (sessionGroupOf(r)?.coordinator === user.id || r.coordinator_id === user.id || myNotes.has(r.id)))
                 steps.push({
@@ -3466,9 +3467,9 @@ See you there!`,
                 });
               if (marksDone(r)) {
                 if (r.ended_at)
-                  steps.push({ key: "undo-done", group: session, label: t("Undo marking the session done"), saves: true, onClick: () => quick("session_done", { id: r.id, undo: true }) });
+                  steps.push({ key: "undo-done", group: session, label: t("Undo marking the session done"), disabled: busy, onClick: () => quick("session_done", { id: r.id, undo: true }) });
                 else if (Date.parse(r.starts_at) <= Date.now() && Date.parse(r.starts_at) + Number(r.duration_minutes || 180) * 60000 > Date.now())
-                  steps.push({ key: "done", group: session, icon: <Check size={14} />, label: t("Mark session done"), saves: true, onClick: () => quick("session_done", { id: r.id }) });
+                  steps.push({ key: "done", group: session, icon: <Check size={14} />, label: t("Mark session done"), title: t("Ends the session now so students can give their feedback straight away."), disabled: busy, onClick: () => quick("session_done", { id: r.id }) });
               }
               if (can(user.roles, ["Coach Operations", "Operations Systems / Admin"]) && r.status !== "Cancelled")
                 steps.push({ key: "coach", group: session, label: Date.parse(r.starts_at) > Date.now() ? t("Change coach") : t("Who held it"), onClick: () => open("session_coach", { ...r, mode: "existing", coach_id: "" }) });
@@ -3477,14 +3478,11 @@ See you there!`,
                 steps.push({ key: "cancel", group: plan, label: t("Cancel"), onClick: () => open("session_cancel", r) });
               }
               const first = steps.find((x) => x.key === primaryStep(steps.map((y) => y.key)));
-              // A step that saves does nothing while another save is running, as its button was disabled.
-              const later: RowAction[] = steps
-                .filter((x) => x !== first)
-                .map((x) => ({ ...x, onClick: x.saves ? () => (busy ? undefined : x.onClick()) : x.onClick }));
+              const later: RowAction[] = steps.filter((x) => x !== first);
               return (
                 <div className="detail-actions">
                   {first && (
-                    <button type="button" className="small-btn step-primary" disabled={first.saves && busy} title={first.title} onClick={first.onClick}>
+                    <button type="button" className="small-btn step-primary" disabled={first.disabled} title={first.title} onClick={first.onClick}>
                       {first.icon} {first.label}
                     </button>
                   )}

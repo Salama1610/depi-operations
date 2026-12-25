@@ -876,7 +876,7 @@ input:focus-visible {
 .attendance-toggle button.is-on.absent{background:#fdeeea;color:#b26054;font-weight:600}
 
 /* next: ui-people (25 December 2026). My day and People: the owner on every task row at every width, the
-   Mine / Everyone switch, priority words, session figures that are buttons, the one step in front of a
+   My actions / Everyone switch, priority words, session figures that are buttons, the one step in front of a
    session row, the attendance toggle's state word, the extra line on a student row and the empty states.
    Colours that carry words are #5b677d or darker on white, so they pass 4.5 to 1. */
 .task-row .task-owner{display:block;font-size:12px;color:#5b677d}
@@ -887,7 +887,7 @@ input:focus-visible {
 .people-scope button+button{border-inline-start:1px solid #d3dbe9}
 .people-scope button span{padding:0 6px;border-radius:4px;background:#e9eef7;font-size:12px;color:#44546f}
 .people-scope button[aria-pressed="true"]{background:#315ce8;color:#fff}
-.people-scope button[aria-pressed="true"] span{background:#ffffff33;color:#fff}
+.people-scope button[aria-pressed="true"] span{background:#ffffff;color:#244ac8}
 .people-scope button:hover:not([aria-pressed="true"]){background:#f4f6ff}
 .mini-stats.session-stats>span,.mini-stats.session-stats .people-figure{color:#5b677d}
 .mini-stats .people-figure{display:block;text-align:start;font:inherit;font-size:12px;background:none;border:1px solid transparent;border-inline-start:3px solid transparent;border-radius:7px;padding:6px 10px;margin:-7px 0;min-width:0}

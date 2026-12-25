@@ -22,8 +22,8 @@ function Share({ pct }: { pct: number }) {
   );
 }
 
-/** `startOpen` is whether the table opens expanded: the portal view keeps it open, the coach's list starts it closed (25 December 2026). */
-export function GraduatesByGroup({ startOpen = true }: { startOpen?: boolean }) {
+/** `startOpen` is whether the table opens expanded. It starts closed everywhere (25 December 2026): the table is a second job on the page. */
+export function GraduatesByGroup({ startOpen = false }: { startOpen?: boolean }) {
   const t = useT();
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");

@@ -7,7 +7,7 @@
 // record. The decisions behind them are in lib/domain/people-ui.ts.
 
 import { Fragment, useState, type ReactNode } from "react";
-import { Check, FilterX, MessageCircle, Plus, X } from "lucide-react";
+import { Check, FilterX, MessageCircle, Plus, Users, X } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { badgeColour, statusLevel } from "@/lib/domain/levels";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -31,10 +31,23 @@ type Row = Record<string, any>;
  * block (`.empty`) but says what happened and gives a button, where the old one
  * answered "Nothing waiting here" with a green tick to every empty list.
  */
-export function FilteredEmpty({ title, text, clearLabel, onClear }: { title: string; text?: string; clearLabel?: string; onClear?: () => void }) {
+export function FilteredEmpty({
+  title,
+  text,
+  clearLabel,
+  onClear,
+  filtered = true,
+}: {
+  title: string;
+  text?: string;
+  clearLabel?: string;
+  onClear?: () => void;
+  /** False when nothing is hidden by a filter (there is simply nothing yet): the icon is then the people one. */
+  filtered?: boolean;
+}) {
   return (
     <div className="empty people-empty" role="status">
-      <FilterX size={30} aria-hidden="true" />
+      {filtered ? <FilterX size={30} aria-hidden="true" /> : <Users size={30} aria-hidden="true" />}
       <h3>{title}</h3>
       {text && <p>{text}</p>}
       {onClear && clearLabel && (
@@ -64,7 +77,7 @@ export function TaskFlags({ priority, late }: { priority?: string; late: boolean
 }
 
 /**
- * My work's queue: a "Mine / Everyone" switch, the four queue tabs and the list.
+ * My work's queue: a "My actions / Everyone" switch, the four queue tabs and the list.
  * "Everyone" is the page as it was and is where it opens. The rows arrive
  * already narrowed by the page's search and filter; the switch only keeps the
  * person's own, and the tab counts follow the switch. The list is drawn by the
@@ -115,7 +128,7 @@ export function WorkQueue({
     <>
       <div className="people-scope" role="group" aria-label={t("Whose actions")}>
         <button type="button" aria-pressed={scope === "mine"} onClick={() => setScope("mine")}>
-          {t("Mine")} <span><bdi dir="ltr">{mineTasks(open, userId).length}</bdi></span>
+          {t("My actions")} <span><bdi dir="ltr">{mineTasks(open, userId).length}</bdi></span>
         </button>
         <button type="button" aria-pressed={scope === "everyone"} onClick={() => setScope("everyone")}>
           {t("Everyone")} <span><bdi dir="ltr">{open.length}</bdi></span>
@@ -136,9 +149,10 @@ export function WorkQueue({
         {shown.length ? (
           render(shown)
         ) : !open.length ? (
-          <FilteredEmpty title={t("No open actions")} text={t("Every action in your workspace is done.")} />
+          <FilteredEmpty filtered={false} title={t("No open actions")} text={t("Every action in your workspace is done.")} />
         ) : scope === "mine" && !narrowed ? (
           <FilteredEmpty
+            filtered={false}
             title={t("You have no open actions")}
             text={t("Nothing is waiting on you. Everyone shows the actions of the people you follow.")}
             clearLabel={t("Show everyone's actions")}
@@ -157,6 +171,25 @@ export function WorkQueue({
         )}
       </section>
     </>
+  );
+}
+
+/**
+ * What the Groups page shows when no card remains. It says "You have no groups yet" when
+ * the person has none at all, and gives the filtered block with its way back only when
+ * the search or the provider is what hid them.
+ */
+export function GroupsEmpty({ hasGroups, onClear }: { hasGroups: boolean; onClear: () => void }) {
+  const t = useT();
+  return hasGroups ? (
+    <FilteredEmpty
+      title={t("No group matches these filters")}
+      text={t("Clear the search or the provider to see more groups.")}
+      clearLabel={t("Clear filters")}
+      onClear={onClear}
+    />
+  ) : (
+    <FilteredEmpty filtered={false} title={t("You have no groups yet")} />
   );
 }
 
@@ -286,20 +319,24 @@ export function HomeContactButtons({ onContact, onGroup }: { onContact: () => vo
 }
 
 /**
- * One figure of the Sessions strip. With `onPress` it is a button that shows
- * those sessions in the schedule; without, it is the plain figure it was.
- * `scope` says what the number covers ("all weeks").
+ * One figure of the Sessions strip. With `onPress` it is a button that filters
+ * the schedule on the week shown (the other filters stay on); without, it is the
+ * plain figure it was. `scope` says what the number covers ("all weeks") and
+ * `title` says what it counts when that is not obvious from the label.
  */
 export function SessionFigureButton({
   value,
   label,
   scope,
+  title,
   pressed,
   onPress,
 }: {
   value: ReactNode;
   label: string;
   scope?: string;
+  /** The tooltip: what the number counts, translated. */
+  title?: string;
   pressed?: boolean;
   onPress?: () => void;
 }) {
@@ -311,10 +348,10 @@ export function SessionFigureButton({
     </>
   );
   return onPress ? (
-    <button type="button" className="people-figure" aria-pressed={pressed} onClick={onPress}>
+    <button type="button" className="people-figure" title={title} aria-pressed={pressed} onClick={onPress}>
       {inner}
     </button>
   ) : (
-    <span>{inner}</span>
+    <span title={title}>{inner}</span>
   );
 }
