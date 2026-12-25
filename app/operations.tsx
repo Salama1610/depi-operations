@@ -5445,6 +5445,11 @@ See you there!`,
           </TabsContent>
           <TabsContent value="older">
         <p className="footnote">{t("Recording services and their proofs ended on 12 November 2026. These are the ones recorded before then: they stay readable and can still be reviewed.")}</p>
+        {filterOpts.length > 1 && (
+          <div className="filter-row">
+            <Pick label={t("Filter records")} value={filter} onChange={setFilter} options={filterOpts} />
+          </div>
+        )}
         <div className="mini-stats">
           <span>
             <strong>{reviews.length}</strong> {t("Awaiting review")}
@@ -6226,7 +6231,8 @@ See you there!`,
                           aria-label={t("Search records")}
                         />
                       </label>
-                      {filterOpts.length > 1 && (
+                      {/* On Quality the status filter narrows only the older proofs, so it sits in that section (25 December 2026). */}
+                      {filterOpts.length > 1 && module !== "quality" && (
                         <Pick
                           label={t("Filter records")}
                           value={filter}
