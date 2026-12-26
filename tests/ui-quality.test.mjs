@@ -414,7 +414,10 @@ test("every string these screens add has an Arabic translation with the same pla
     const names = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
     assert.equal(names(value), names(key), `placeholders differ for "${key}"`);
   }
-  // The block keeps the file's line endings.
+  // The block keeps the file's line endings: all of one kind (a Windows checkout turns them to CRLF, the repository and CI hold LF).
   const raw = await readFile(new URL("../lib/i18n/ar.ts", import.meta.url), "utf8");
-  assert.ok(!/[^\r]\n/.test(raw.slice(raw.indexOf("// next: ui-quality"))), "the block uses CRLF like the rest of the file");
+  const tail = raw.slice(raw.indexOf("// next: ui-quality"));
+  const withCr = (tail.match(/\r\n/g) || []).length;
+  const withoutCr = (tail.match(/(?<!\r)\n/g) || []).length;
+  assert.ok(withCr === 0 || withoutCr === 0, "the block's line endings are all the same kind, not a mixture");
 });
