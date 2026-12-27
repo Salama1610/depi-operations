@@ -447,6 +447,7 @@ test("the stylesheet reader follows the cascade", () => {
 // below WCAG AA: [the selector, the property, the backgrounds it is drawn on,
 // each named by the selector or variable that paints it].
 const page = [".app-main", "var(--background)"];
+const onCard = ["var(--card)", "var(--background)"];
 const darkened = [
   [".app-sidebar [data-slot=sidebar-group-label]", "color", ["var(--sidebar)"]],
   [".staff-only", "color", ["var(--sidebar)"]],
@@ -484,6 +485,30 @@ const darkened = [
   [".field input", "border-color", [".field input", ".panel", ".action-dialog"]],
   [".field select", "border-color", [".field select", ".panel", ".action-dialog"]],
   [".field textarea", "border-color", [".field textarea", ".panel", ".action-dialog"]],
+  // Found by measuring the rendered console on invented data (28 December 2026):
+  // the secondary lines of student rows, group cards, tasks and tables.
+  [".student-identity small", "color", onCard],
+  [".student-next small", "color", onCard],
+  [".group-owners", "color", onCard],
+  [".group-metrics", "color", onCard],
+  [".group-card > p", "color", onCard],
+  [".footnote", "color", onCard],
+  [".text-link.muted", "color", onCard],
+  [".text-link.muted span", "color", onCard],
+  [".table-subline", "color", onCard],
+  [".due.late", "color", onCard],
+  [".pick-label", "color", onCard],
+  [".round-tag", "color", [".topbar"]],
+  [".demo-label", "color", [".demo-label"]],
+  [".dash-kpi small", "color", onCard],
+  [".pagination", "color", onCard],
+  [".mini-stats span", "color", onCard],
+  [".queue-tabs button", "color", onCard],
+  [".group-link", "color", onCard],
+  [".confirm-pill.is-wait", "color", [".confirm-pill.is-wait"]],
+  [".ac-gap", "color", onCard],
+  [".credit-empty", "color", onCard],
+  [".avatar.rose", "color", [".avatar.rose"]],
   // text-muted-foreground of the shared components: on the page, on white
   // and on the grey of a tab list.
   [":root", "--muted-foreground", ["var(--background)", "var(--card)", "var(--muted)"]],

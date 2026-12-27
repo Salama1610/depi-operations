@@ -1,5 +1,6 @@
 "use client";
 import { LanguageToggle, useDir, useLocale, useT } from "@/lib/i18n/context";
+import { riskReasonText, storedTitle } from "@/lib/i18n/stored-title";
 import {
   ControlCenter,
   ReportsPanel,
@@ -1319,7 +1320,7 @@ export default function Operations({ module: initialModule }: { module: string }
               {extras?.(s)}
             </span>
             <span className="student-next">
-              <span>{s.next_task?.title || t("No next action")}</span>
+              <span>{s.next_task ? storedTitle(t, s.next_task.title) : t("No next action")}</span>
               <small>
                 {s.coordinator_name} ·{" "}
                 {s.next_task ? fmt(s.next_task.due) : t("Assign an action")}
@@ -1368,7 +1369,7 @@ export default function Operations({ module: initialModule }: { module: string }
                   )}
                 </>
               ) : (
-                <strong>{task.title}</strong>
+                <strong>{storedTitle(t, task.title)}</strong>
               )}
               <TaskFlags priority={task.priority} late={taskIsLate(task, new Date().toISOString())} />
               <button
@@ -1539,17 +1540,7 @@ export default function Operations({ module: initialModule }: { module: string }
     task: [...opsRoles, "Team Supervisor", "Coach", "Coach Operations"],
   };
   // The risk reasons and group trajectory sentences the server writes in English.
-  const riskReason = (text: string) => {
-    let m = text.match(/^Attendance (\d+)%$/);
-    if (m) return t("Attendance {v0}%", { v0: m[1] });
-    m = text.match(/^No valid contact in (\d+) days$/);
-    if (m) return t("No valid contact in {v0} days", { v0: m[1] });
-    m = text.match(/^(\d+) milestones? behind$/);
-    if (m) return t("{v0} milestones behind", { v0: m[1] });
-    m = text.match(/^(\d+) failed attempts in (\d+) days$/);
-    if (m) return t("{v0} failed attempts in {v1} days", { v0: m[1], v1: m[2] });
-    return t(text);
-  };
+  const riskReason = (text: string) => riskReasonText(t, text);
   const trajectoryReason = (text: any) => {
     const s = String(text || "");
     let m = s.match(/^([\d.]+) milestones behind the Week (\d+) expectation$/);
@@ -6419,7 +6410,7 @@ See you there!`,
                   <p className="next-action-line">
                     <strong>{t("Next action")}:</strong>{" "}
                     {selectedStudent.next_task
-                      ? `${selectedStudent.next_task.title} · ${fmt(selectedStudent.next_task.due)}`
+                      ? `${storedTitle(t, selectedStudent.next_task.title)} · ${fmt(selectedStudent.next_task.due)}`
                       : t("None yet")}
                   </p>
                 </div>
@@ -6567,8 +6558,7 @@ See you there!`,
                   <div className="next-action-box">
                     <small>{t("NEXT ACTION")}</small>
                     <h3>
-                      {selectedStudent.next_task?.title ||
-                        t("No next action assigned")}
+                      {selectedStudent.next_task ? storedTitle(t, selectedStudent.next_task.title) : t("No next action assigned")}
                     </h3>
                     <p>
                       {selectedStudent.next_task

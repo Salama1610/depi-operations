@@ -1,5 +1,6 @@
 "use client";
 import { useLocale, useT } from "@/lib/i18n/context";
+import { storedTitle } from "@/lib/i18n/stored-title";
 /** What a search result is, by name a person reads. */
 const searchKinds: Record<string, string> = { student: "Student", group: "Group", gig: "Paid service", evidence: "Service proof", case: "Case", account: "Client account", application: "Application", certificate: "Certificate", outcome: "Post-programme outcome" };
 import { SearchableSelect } from "@/components/searchable-select";
@@ -667,7 +668,7 @@ export function NotificationCenter({
           <span>
             <strong>
               {!n.read_at ? "● " : ""}
-              {n.title}
+              {storedTitle(t, n.title)}
             </strong>
             <small>
               {t(n.severity)} · {new Date(n.created_at).toLocaleString(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB")}

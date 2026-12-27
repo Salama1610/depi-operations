@@ -241,3 +241,157 @@ tr[data-clickable]:focus-visible > td {
     scroll-behavior: auto !important;
   }
 }
+
+/* Legibility, 28 December 2026. Read off the real console, rendered on
+   invented data and measured in the browser (ui-audit-5): small grey text on
+   the student rows, the group cards, the task list and the tables sat between
+   2.5:1 and 4.4:1, a late date was a washed-out red, and white on the orange
+   button was 4.0:1. Each colour below keeps its hue and is darkened to 4.5:1
+   or better on white, on the page grey and on the table-head grey; the tiny
+   sizes (9-10px) are raised to 11-12px. Nothing here changes what a screen
+   holds or does. */
+:root {
+  --fy-orange-deep: #c93d00;
+}
+.primary:hover,
+.student-primary:hover,
+.auth-submit:hover {
+  background: #b03500;
+  border-color: #b03500;
+}
+small,
+.footnote,
+.group-card > p,
+.group-owners,
+.group-metrics,
+.student-identity small,
+.student-next small,
+.text-link.muted,
+.text-link.muted span,
+.table-subline,
+.dash-table td small,
+.student-section-heading h3 small,
+.fr-panel > header small,
+.ca-sessions li small,
+.session-mini > a > span:last-child small,
+.stat span,
+.dash-kpi span,
+.dash-table th,
+.round-tag,
+.pick-label {
+  color: #5b677d;
+}
+/* The warning line of a student row keeps its own colour: the grey rule above
+   used to beat it, so "no contact yet" read as ordinary text. */
+.student-identity small.student-extra-warn {
+  color: #9a4f45;
+}
+.due.late {
+  color: #b3392e;
+}
+.demo-label {
+  color: #4a5ea8;
+  font-size: 11px;
+}
+.round-tag,
+.pick-label,
+.app-sidebar [data-slot="sidebar-group-label"] {
+  font-size: 11px;
+}
+.group-metrics,
+.group-owners {
+  font-size: 12px;
+}
+.table-subline {
+  font-size: 11px;
+}
+.search-box input::placeholder {
+  color: #66738a;
+}
+/* Buttons in the top bar were 28-30px square. */
+.header-actions .icon-btn,
+.header-actions .lang-toggle,
+.breadcrumb [data-slot="sidebar-trigger"] {
+  min-width: 36px;
+  min-height: 36px;
+}
+@media (max-width: 767px) {
+  .header-actions .icon-btn,
+  .header-actions .lang-toggle,
+  .breadcrumb [data-slot="sidebar-trigger"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The rest of the pale text the same measurement found (28 December 2026):
+   KPI and pagination lines, the tab counts, the calendar legend, capacity and
+   checklist captions, and the amber and red notes that were a shade too light
+   for their tinted backgrounds. Same hues, same rule: 4.5:1 or better. */
+.dash-kpi small,
+.dash-empty,
+.pagination,
+.mini-stats span,
+.mini-stats .mini-stat-btn,
+.queue-tabs button,
+.count,
+.student-platform-count,
+.checklist-track small,
+.capacity-card span,
+.portal-lede,
+.kpi-card small,
+.today-row small,
+.week-day small,
+.fr-date,
+.qr-handle-field,
+.fr-kpis span,
+.fr-table th,
+.fr-head small,
+.fr-hint,
+.fr-empty,
+.fr-card > small,
+.coach-qc-list small,
+.ca-legend span,
+.ca-label,
+.ca-day-col {
+  color: #5b677d;
+}
+.group-link {
+  color: #4660b8;
+}
+.confirm-pill.is-wait,
+.access-btn.is-missing-login,
+.ac-gap {
+  color: #7a5512;
+}
+.credit-empty,
+.credit-out,
+.mini-stats span.is-warning strong {
+  color: #9c3f37;
+}
+.avatar.rose {
+  color: #8f3a46;
+}
+
+.dash-scope,
+.dash-loading,
+.ca-heat th,
+.ca-grid th,
+.ca-week-meta,
+.pqc-portal small,
+.pqc-verdict small,
+.coach-progress-qc,
+.task-comment,
+.task-progress,
+.qr-meta,
+.svc-platform,
+.coach-qc-head small,
+.coach-gigs-list small {
+  color: #5b677d;
+}
+/* A chart legend names its series in the page's text colour: the pale green
+   and orange of the series themselves are 2.8:1 and 3.2:1 as text. The
+   swatch beside each name keeps the series colour. */
+.recharts-legend-item-text {
+  color: #41506b !important;
+}

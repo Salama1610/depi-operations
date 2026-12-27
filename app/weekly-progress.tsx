@@ -3,6 +3,7 @@
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, CalendarRange } from "lucide-react";
 import { useLocale, useT } from "@/lib/i18n/context";
+import { storedTitle } from "@/lib/i18n/stored-title";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { can } from "@/lib/domain/rules";
 import { sessionEnded } from "@/lib/domain/session-time";
@@ -616,7 +617,7 @@ function StudentWeek({
                 <TableCell>
                   {s.next_task ? (
                     <>
-                      {s.next_task.title}
+                      {storedTitle(t, s.next_task.title)}
                       <small className="table-subline">{String(s.next_task.due || "").slice(0, 10)}</small>
                     </>
                   ) : (

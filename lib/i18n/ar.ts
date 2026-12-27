@@ -3867,4 +3867,8 @@ export const ar: Record<string, string> = {
   "Not loaded. The message at the top of the page says why.": "لم تُحمَّل. توضّح الرسالة أعلى الصفحة السبب.",
   "Proof reviews of the old service-recording process": "مراجعات الإثباتات في طريقة تسجيل الخدمات القديمة",
   "The quality backlog, the SLA breaches, the proofs accepted in a period, the scenario and the policy below count the paid services recorded with proof and reviewed in stages. That recording stopped on 12 November 2026, so they are kept here for reference only.": "متأخرات الجودة وتجاوزات مستوى الخدمة والإثباتات المقبولة خلال فترة والسيناريو والسياسة أدناه تعدّ الخدمات المدفوعة المسجلة بإثبات والمراجَعة على مراحل. توقف هذا التسجيل في 12 نوفمبر 2026، فهي محفوظة هنا للرجوع إليها فقط.",
+  // next: ui-legibility (28 December 2026): the titles the server stores in English.
+  "Recovery plan": "خطة استرداد",
+  "Supervisor intervention": "تدخل المشرف",
+  "1 milestone behind": "متأخر مرحلة واحدة",
 };
