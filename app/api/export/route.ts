@@ -2,6 +2,7 @@ import { failure } from "@/lib/errors";
 import { actor, all, loadData, auditStmt, stmt, db, uid, now, rateLimit } from "@/lib/server";
 import { toCSV, toWorkbook, type Sheet } from "@/lib/spreadsheet";
 import { can, dataTransferRefusal, dataTransferRoles, ensure } from "@/lib/domain/rules";
+import { withInstructorNames } from "@/lib/domain/export-sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,8 @@ export async function GET(req: Request) {
       to = url.searchParams.get("to");
     const select = (name: string) => {
       let rows: any[] = flat(portal[name] || data[datasets[name] || exportOnly[name]] || []);
+      // The sessions sheet names the instructor next to each session (27 December 2026), before the search runs, so a search can find one by name.
+      if (name === "sessions") rows = withInstructorNames(rows, data.staff || [], data.groups || []);
       if (q) rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
       if (from) rows = rows.filter((r) => (r.created_at || r.starts_at || r.updated_at || "") >= from);
       if (to) rows = rows.filter((r) => (r.created_at || r.starts_at || r.updated_at || "") <= to + "T23:59:59Z");

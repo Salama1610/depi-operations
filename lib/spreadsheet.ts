@@ -25,11 +25,23 @@ export type Dropdown = { column: string; options: string[]; prompt?: string };
  */
 export type Sheet = { name: string; rows: any[]; columns?: string[]; dropdowns?: Dropdown[]; inputColumns?: string[]; filter?: boolean };
 
+/**
+ * What a CSV cell holds for a value. A missing value is an empty cell, as in the
+ * Excel file (27 December 2026): it used to be written as the word "null",
+ * because null counts as an object, and a number that is not a number (NaN)
+ * would have been written as "NaN". Lists and objects stay as JSON.
+ */
+function csvValue(v: any) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number" && !Number.isFinite(v)) return "";
+  return typeof v === "object" ? JSON.stringify(v) : v;
+}
+
 export function toCSV(rows: any[]) {
   const keys = Object.keys(rows[0] || { id: "" });
   return [
     keys.map(csvCell).join(","),
-    ...rows.map((r) => keys.map((k) => csvCell(typeof r[k] === "object" ? JSON.stringify(r[k]) : r[k])).join(",")),
+    ...rows.map((r) => keys.map((k) => csvCell(csvValue(r[k]))).join(",")),
   ].join("\r\n");
 }
 

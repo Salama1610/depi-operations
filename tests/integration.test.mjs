@@ -3317,6 +3317,55 @@ test("the students export and the workbook keep the columns they had: this week'
   const files = unzipSync(new Uint8Array(await book.arrayBuffer()));
   assert.ok(!Object.values(files).some((f) => strFromU8(f).includes("week_contact")), "nor of any tab of the workbook");
 });
+
+test("the sessions export names the instructor next to each session, and leaves the cell empty when nobody is known (27 December 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  current = { id: "owner", email: "owner@example.com" };
+  const exporter = await route("export");
+  const readCsv = (text) => {
+    const rows = [[]];
+    for (const m of text.replace(/^\uFEFF/, "").matchAll(/"((?:[^"]|"")*)"(,|\r\n|$)/g)) {
+      rows.at(-1).push(m[1].replaceAll('""', '"'));
+      if (m[2] === "\r\n") rows.push([]);
+    }
+    return rows.filter((r) => r.length > 1);
+  };
+  const r = await exporter.GET(new Request("https://test.local/api/export?module=sessions"));
+  assert.equal(r.status, 200, await r.clone().text());
+  const [head, ...body] = readCsv(await r.text());
+  const coachAt = head.indexOf("coach_id");
+  assert.ok(coachAt >= 0, "the coach's id is still a column");
+  assert.equal(head[coachAt + 1], "instructor_name", "the name sits right after it");
+  const workspace = await (await api.GET()).json();
+  const nameOf = new Map((workspace.staff || []).map((p) => [p.id, p.name]));
+  const groupOf = new Map((workspace.groups || []).map((g) => [g.id, g]));
+  assert.ok(body.length > 0, "the test data has sessions");
+  let named = 0;
+  for (const row of body) {
+    // The session's own coach, else its group's (by the staff list, or by the name the group row carries).
+    const group = groupOf.get(row[head.indexOf("group_id")]);
+    const id = row[coachAt] || group?.coach;
+    const known = row[coachAt] ? nameOf.get(row[coachAt]) : nameOf.get(group?.coach) || group?.coach_name;
+    // The "no coach yet" stand-in (system-unassigned-coach, "Unassigned coach") is nobody: the cell stays empty.
+    const expected = (id && !/^system-unassigned/.test(id) && !/^unassigned/i.test(known || "") && known) || "";
+    assert.equal(row[coachAt + 1], expected, "the instructor of " + row[head.indexOf("id")]);
+    if (expected) named += 1;
+    assert.doesNotMatch(row[coachAt + 1], /^(unassigned|n\/a|na|-)$/i, "no filler in the cell");
+  }
+  assert.ok(named > 0, "at least one session is named");
+  // A missing value is an empty cell: the sheet never says null, NaN, undefined or N/A anywhere.
+  for (const row of body) for (const cell of row) assert.doesNotMatch(cell, /^(null|nan|undefined|n\/a|unassigned.*)$/i, "no filler in any cell of " + row[head.indexOf("id")]);
+  // The search finds a session by its instructor's name.
+  const someone = [...new Set(body.map((row) => row[coachAt + 1]).filter(Boolean))][0];
+  const found = await exporter.GET(new Request("https://test.local/api/export?module=sessions&search=" + encodeURIComponent(someone)));
+  const hits = readCsv(await found.text()).slice(1);
+  assert.ok(hits.length > 0 && hits.every((row) => JSON.stringify(row).toLowerCase().includes(someone.toLowerCase())), "searching an instructor's name finds sessions");
+  // The workbook's sessions tab has the column too.
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const book = await exporter.GET(new Request("https://test.local/api/export?module=workbook"));
+  const files = unzipSync(new Uint8Array(await book.arrayBuffer()));
+  assert.ok(Object.values(files).some((f) => strFromU8(f).includes("instructor_name")), "the workbook's sessions tab");
+});
 
 test("demo accounts work on the demo groups only, and nobody else sees them", async () => {
   current = { id: "owner", email: "owner@example.com" };
