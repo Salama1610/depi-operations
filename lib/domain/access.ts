@@ -16,6 +16,7 @@
 import { can, roleNames, type Role } from "./rules.ts";
 import { roundPaymentRoles } from "./round-payments.ts";
 import { roundReportRoles } from "./round-report.ts";
+import { teamActivityRoles } from "./team-activity.ts";
 
 export type { Role };
 
@@ -146,6 +147,7 @@ export const tabIds = [
   "dashboard",
   "round-report",
   "round-payments",
+  "team-activity",
   "program",
   "work",
   "weekly",
@@ -255,6 +257,9 @@ function seesTab(tab: TabId, user: AccessUser, context: TabContext): boolean {
     // The post-round report, money included: the administrators only (12 December 2026).
     case "round-report":
       return holds(user, roundReportRoles) && !demo;
+    // How the staff use the system, counted from the activity log: the administrators only (28 December 2026).
+    case "team-activity":
+      return holds(user, teamActivityRoles) && !demo;
     // Every tracker and what everyone did: the administrator's view.
     case "dashboard":
       return has(Admin) && !demo;
@@ -313,7 +318,7 @@ export const tabSections: readonly TabSection[] = [
   { id: "services", label: "Services and accounts", tabs: ["gigs", "service-operations", "accounts", "opportunities", "coach-gigs"] },
   { id: "quality", label: "Quality", tabs: ["quality", "portal", "portal-qc", "feedback-review", "attendance-check", "quality-reports"] },
   { id: "follow-up", label: "Follow-up", tabs: ["dashboard", "program", "weekly", "cases", "reports"] },
-  { id: "administration", label: "Administration", tabs: ["administration", "round-report", "round-payments"] },
+  { id: "administration", label: "Administration", tabs: ["administration", "round-report", "round-payments", "team-activity"] },
 ];
 
 /** The sections that have at least one of these tabs, each with its visible tabs in the section's own order. */

@@ -25,6 +25,7 @@ import { PortalView } from "./portal-view";
 const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
 const RoundReport = lazy(() => import("./round-report").then((m) => ({ default: m.RoundReport })));
 const RoundPayments = lazy(() => import("./round-payments").then((m) => ({ default: m.RoundPayments })));
+const TeamActivity = lazy(() => import("./team-activity").then((m) => ({ default: m.TeamActivity })));
 const FeedbackReview = lazy(() => import("./feedback-review").then((m) => ({ default: m.FeedbackReview })));
 const QualityReports = lazy(() => import("./quality-reports").then((m) => ({ default: m.QualityReports })));
 const AttendanceCheck = lazy(() => import("./attendance-check").then((m) => ({ default: m.AttendanceCheck })));
@@ -67,6 +68,7 @@ import {
   CalendarClock,
   BriefcaseBusiness,
   Banknote,
+  Activity,
   FileText,
   Files,
   ShieldCheck,
@@ -216,6 +218,7 @@ const nav = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["round-report", "Post-round report", FileText],
   ["round-payments", "Round payments", Banknote],
+  ["team-activity", "Team activity", Activity],
   ["program", "Program flow", Flag],
   ["work", "My work", CheckCheck],
   ["weekly", "Weekly progress", CalendarRange],
@@ -3689,6 +3692,12 @@ See you there!`,
     content = (
       <Suspense fallback={<div className="dash-loading">{t("Loading…")}</div>}>
         <RoundReport />
+      </Suspense>
+    );
+  } else if (module === "team-activity") {
+    content = (
+      <Suspense fallback={<div className="dash-loading">{t("Loading…")}</div>}>
+        <TeamActivity />
       </Suspense>
     );
   } else if (module === "dashboard") {

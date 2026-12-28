@@ -39,6 +39,7 @@ const toolbarByTab = {
   dashboard: false,
   "round-report": false,
   "round-payments": false,
+  "team-activity": false,
   program: false,
   work: true,
   weekly: false,
