@@ -172,7 +172,16 @@ const casesElement = (props = {}) =>
   );
 
 test("the Cases register shows the open cases, its counts and pressed chips", () => {
-  const html = render(casesElement());
+  // The register reads Date.now() once; the fixture dates are fixed ones, so the clock is pinned to the
+  // fixture's own "now" (it used to count C7 overdue from 10:00 UTC on 28 Dec 2026, and fail from then on).
+  const realNow = Date.now;
+  Date.now = () => now;
+  let html;
+  try {
+    html = render(casesElement());
+  } finally {
+    Date.now = realNow;
+  }
   assert.match(html, /<h2>Open cases<\/h2><span class="count">8<\/span>/);
   assert.match(html, /<ol data-page="1" data-now="number"><li>C3<\/li><li>C2<\/li><li>C8<\/li><li>C6<\/li><li>C7<\/li><li>C4<\/li><li>C1<\/li><li>C9<\/li><\/ol>/, "the table gets the time the counts used");
   assert.match(html, /class="ca-chip is-on" aria-pressed="true">Open <bdi dir="ltr">8<\/bdi>/);
