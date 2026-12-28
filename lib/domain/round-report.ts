@@ -67,3 +67,19 @@ export function cleanReport(value: unknown): Report | null {
   if (!title || !sections.length) return null;
   return { title, subtitle: words(v.subtitle, 300), source: words(v.source, 1000), sections };
 }
+
+export type StatusTone = "good" | "warn" | "bad" | "neutral";
+
+/**
+ * The colour of a "Status" cell (28 December 2026). Colour only, never the
+ * message: the words stay in the cell. Missed first, then "except"/open/pending,
+ * then met/paid/done, so "Met except B" reads as a warning and "Not met" as a miss.
+ */
+export function reportStatusTone(text: string): StatusTone {
+  const s = String(text || "").trim().toLowerCase();
+  if (!s) return "neutral";
+  if (/^(not met|missed|overdue|unpaid|failed|fail|late|short|below|over budget|rejected|blocked)\b/.test(s) || /\bmissed\b/.test(s)) return "bad";
+  if (/\bexcept\b/.test(s) || /^(open|pending|provisional|partly|partial|waiting|in progress|due|estimate|estimated|undecided|to do|todo|at risk|watch)\b/.test(s)) return "warn";
+  if (/^(met|paid|done|complete|completed|closed|resolved|yes|ok|on track|approved|passed)\b/.test(s)) return "good";
+  return "neutral";
+}

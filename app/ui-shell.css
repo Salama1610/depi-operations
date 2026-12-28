@@ -395,3 +395,303 @@ small,
 .recharts-legend-item-text {
   color: #41506b !important;
 }
+
+/* Post-round report (28 December 2026): room to breathe, one reading column
+   beside a contents rail, and a coloured chip for a Status cell. The panels
+   had no inner padding at all, so the words touched the card edge. */
+.report-view {
+  gap: 16px;
+}
+.report-view .panel {
+  padding: 22px 28px;
+}
+.report-view .report-head {
+  display: grid;
+  gap: 12px;
+  padding: 20px 28px 18px;
+}
+.report-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.report-head-text {
+  flex: 1 1 320px;
+  min-inline-size: 0;
+}
+.report-view .report-head h2 {
+  margin: 0;
+  color: #17233d;
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.report-view .report-subtitle {
+  max-inline-size: none;
+  margin: 4px 0 0;
+  color: #4a5872;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.report-view .report-actions {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.report-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #eef1f6;
+  color: #3a4a66;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.report-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.report-nav {
+  position: sticky;
+  inset-block-start: 12px;
+  display: grid;
+  gap: 2px;
+  max-block-size: calc(100vh - 24px);
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid #e4e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+.report-nav button {
+  display: block;
+  inline-size: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #2b3a55;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+.report-nav button:hover {
+  background: #f3f6fb;
+}
+.report-nav button.is-on {
+  border-inline-start-color: #315ce8;
+  background: #eaf0ff;
+  color: #17233d;
+  font-weight: 600;
+}
+.report-nav button:focus-visible {
+  outline: 2px solid #315ce8;
+  outline-offset: 1px;
+}
+.report-nav .report-nav-all {
+  margin-block-start: 6px;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  border-block-start: 1px solid #e8ecf3;
+  padding-block-start: 12px;
+}
+.report-nav .report-print-hint {
+  padding: 8px 12px 2px;
+  color: #5b677d;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.report-main {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+.report-view .report-source {
+  color: #5b677d;
+  font-size: 12px;
+}
+
+.report-view .report-body {
+  padding: 24px 30px 28px;
+}
+.report-view .report-body h2 {
+  margin: 0 0 16px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid #e8ecf3;
+  color: #17233d;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.report-view .report-body h3 {
+  margin: 26px 0 8px;
+  color: #17233d;
+  font-size: 15px;
+}
+.report-view .report-text {
+  max-inline-size: 72ch;
+  margin: 10px 0;
+  color: #2b3a55;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.report-view .report-note {
+  max-inline-size: 72ch;
+  margin: 14px 0;
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  color: #2b3a55;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.report-view .report-body ul,
+.report-view .report-body ol {
+  max-inline-size: 72ch;
+  margin: 10px 0;
+  padding-inline-start: 22px;
+}
+.report-view .report-body ul {
+  list-style: disc;
+}
+.report-view .report-body ol {
+  list-style: decimal;
+}
+.report-view .report-body li::marker {
+  color: #5b677d;
+}
+.report-view .report-body li {
+  margin: 6px 0;
+  color: #2b3a55;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.report-view .table-wrap {
+  margin: 14px 0;
+  overflow: auto;
+  border: 1px solid #e4e8f0;
+  border-radius: 10px;
+}
+.report-view .report-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.report-view .report-table th {
+  padding: 10px 16px;
+  border-block-end: 1px solid #e4e8f0;
+  background: #f6f8fc;
+  color: #5b677d;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: start;
+  text-transform: uppercase;
+}
+.report-view .report-table td {
+  padding: 12px 16px;
+  border-block-end: 1px solid #eef1f6;
+  color: #2b3a55;
+  line-height: 1.5;
+}
+.report-view .report-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+.report-view .report-table tbody tr:hover td {
+  background: #fafbfe;
+}
+.report-view .report-table td:first-child {
+  color: #17233d;
+  font-weight: 500;
+}
+.report-view .report-table .num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.report-view .report-table td.short {
+  white-space: nowrap;
+}
+.report-status {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef1f6;
+  color: #2b3a55;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.report-status.is-good {
+  background: #e3f3e8;
+  color: #17603a;
+}
+.report-status.is-warn {
+  background: #fff1cf;
+  color: #7a5512;
+}
+.report-status.is-bad {
+  background: #fde6e3;
+  color: #9c3f37;
+}
+
+@media (max-width: 960px) {
+  .report-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-nav {
+    position: static;
+    display: flex;
+    gap: 6px;
+    max-block-size: none;
+    padding: 8px;
+    overflow-x: auto;
+  }
+  .report-nav button {
+    flex: 0 0 auto;
+    inline-size: auto;
+    border-inline-start: 0;
+    border-block-end: 3px solid transparent;
+    white-space: nowrap;
+  }
+  .report-nav button.is-on {
+    border-block-end-color: #315ce8;
+  }
+  .report-nav .report-nav-all {
+    margin: 0;
+    padding-block-start: 8px;
+    border-block-start: 0;
+    border-radius: 8px;
+  }
+  .report-nav .report-print-hint {
+    display: none;
+  }
+  .report-view .panel,
+  .report-view .report-head,
+  .report-view .report-body {
+    padding: 16px;
+  }
+}
+
+/* Printing: the contents rail and the chips' backgrounds are screen things. */
+body.print-report .report-nav {
+  display: none !important;
+}
+body.print-report .report-layout {
+  display: block;
+}
+body.print-report .report-view .panel,
+body.print-report .report-view .report-body {
+  padding: 0 0 12px;
+}
+body.print-report .report-view .table-wrap {
+  border-color: #cfd6e4;
+}

@@ -3,17 +3,30 @@
 // The post-round report, for the administrators only (12 December 2026; see
 // app/api/round-report and lib/domain/round-report). The words of the report
 // are its own, in English; only the page around them is translated.
+//
+// 28 December 2026 (the owner: "this looks bad"): the page had no inner
+// padding, twelve section buttons wrapped onto three rows, and "Met" and
+// "Missed" read like any other word. Now a header, a contents rail beside one
+// reading column (a strip on a phone), and a coloured chip for a Status cell.
+// The chip only adds colour to words that are still there.
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Printer } from "lucide-react";
+import { ArrowUpRight, Lock, Printer } from "lucide-react";
 import { useT } from "@/lib/i18n/context";
 import { FollowupState, openModule } from "./followup-ui";
 import { failureText } from "@/lib/domain/followup-lists";
+import { reportStatusTone } from "@/lib/domain/round-report";
 
 type Row = Record<string, any>;
 
 // A column of figures reads better against its edge: the headings below name those columns.
 const figureHeads = /^(#|total|paid|students|graduates|rate|share|count|open|total \(egp\)|share of 2,800)$/i;
+
+// A Status column gets a chip; any other cell is its own words.
+function Cell({ head, text }: { head: string; text: string }) {
+  if (text && /^status$/i.test(head.trim())) return <span className={"report-status is-" + reportStatusTone(text)}>{text}</span>;
+  return <>{text}</>;
+}
 
 function Block({ b }: { b: Row }) {
   if (b.type === "heading") return <h3>{b.text}</h3>;
@@ -43,7 +56,9 @@ function Block({ b }: { b: Row }) {
           {b.rows.map((r: string[], n: number) => (
             <tr key={n}>
               {r.map((c, i) => (
-                <td key={i} className={figureHeads.test(b.head[i]) ? "num" : undefined}>{c}</td>
+                <td key={i} className={[figureHeads.test(b.head[i]) ? "num" : "", c.length <= 18 ? "short" : ""].filter(Boolean).join(" ") || undefined}>
+                  <Cell head={b.head[i]} text={c} />
+                </td>
               ))}
             </tr>
           ))}
@@ -101,18 +116,24 @@ export function RoundReport() {
   // (25 December 2026; the whole view used to be, the Arabic parts included).
   return (
     <div className="report-view">
-      <section className="panel">
-        <div className="report-actions">
-          <button type="button" className="small-btn" onClick={print}>
-            <Printer size={14} aria-hidden="true" /> {t("Print")}
-          </button>
-          <a className="small-btn" href="/round-payments" onClick={(e) => openModule("round-payments", e)}>
-            {t("Open Round payments")} <ArrowUpRight size={14} aria-hidden="true" className="flip-rtl" />
-          </a>
+      <section className="panel report-head">
+        <div className="report-head-row">
+          <div className="report-head-text">
+            <h2 dir="ltr">{report.title}</h2>
+            {report.subtitle && <p className="report-subtitle" dir="ltr">{report.subtitle}</p>}
+          </div>
+          <div className="report-actions">
+            <button type="button" className="small-btn" onClick={print}>
+              <Printer size={14} aria-hidden="true" /> {t("Print")}
+            </button>
+            <a className="small-btn" href="/round-payments" onClick={(e) => openModule("round-payments", e)}>
+              {t("Open Round payments")} <ArrowUpRight size={14} aria-hidden="true" className="flip-rtl" />
+            </a>
+          </div>
         </div>
-        <h2 dir="ltr">{report.title}</h2>
-        {report.subtitle && <p className="report-text" dir="ltr">{report.subtitle}</p>}
-        <small className="footnote">{t("Only the administrators can see this report.")}</small>
+        <span className="report-lock">
+          <Lock size={13} aria-hidden="true" /> {t("Only the administrators can see this report.")}
+        </span>
         {reports.length > 1 && (
           <label className="field">
             {t("Report")}
@@ -123,29 +144,33 @@ export function RoundReport() {
             </select>
           </label>
         )}
-        <div className="chip-row ca-chips" role="group" aria-label={t("Sections")}>
+      </section>
+      <div className="report-layout">
+        <nav className="report-nav" aria-label={t("Sections")}>
           {sections.map((s) => (
-            <button key={s.id} type="button" className={"ca-chip" + (open === s.id ? " is-on" : "")} aria-pressed={open === s.id} onClick={() => setShown(s.id)}>
+            <button key={s.id} type="button" className={open === s.id ? "is-on" : undefined} aria-pressed={open === s.id} onClick={() => setShown(s.id)}>
               <bdi>{s.title}</bdi>
             </button>
           ))}
-          <button type="button" className={"ca-chip" + (open === "all" ? " is-on" : "")} aria-pressed={open === "all"} onClick={() => setShown("all")}>
+          <button type="button" className={"report-nav-all" + (open === "all" ? " is-on" : "")} aria-pressed={open === "all"} onClick={() => setShown("all")}>
             {t("All sections")}
           </button>
-        </div>
-        <small className="footnote report-print-hint">{t("Print prints the sections shown. Choose All sections first for the whole report.")}</small>
-      </section>
-      {sections
-        .filter((s) => open === "all" || s.id === open)
-        .map((s) => (
-          <section className="panel report-body" key={s.id} id={s.id} dir="ltr">
-            <h2>{s.title}</h2>
-            {s.blocks.map((b: Row, i: number) => (
-              <Block key={i} b={b} />
+          <small className="footnote report-print-hint">{t("Print prints the sections shown. Choose All sections first for the whole report.")}</small>
+        </nav>
+        <div className="report-main">
+          {sections
+            .filter((s) => open === "all" || s.id === open)
+            .map((s) => (
+              <section className="panel report-body" key={s.id} id={s.id} dir="ltr">
+                <h2>{s.title}</h2>
+                {s.blocks.map((b: Row, i: number) => (
+                  <Block key={i} b={b} />
+                ))}
+              </section>
             ))}
-          </section>
-        ))}
-      {report.source && <small className="footnote" dir="ltr">{report.source}</small>}
+          {report.source && <small className="footnote report-source" dir="ltr">{report.source}</small>}
+        </div>
+      </div>
     </div>
   );
 }

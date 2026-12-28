@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanReport, roundReportRoles } from "../lib/domain/round-report.ts";
+import fs from "node:fs";
+import { cleanReport, reportStatusTone, roundReportRoles } from "../lib/domain/round-report.ts";
 
 test("only the administrators read the post-round report (12 Dec 2026)", () => {
   assert.deepEqual(roundReportRoles, ["Operations Systems / Admin"]);
@@ -51,4 +52,27 @@ test("sizes are capped, so one report cannot fill the page", () => {
   const [text, table] = report.sections[0].blocks;
   assert.equal(text.text.length, 4000);
   assert.deepEqual([table.head.length, table.rows.length, table.rows[0].length, table.rows[0][0].length], [8, 80, 8, 800]);
+});
+
+test("a Status cell gets a colour from its words, and a miss or an exception is never green", () => {
+  assert.equal(reportStatusTone("Met"), "good");
+  assert.equal(reportStatusTone("Met by 11"), "good");
+  assert.equal(reportStatusTone("Paid"), "good");
+  assert.equal(reportStatusTone("Missed by 246"), "bad");
+  assert.equal(reportStatusTone("Not met"), "bad");
+  assert.equal(reportStatusTone("Overdue"), "bad");
+  assert.equal(reportStatusTone("Met except B"), "warn");
+  assert.equal(reportStatusTone("Open"), "warn");
+  assert.equal(reportStatusTone("Provisional"), "warn");
+  assert.equal(reportStatusTone("Something else"), "neutral");
+  assert.equal(reportStatusTone(""), "neutral");
+});
+
+test("the report screen has a contents rail that printing hides, and chips only on a Status column", () => {
+  const tsx = fs.readFileSync(new URL("../app/round-report.tsx", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../app/ui-shell.css", import.meta.url), "utf8");
+  assert.match(tsx, /className="report-nav"/);
+  assert.match(tsx, /\^status\$/i, "only a column headed Status is turned into chips");
+  assert.match(css, /body\.print-report \.report-nav\s*\{\s*display:\s*none !important/);
+  assert.match(css, /\.report-view \.panel\s*\{\s*padding:\s*22px 28px/, "the panels have inner padding");
 });
