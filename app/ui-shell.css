@@ -695,3 +695,438 @@ body.print-report .report-view .report-body {
 body.print-report .report-view .table-wrap {
   border-color: #cfd6e4;
 }
+
+/* Team activity (28 December 2026): the administrators' view of how the staff
+   use the system, from the activity log. The look of the post-round report:
+   padded panels, figure cards in a grid, quiet table heads, tabular numbers,
+   and plain CSS bars instead of a chart library. */
+.team-activity {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+  color: #2b3a55;
+}
+.team-activity .panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 22px 28px;
+}
+.team-activity .ta-head {
+  display: grid;
+  gap: 12px;
+  padding: 20px 28px 18px;
+}
+.team-activity .ta-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.team-activity .ta-head-text {
+  flex: 1 1 260px;
+  min-inline-size: 0;
+}
+.team-activity .ta-head h2 {
+  margin: 0;
+  color: #17233d;
+  font-size: 22px;
+  line-height: 1.3;
+}
+.team-activity .ta-sub {
+  margin: 4px 0 0;
+  color: #5b677d;
+  font-size: 14px;
+}
+.team-activity .ta-periods {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #e4e8f0;
+  border-radius: 10px;
+  background: #f6f8fc;
+}
+.team-activity .ta-periods button {
+  min-block-size: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #2b3a55;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.team-activity .ta-periods button:hover {
+  background: #eaf0ff;
+}
+.team-activity .ta-periods button.is-on {
+  background: #fff;
+  color: #17233d;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(23, 35, 61, 0.12), inset 0 0 0 1px #c9d4ec;
+}
+.team-activity button:focus-visible {
+  outline: 2px solid #315ce8;
+  outline-offset: 2px;
+}
+.team-activity .ta-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: #5b677d;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.team-activity .ta-footnote svg {
+  flex: 0 0 auto;
+  margin-block-start: 3px;
+}
+
+.team-activity .ta-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.team-activity .ta-figure {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 16px 18px;
+  border: 1px solid #e4e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+.team-activity .ta-figure-label {
+  color: #5b677d;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.team-activity .ta-figure-number {
+  color: #17233d;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.team-activity .ta-figure small {
+  display: grid;
+  gap: 4px;
+  color: #2b3a55;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.team-activity .ta-muted-line {
+  color: #5b677d;
+}
+
+.team-activity .ta-panel h3 {
+  margin: 0 0 12px;
+  padding-block-end: 10px;
+  border-block-end: 1px solid #e8ecf3;
+  color: #17233d;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.team-activity .ta-panel h4 {
+  margin: 0 0 10px;
+  color: #17233d;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.team-activity .ta-lead {
+  margin: 0 0 12px;
+  color: #2b3a55;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.team-activity .ta-empty {
+  margin: 4px 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #f6f8fc;
+  color: #5b677d;
+  font-size: 14px;
+}
+
+.team-activity .ta-table-wrap {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid #e4e8f0;
+  border-radius: 10px;
+}
+.team-activity .ta-table {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+/* .panel table sets 680px for every table; only the two wide ones keep a floor, and scroll inside their box on a phone. */
+.team-activity .ta-table.is-wide {
+  min-inline-size: 600px;
+}
+.team-activity .ta-table th {
+  padding: 10px 14px;
+  border-block-end: 1px solid #e4e8f0;
+  background: #f6f8fc;
+  color: #5b677d;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: start;
+  text-transform: uppercase;
+  vertical-align: bottom;
+  white-space: normal;
+}
+.team-activity .ta-table td {
+  padding: 10px 14px;
+  white-space: normal;
+  border-block-end: 1px solid #eef1f6;
+  color: #2b3a55;
+  line-height: 1.45;
+  vertical-align: top;
+}
+.team-activity .ta-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+.team-activity .ta-table tbody tr:hover td {
+  background: #fafbfe;
+}
+.team-activity .ta-table td:first-child {
+  color: #17233d;
+  font-weight: 500;
+}
+.team-activity .ta-table .num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.team-activity .ta-table td.num {
+  color: #2b3a55;
+  white-space: nowrap;
+}
+.team-activity .ta-table .ta-share {
+  display: block;
+  color: #5b677d;
+  font-size: 12px;
+}
+.team-activity .ta-roles {
+  color: #2b3a55;
+  font-size: 13px;
+}
+.team-activity .ta-table td .ta-roles {
+  display: block;
+  margin-block-start: 2px;
+  color: #5b677d;
+  font-weight: 400;
+}
+.team-activity .ta-count,
+.team-activity .ta-never {
+  color: #5b677d;
+}
+.team-activity .ta-tag {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef1f6;
+  color: #2b3a55;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.team-activity .ta-more {
+  min-block-size: 36px;
+  margin-block-start: 12px;
+}
+
+.team-activity .ta-when,
+.team-activity .ta-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px 28px;
+  min-inline-size: 0;
+}
+.team-activity .ta-pair > div,
+.team-activity .ta-when-block {
+  min-inline-size: 0;
+}
+.team-activity .ta-hours {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-activity .ta-hours li {
+  display: grid;
+  grid-template-rows: 140px auto;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.team-activity .ta-hour-track {
+  display: flex;
+  align-items: flex-end;
+  border-radius: 4px 4px 0 0;
+  background: #f1f4f9;
+}
+.team-activity .ta-hour-bar {
+  display: block;
+  inline-size: 100%;
+  border-radius: 4px 4px 0 0;
+  background: #315ce8;
+}
+.team-activity .ta-hours li.is-outside .ta-hour-bar {
+  background: #c2410c;
+}
+.team-activity .ta-hour-label {
+  color: #5b677d;
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.team-activity .ta-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 10px 0 0;
+  color: #2b3a55;
+  font-size: 13px;
+}
+.team-activity .ta-key {
+  display: inline-block;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 3px;
+  background: #315ce8;
+}
+.team-activity .ta-key.is-out {
+  margin-inline-start: 10px;
+  background: #c2410c;
+}
+
+.team-activity .ta-bars {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-activity .ta-bars li {
+  display: grid;
+  grid-template-columns: minmax(96px, 38%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.team-activity .ta-bar-label {
+  color: #2b3a55;
+}
+.team-activity .ta-bar-track {
+  display: block;
+  block-size: 12px;
+  border-radius: 999px;
+  background: #eef1f6;
+  overflow: hidden;
+}
+.team-activity .ta-bar {
+  display: block;
+  block-size: 100%;
+  border-radius: 999px;
+  background: #315ce8;
+}
+.team-activity .ta-bars li.is-ok .ta-bar {
+  background: #2f7d4f;
+}
+.team-activity .ta-bars li.is-warn .ta-bar {
+  background: #a16207;
+}
+.team-activity .ta-bars li.is-late .ta-bar {
+  background: #c2410c;
+}
+.team-activity .ta-bars li.is-bad .ta-bar {
+  background: #b42318;
+}
+.team-activity .ta-bar-count {
+  min-inline-size: 3ch;
+  color: #17233d;
+  font-weight: 600;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.team-activity .ta-big {
+  margin: 0 0 4px;
+  color: #17233d;
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .team-activity .panel,
+  .team-activity .ta-head {
+    padding: 16px;
+  }
+  .team-activity .ta-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .team-activity .ta-figure {
+    padding: 12px 14px;
+  }
+  .team-activity .ta-figure-number {
+    font-size: 24px;
+  }
+  .team-activity .ta-periods {
+    display: flex;
+    inline-size: 100%;
+  }
+  .team-activity .ta-periods button {
+    flex: 1 1 0;
+    min-block-size: 44px;
+    padding: 6px 8px;
+  }
+  .team-activity .ta-hours {
+    gap: 2px;
+  }
+  .team-activity .ta-hours li {
+    grid-template-rows: 110px auto;
+  }
+  /* Every third hour is labelled on a phone; the others would not fit. */
+  .team-activity .ta-hours li:not(:nth-child(3n + 1)) .ta-hour-label {
+    visibility: hidden;
+  }
+  .team-activity .ta-hour-label {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  /* On a phone every table fits the screen: the cells wrap instead of the box scrolling. */
+  .team-activity .ta-table,
+  .team-activity .ta-table.is-wide {
+    min-inline-size: 0;
+    font-size: 13px;
+  }
+  .team-activity .ta-table th,
+  .team-activity .ta-table td {
+    padding: 8px 6px;
+  }
+  .team-activity .ta-table th {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  /* How many people did a kind of action is left to the wide screen; the per-record figure stays. */
+  .team-activity .ta-table .ta-wide-only {
+    display: none;
+  }
+  .team-activity .ta-table th:first-child,
+  .team-activity .ta-table td:first-child {
+    padding-inline-start: 10px;
+  }
+}
