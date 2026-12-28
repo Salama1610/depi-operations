@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { can, roles } from "../lib/domain/rules.ts";
 import { roundReportRoles } from "../lib/domain/round-report.ts";
 import { roundPaymentRoles } from "../lib/domain/round-payments.ts";
+import { teamActivityRoles } from "../lib/domain/team-activity.ts";
 import { portalUploadRoles } from "../lib/domain/portal-sheets.ts";
 import { isDemo } from "../lib/demo.ts";
 import {
@@ -81,6 +82,9 @@ function legacyTabs(nav, user, d, groups) {
         ? can(user.roles, roundPaymentRoles) && !demoAccount
       : m === "round-report"
         ? can(user.roles, roundReportRoles) && !demoAccount
+      // Added 28 December 2026 with the tab itself (the administrators only), after this record was taken.
+      : m === "team-activity"
+        ? can(user.roles, teamActivityRoles) && !demoAccount
       : m === "dashboard"
         ? can(user.roles, ["Operations Systems / Admin"]) && !demoAccount
       : m === "administration"
@@ -195,7 +199,8 @@ test("the role names have one constant each, and the list is the one in rules.ts
 
 test("the tab list in access.ts is the console's nav, in the same order", () => {
   assert.deepEqual([...tabIds], navIds());
-  assert.equal(tabIds.length, 26);
+  // 26 on 25 December 2026; Team activity is the 27th (28 December 2026).
+  assert.equal(tabIds.length, 27);
 });
 
 test("tabsFor gives every combination of roles exactly the tabs the old condition gave", () => {
@@ -255,7 +260,7 @@ test("every tab belongs to exactly one section, and the sections are the six agr
       ["Services and accounts", ["gigs", "service-operations", "accounts", "opportunities", "coach-gigs"]],
       ["Quality", ["quality", "portal", "portal-qc", "feedback-review", "attendance-check", "quality-reports"]],
       ["Follow-up", ["dashboard", "program", "weekly", "cases", "reports"]],
-      ["Administration", ["administration", "round-report", "round-payments"]],
+      ["Administration", ["administration", "round-report", "round-payments", "team-activity"]],
     ],
   );
   for (const id of navIds()) {
@@ -292,6 +297,17 @@ test("the Reports tab and the /api/reports gate are the same people", () => {
     // permit(): an administrator passes every gate; reportReaders names them anyway.
     const permitted = can(user.roles, ["Operations Systems / Admin"]) || can(user.roles, reportReaders);
     if (shown !== permitted) assert.fail(`Reports tab ${shown} but gate ${permitted} for ${JSON.stringify(user)}`);
+  }
+});
+
+test("the Team activity tab and the /api/team-activity gate are the same people (28 Dec 2026)", () => {
+  const route = fs.readFileSync(new URL("../app/api/team-activity/route.ts", import.meta.url), "utf8");
+  assert.match(route, /refuseDemo\(u\);\s*permit\(u, teamActivityRoles\);/, "the route refuses demo sign-ins, then gates on the same list");
+  for (const { user, accounts, groups } of everyone()) {
+    const shown = tabsFor(user, { accounts, groups }).includes("team-activity");
+    // permit(): an administrator passes every gate; refuseDemo(): no demo sign-in.
+    const permitted = !isDemoAccount(user) && (can(user.roles, ["Operations Systems / Admin"]) || can(user.roles, teamActivityRoles));
+    if (shown !== permitted) assert.fail(`Team activity tab ${shown} but gate ${permitted} for ${JSON.stringify(user)}`);
   }
 });
 

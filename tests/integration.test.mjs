@@ -3317,7 +3317,7 @@ test("the students export and the workbook keep the columns they had: this week'
   const files = unzipSync(new Uint8Array(await book.arrayBuffer()));
   assert.ok(!Object.values(files).some((f) => strFromU8(f).includes("week_contact")), "nor of any tab of the workbook");
 });
-
+
 test("the sessions export names the instructor next to each session, and leaves the cell empty when nobody is known (27 December 2026)", async () => {
   await dbExec("DELETE FROM rate_limits");
   current = { id: "owner", email: "owner@example.com" };
@@ -7294,4 +7294,74 @@ test("the spreadsheet import refuses gigs and evidence, and a contact needs no s
   assert.equal(preview.rows[0].status, "Ready");
   assert.deepEqual(preview.rows[1].errors.map((e) => e.field), ["outcome"]);
   assert.ok(preview.columns.includes("proof_id"), "the column is still allowed");
+});
+
+test("Team activity counts the staff's actions from the log, for the administrators only, with no record or personal detail (28 Dec 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const activity = await route("team-activity");
+  // Ten saves of one record by one person inside one minute: rework and a burst at once.
+  const minute = Math.floor((Date.now() - 60 * 60 * 1000) / 60000) * 60000;
+  for (let i = 0; i < 10; i++)
+    await dbExec(
+      "INSERT INTO audit_events(id,actor,action,entity_id,previous,value,reason,request_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+      "EV-TA-PROBE-" + i, "staff-sara", "Team activity probe", "SES-TA-PROBE", JSON.stringify({ note: "old words" }), JSON.stringify({ email: "x@example.invalid", national_id: "29801011234567" }), "private reason", "REQ-TA-PROBE-" + i, new Date(minute + i * 4000).toISOString(),
+    );
+  current = { id: "owner", email: "owner@example.com" };
+  const keysIn = (v, out = new Set()) => {
+    if (Array.isArray(v)) v.forEach((x) => keysIn(x, out));
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        out.add(k);
+        keysIn(x, out);
+      }
+    return out;
+  };
+  for (const period of ["7d", "30d", "round", "nonsense"]) {
+    const response = await activity.GET(new Request("https://test.local/api/team-activity?period=" + period));
+    const r = await response.json();
+    assert.equal(response.status, 200, r.error);
+    assert.equal(r.period, period === "nonsense" ? "30d" : period);
+    const f = r.figures;
+    for (const k of ["actions", "people", "idle_accounts", "active_accounts", "outside_actions", "outside_share", "non_staff_actions"]) assert.equal(typeof f[k], "number", k);
+    assert.ok(f.actions >= 10, "the probe is counted");
+    // Every way of adding them up gives the same total.
+    assert.equal(r.people.reduce((n, p) => n + p.actions, 0), f.actions);
+    assert.equal(r.by_role.reduce((n, x) => n + x.actions, 0), f.actions);
+    assert.equal(r.kinds.reduce((n, k) => n + k.events, 0), f.actions);
+    assert.equal(r.hours.length, 24);
+    assert.equal(r.hours.reduce((n, h) => n + h.count, 0), f.actions, "every action falls in one Cairo hour");
+    assert.equal(r.weekdays.reduce((n, d) => n + d.count, 0), f.actions);
+    assert.equal(r.people.length, f.people);
+    assert.equal(r.idle.length, f.idle_accounts);
+    assert.ok(r.people.every((p) => p.days >= 1 && typeof p.name === "string"));
+    const probe = r.kinds.find((k) => k.action === "Team activity probe");
+    assert.deepEqual([probe.events, probe.people, probe.records, probe.per_record], [10, 1, 1, 10]);
+    assert.deepEqual(r.rework.find((x) => x.action === "Team activity probe"), { action: "Team activity probe", records: 1, worst: 10 });
+    assert.deepEqual(r.bursts.find((x) => x.action === "Team activity probe"), { action: "Team activity probe", bursts: 1, events: 10 });
+    assert.equal(r.people.find((p) => p.name === "Sara Ahmed").actions >= 10, true);
+    assert.ok(!r.people.some((p) => p.name === "Owner" || /demo/i.test(p.name)), "the owner's @example.com sign-in and demo accounts are left out");
+    for (const k of ["open", "not_overdue", "late_1_7", "late_8_30", "late_31_plus"]) assert.equal(typeof r.waiting.tasks[k], "number", k);
+    assert.equal(r.waiting.tasks.open, r.waiting.tasks.not_overdue + r.waiting.tasks.late_1_7 + r.waiting.tasks.late_8_30 + r.waiting.tasks.late_31_plus);
+    assert.ok(r.waiting.notifications.unread <= r.waiting.notifications.total);
+    // Counts and staff names only.
+    const keys = keysIn(r);
+    assert.deepEqual(["email", "national_id", "entity_id", "value", "previous", "reason", "phone"].filter((k) => keys.has(k)), []);
+    const text = JSON.stringify(r);
+    for (const leak of ["@", "29801011234567", "old words", "private reason", "SES-TA-PROBE", "staff-sara"]) assert.ok(!text.includes(leak), leak);
+  }
+  // Nobody else, and no demo sign-in.
+  for (const id of ["staff-coach", "staff-sara", "staff-quality", "staff-nour", "staff-board", "staff-coach-ops", "staff-quality-lead"]) {
+    current = { id, email: id + "@example.invalid" };
+    const response = await activity.GET(new Request("https://test.local/api/team-activity?period=7d"));
+    const refused = await response.json();
+    assert.equal(response.status, 403, id);
+    assert.ok(refused.error && !refused.figures, id + " does not read it");
+  }
+  current = { id: "DEMO-COORD", email: "demo.coordinator@example.com" };
+  if (await dbRow("SELECT id FROM users WHERE id='DEMO-COORD' AND active=1")) {
+    const response = await activity.GET(new Request("https://test.local/api/team-activity"));
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /demo/i);
+  }
+  current = { id: "owner", email: "owner@example.com" };
 });
