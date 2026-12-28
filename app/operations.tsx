@@ -973,9 +973,13 @@ export default function Operations({ module: initialModule }: { module: string }
         : String(nav.find((n) => n[0] === id)?.[1] || "");
   // The Accounts list shows each password beside its email: load the ones
   // this person may see when the tab opens, and again after a dialog closes
-  // (a keeper may just have saved a new password).
+  // (a keeper may just have saved a new password). It depends on whether
+  // someone is signed in, not on the user object: the page data reloads about
+  // every minute with a new copy of it, and each reload fetched the whole list
+  // again and wrote a log row (13,077 of 54,711 rows, 28 December 2026).
+  const signedIn = Boolean(data?.user);
   useEffect(() => {
-    if ((module !== "accounts" && module !== "service-operations") || !data?.user || demoAccount || modal) return;
+    if ((module !== "accounts" && module !== "service-operations") || !signedIn || demoAccount || modal) return;
     let live = true;
     fetch("/api/credentials", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "list" }) })
       .then((r) => r.json())
@@ -984,7 +988,7 @@ export default function Operations({ module: initialModule }: { module: string }
     return () => {
       live = false;
     };
-  }, [module, data?.user, demoAccount, modal]);
+  }, [module, signedIn, demoAccount, modal]);
   // A module nobody showed them is not a module they can open by typing its
   // address either.
   const allowedModules = shownNav.map(([m]) => String(m));

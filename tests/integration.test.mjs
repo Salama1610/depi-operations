@@ -7295,3 +7295,29 @@ test("the spreadsheet import refuses gigs and evidence, and a contact needs no s
   assert.deepEqual(preview.rows[1].errors.map((e) => e.field), ["outcome"]);
   assert.ok(preview.columns.includes("proof_id"), "the column is still allowed");
 });
+
+test("the Accounts password list is logged once per person per ten minutes, not once per reload", async () => {
+  // The screen asked for the whole list on every page reload and each ask wrote a row:
+  // 13,077 of 54,711 rows on the live system by 28 December 2026.
+  const api = await route("credentials");
+  const list = async () => {
+    const r = await api.POST(new Request("https://test.local/api/credentials", { method: "POST", body: JSON.stringify({ action: "list" }) }));
+    assert.equal(r.status, 200, JSON.stringify(await r.clone().json().catch(() => ({}))));
+  };
+  globalThis.__testEnv.CREDENTIAL_ENCRYPTION_KEY = "a".repeat(64);
+  current = { id: "owner", email: "owner@example.com" };
+  const rows = async () => Number((await dbRow("SELECT count(*) n FROM audit_events WHERE action='Account passwords listed'")).n);
+  const before = await rows();
+  // Earlier tests in this file already listed as this person a moment ago, so the first listing is made
+  // eleven minutes "later" than any of them: nothing is inside its ten minutes, so it writes a row.
+  const realNow = Date.now;
+  Date.now = () => realNow() + 11 * 60000;
+  try {
+    await list();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal((await rows()) - before, 1, "a listing with nothing in the last ten minutes writes a row");
+  for (let i = 0; i < 3; i++) await list();
+  assert.equal((await rows()) - before, 1, "three more inside the next ten minutes write nothing");
+});

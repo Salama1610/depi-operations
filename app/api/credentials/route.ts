@@ -75,7 +75,17 @@ async function listCredentials(u: any) {
       // A credential sealed with an older key stays hidden rather than failing the list.
     }
   }
-  await auditStmt(u, "Account passwords listed", "accounts", { count: Object.keys(out).length }).run();
+  // One row per person per ten minutes: the list is a passive read that a screen
+  // repeats (every reload fetched it and wrote a row, 13,077 of 54,711 rows by
+  // 28 December 2026), so who looked and when stays in the log without drowning
+  // it. A deliberate reveal of one password is still a row each time, below.
+  const recent: any = await stmt(
+    "SELECT 1 AS seen FROM audit_events WHERE actor=? AND action=? AND created_at>=? LIMIT 1",
+    u.id,
+    "Account passwords listed",
+    new Date(Date.now() - 10 * 60000).toISOString(),
+  ).first();
+  if (!recent) await auditStmt(u, "Account passwords listed", "accounts", { count: Object.keys(out).length }).run();
   return Response.json({ credentials: out }, { headers: { "Cache-Control": "no-store", Pragma: "no-cache" } });
 }
 
