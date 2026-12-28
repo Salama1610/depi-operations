@@ -3317,7 +3317,7 @@ test("the students export and the workbook keep the columns they had: this week'
   const files = unzipSync(new Uint8Array(await book.arrayBuffer()));
   assert.ok(!Object.values(files).some((f) => strFromU8(f).includes("week_contact")), "nor of any tab of the workbook");
 });
-
+
 test("the sessions export names the instructor next to each session, and leaves the cell empty when nobody is known (27 December 2026)", async () => {
   await dbExec("DELETE FROM rate_limits");
   current = { id: "owner", email: "owner@example.com" };
