@@ -17,6 +17,7 @@ import { GraduationDots } from "./today";
 import { safeHref } from "@/lib/safe-href";
 import { GroupId, groupLabel } from "./group-tag";
 import { GraduatesByGroup } from "./graduates-by-group";
+import { PortalFreshness } from "./data-freshness";
 
 type Row = Record<string, any>;
 
@@ -127,6 +128,7 @@ export function CoachProgress() {
 
   return (
     <div className="coach-progress">
+      <PortalFreshness compact />
       <p className="footnote">{t("Your students' gigs, as our reviewers and the ministry portal see them. This page is for following progress; nothing on it changes a record.")}</p>
       <div className="filter-row">
         <label className="field">

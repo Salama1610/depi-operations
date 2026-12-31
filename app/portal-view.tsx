@@ -20,6 +20,10 @@ import { mappingProblems, portalMappingFor, nationalIdColumn, type PortalSheet }
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
 import { GroupId } from "./group-tag";
+// The Portal feed and the freshness line (31 December 2026, v2 design 6c).
+import { PortalFreshness } from "./data-freshness";
+import { DuplicateNotice, PortalFeed, type AppliedUpload } from "./portal-feed";
+import { compareGigsFile, compareStudentsFile, mappedRows, portalTotals, sheetKindOf } from "@/lib/domain/portal-feed";
 
 type Row = Record<string, any>;
 type Draft = { sheet: PortalSheet; fileName: string; headers: string[]; rows: Row[]; mapping: Record<string, string>; nidColumn: string | null };
@@ -161,8 +165,12 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
   const [releaseAsked, setReleaseAsked] = useState(false);
   const [releaseChanged, setReleaseChanged] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The uploads applied on this visit, for "What changed"; and the gigs file
+  // waiting while its students sheet goes first ("Choose both files").
+  const [applied, setApplied] = useState<AppliedUpload[]>([]);
+  const [queued, setQueued] = useState<File | null>(null);
 
-  async function load() {
+  async function load(): Promise<Row | null> {
     setError("");
     setLoadFailed(false);
     try {
@@ -170,9 +178,11 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       const v = await r.json().catch(() => null);
       if (!r.ok || !v || v.error) throw new Error(v?.error || t("Unable to load the portal sheets."));
       setData(v);
+      return v;
     } catch (e: any) {
       setError(e.message);
       setLoadFailed(true);
+      return null;
     }
   }
   useEffect(() => {
@@ -195,6 +205,27 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       const nidColumn = sheet === "students" ? nationalIdColumn(headers, rows) : null;
       setDraft({ sheet, fileName: file.name, headers, rows, mapping, nidColumn });
     } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  // Both sheets at once (31 December 2026): the students sheet first, so the
+  // gigs file is measured against the new students sheet, then the gigs
+  // sheet opens by itself. Each goes through the same steps and checks as
+  // one chosen alone; nothing is applied without its own button.
+  async function chooseBoth(files: File[]) {
+    setNotice("");
+    setError("");
+    try {
+      const kinds = await Promise.all(files.map(async (f) => sheetKindOf(Object.keys(((await readSheet(f)) as Row[])[0] || {}))));
+      const students = files[kinds.indexOf("students")];
+      const gigs = files[kinds.indexOf("gigs")];
+      if (files.length !== 2 || !students || !gigs)
+        throw new Error(t("Choose two files, one students sheet and one gigs sheet. If they cannot be told apart, upload them one at a time."));
+      setQueued(gigs);
+      await choose("students", students);
+    } catch (e: any) {
+      setQueued(null);
       setError(e.message);
     }
   }
@@ -235,6 +266,8 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       await finish(draft.sheet, done);
     } catch (e: any) {
       setError(e.message);
+      // A gigs file waiting behind a students file that failed is not applied on its own.
+      setQueued(null);
       if (batch) call({ action: "cancel", batch }, failed).catch(() => {});
     } finally {
       setProgress(null);
@@ -248,10 +281,18 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         : t("Gigs sheet updated: {v0} gigs, {v1} belong to students in the students sheet.", { v0: done.rows, v1: done.linked })) +
         (Number(done.skipped) > 0 ? " " + t("{v0} rows of the file were left out: they have no ID.", { v0: done.skipped }) : ""),
     );
+    // The tab's own counters before and after, for "What changed".
+    const before = portalTotals(data);
+    const fileName = draft?.fileName || "";
     setDraft(null);
     setHeld(null);
     setGigs({});
-    await load();
+    const after = await load();
+    setApplied((list) => [...list, { sheet, fileName, done, before, after: after ? portalTotals(after) : null }]);
+    if (queued && sheet === "students") {
+      setQueued(null);
+      await choose("gigs", queued);
+    }
   }
 
   // The held upload, replaced after all or given up.
@@ -265,6 +306,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
         await call({ action: "cancel", batch: held.batch }, t("The upload failed.")).catch(() => {});
         setHeld(null);
         setDraft(null);
+        setQueued(null);
       }
     } catch (e: any) {
       // Someone else's upload came into use while this one waited: the
@@ -410,10 +452,20 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
               ? t("{v0} of this file's {v1} gigs name a student who is not in the students sheet, a larger share than in the sheet in use. Check that the right column is mapped to Student ID, or upload the students sheet of the same export first.", { v0: h.changes.orphans_now, v1: h.changes.rows_now })
               : r.text;
   const waiting = Number(data?.releaseWaiting || 0);
-  const apart = Number(data?.sheetCheck?.apart_hours || 0);
   const orphans = Number(data?.sheetCheck?.orphan_gigs || 0);
   const when = (iso?: string) => (iso ? new Date(iso).toLocaleString(tag, { timeZone: "Africa/Cairo", day: "numeric", month: "short", hour: "numeric", hour12: true, minute: "2-digit" }) : "—");
   const problems = draft ? mappingProblems(draft.sheet, draft.mapping) : [];
+  // The chosen file against the sheet in use, worked out here from what the tab already holds (31 December 2026).
+  const fileCheck = useMemo(() => {
+    if (!draft || !data || mappingProblems(draft.sheet, draft.mapping).length) return null;
+    const active = data.active?.[draft.sheet];
+    const rows = mappedRows(draft.rows, draft.mapping);
+    const names = { file: draft.fileName, inUse: active?.file_name || null };
+    const inUse = active ? Number(active.rows_total) : null;
+    return draft.sheet === "students"
+      ? compareStudentsFile(rows, active ? data.students || [] : null, inUse, names)
+      : compareGigsFile(rows, active ? data.gigCounts || [] : null, inUse, names);
+  }, [draft, data]);
 
   if (!data && !error) return <div className="panel"><RefreshCw className="spin" size={18} /> {t("Loading the portal sheets…")}</div>;
   return (
@@ -421,6 +473,8 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
       <p className="portal-lede">
         {t("The DEPI portal's students and gigs sheets are the cohort's official record. Services coordinators record in this app are internal validation.")}
       </p>
+      <PortalFreshness onPortal />
+      <PortalFeed version={`${data?.active?.students?.batch_id || ""}|${data?.active?.gigs?.batch_id || ""}`} applied={applied} onClear={() => setApplied([])} onChooseBoth={data?.canUpload ? chooseBoth : undefined} busy={!!progress || !!held || busy || !!draft} />
       {data?.canUpload && (
         <div className="portal-uploads">
           {(["students", "gigs"] as PortalSheet[]).map((sheet) => {
@@ -468,13 +522,7 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
           )}
         </div>
       )}
-      {apart > 6 && (
-        <div className="info-box portal-notice">
-          {apart >= 48
-            ? t("The students sheet and the gigs sheet were uploaded {v0} days apart. Figures that read both may not agree until the older one is uploaded again.", { v0: Math.round(apart / 24) })
-            : t("The students sheet and the gigs sheet were uploaded {v0} hours apart. Figures that read both may not agree until the older one is uploaded again.", { v0: Math.round(apart) })}
-        </div>
-      )}
+      {/* How far apart the two sheets are, and which is older, is in the Portal feed above (31 December 2026). */}
       {orphans > 0 && (
         <div className="info-box portal-notice">
           {t("{v0} gigs in the gigs sheet name a student who is not in the students sheet. Upload the students sheet exported at the same time.", { v0: orphans })}
@@ -558,6 +606,8 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
             </tbody>
           </table>
           {problems.length > 0 && <div className="form-error">{t("Map these columns first: {v0}.", { v0: problems.map((p) => t(p)).join(", ") })}</div>}
+          <DuplicateNotice check={fileCheck} />
+          {queued && <small className="feed-queued">{t("Next: the gigs sheet «{v0}» opens here once this one is applied.", { v0: queued.name })}</small>}
           {progress && (
             <div className="portal-progress">
               <div className="student-progress-bar"><span style={{ width: `${(100 * progress.sent) / progress.total}%` }} /></div>
@@ -565,8 +615,9 @@ export function PortalView({ staffName }: { staffName: (id: string) => string })
             </div>
           )}
           <div className="detail-actions">
-            <button className="small-btn" disabled={!!progress} onClick={() => setDraft(null)}>{t("Cancel")}</button>
-            <button className="primary small" disabled={!!progress || problems.length > 0} onClick={upload}>
+            <button className="small-btn" disabled={!!progress} onClick={() => { setDraft(null); setQueued(null); }}>{t("Cancel")}</button>
+            {/* A file that looks identical to the sheet in use can still be applied, from a plain button (31 December 2026). */}
+            <button className={fileCheck?.identical ? "small-btn" : "primary small"} disabled={!!progress || problems.length > 0} onClick={upload}>
               {progress ? t("Uploading…") : t("Replace the {v0} with this file", { v0: draft.sheet === "students" ? t("students sheet") : t("gigs sheet") })}
             </button>
           </div>
