@@ -40,7 +40,6 @@ import { holdsPrivateAccess, PRIVATE_SITE } from "@/lib/private-version";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { roundReportRoles } from "@/lib/domain/round-report";
 import { roundPaymentRoles } from "@/lib/domain/round-payments";
-import { evaluationManagers } from "@/lib/domain/evaluation";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
@@ -941,11 +940,11 @@ export default function Operations({ module: initialModule }: { module: string }
       (Array.isArray(user.scopes) && (user.scopes.includes("account-owner") || user.scopes.includes("revoke-students"))));
   const shownNav = nav.filter(([m]) =>
     qualityOnly
-      ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount) || (m === "evaluation" && !demoAccount && can(user.roles, evaluationManagers))
+      ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount) || (m === "evaluation" && !demoAccount)
       : m === "evaluation"
-        ? // The staff evaluation (31 December 2026): for now the Quality Lead who runs it and the administrators only;
-          // the other staff get the tab when the owner opens it to them.
-          !demoAccount && can(user.roles, evaluationManagers)
+        ? // The staff evaluation (31 December 2026): every member of staff with a real account, because every one of them
+          // may be asked to rate someone; demo accounts never see it. The Quality Lead and the administrators also run it.
+          !demoAccount
       : m === "feedback-review"
         ? // Students' session feedback, given out to the quality team to review;
           // a coach reads their own sessions' feedback there, read-only.

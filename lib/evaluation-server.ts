@@ -1,7 +1,7 @@
 // Reads for the staff evaluation (31 December 2026): the people and groups the
 // lists are built from, the system numbers, and one cycle's scores. Server only;
 // the rules themselves are in lib/domain/evaluation and evaluation-numbers.
-import { all, stmt } from "@/lib/server";
+import { all, auditStmt, db, stmt, uid } from "@/lib/server";
 import { cairoDay } from "@/lib/domain/programme-week";
 import { coachStatusSql, graduatesByTrack } from "@/lib/domain/portal-figures";
 import { cleanErpAttendance, cleanErpPay } from "@/lib/domain/round-payments-erp";
@@ -21,6 +21,7 @@ import {
   relations,
 } from "@/lib/domain/evaluation";
 import { computeNumbers, erpRows, type Standing } from "@/lib/domain/evaluation-numbers";
+import { autoStartFrom, autoStartKey, autoStartValue, missingTable, startIsDue, type AutoStart } from "@/lib/domain/evaluation-start";
 
 export type CycleRow = {
   id: string;
@@ -264,4 +265,84 @@ const mean = (n: number[]) => (n.length ? n.reduce((a, b) => a + b, 0) / n.lengt
 function mergeNumbers(system: NumberValue[], manual: NumberValue[]) {
   const keys = new Set(manual.map((m) => m.key));
   return [...system.filter((s) => !keys.has(s.key)), ...manual];
+}
+
+// ---- the automatic start (31 December 2026) ----------------------------------------------------------------------
+
+/** The schedule as stored, or the default (00:00 on 1 January 2027, Cairo) when nothing is stored. */
+export async function autoStartSetting(): Promise<AutoStart> {
+  const row = (await all("SELECT value FROM system_configuration WHERE key=?", autoStartKey))[0];
+  return autoStartFrom(row?.value);
+}
+
+/** Each rater hears once that the evaluation is open and how many people they have. */
+export const openNotices = (cycleId: string, rows: { rater_id: unknown; n: unknown }[], t: string) =>
+  rows.map((r) =>
+    stmt(
+      "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,?,?,?,?,?)",
+      uid("NTF"), r.rater_id, `The staff evaluation is open: ${Number(r.n)} ${Number(r.n) === 1 ? "person" : "people"} to rate`.slice(0, 300), "evaluation", cycleId, "Action Required", `evaluation-open:${cycleId}:${r.rater_id}`, t, null,
+    ),
+  );
+
+/** The schedule written back: switched off or on by a manager, or marked as used by the cycle it started. */
+export const saveAutoStart = (setting: AutoStart, patch: { off?: boolean; done?: string }, by: string, t: string) =>
+  stmt(
+    "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,classification=excluded.classification,updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+    autoStartKey, JSON.stringify(autoStartValue(setting, patch)), "Restricted", by, t,
+  );
+
+/**
+ * Starts the evaluation if its time has come and nothing has started it yet: builds the lists from the group
+ * assignments (demo accounts are never in them), opens the cycle and tells each rater once. A draft the Quality Lead
+ * made before the time is opened as she left it; a draft made after is left alone. Safe to call as often as you
+ * like: once a cycle exists, or the schedule is used or switched off, it does nothing.
+ */
+export async function startDueEvaluation(nowMs = Date.now()): Promise<{ started: boolean; reason: string }> {
+  const no = (reason: string) => ({ started: false, reason });
+  const setting = await autoStartSetting();
+  if (!startIsDue(setting, nowMs)) return no(setting.on ? "not yet" : "off");
+  let cycle: CycleRow | null;
+  try {
+    cycle = await latestCycle();
+  } catch (e) {
+    if (missingTable(e)) return no("the evaluation's tables are not created yet");
+    throw e;
+  }
+  if (cycle && cycle.status !== "Draft") return no("an evaluation is already running or finished");
+  if (cycle && Date.parse(cycle.created_at) > setting.opensAt) return no("a draft made after the time is left alone");
+
+  const people = await loadPeople();
+  const plan = planFor(people, cycle?.config ?? {});
+  const existing = cycle ? await all("SELECT rater_id,COUNT(*) n FROM evaluation_assignments WHERE cycle_id=? GROUP BY rater_id", cycle.id) : [];
+  const fresh = existing.length ? [] : plan.pairs;
+  const raters: { rater_id: unknown; n: unknown }[] = existing.length ? existing : [...fresh.reduce((m, p) => m.set(p.rater_id, (m.get(p.rater_id) ?? 0) + 1), new Map<string, number>())].map(([rater_id, n]) => ({ rater_id, n }));
+  if (!raters.length) return no("nobody has anyone to rate");
+
+  // The person the cycle is filed under: the Quality Lead who will run it, or an administrator.
+  const live = people.users.filter((u) => Number(u.active) === 1);
+  const starter = live.find((u) => u.roles.includes("Quality Lead")) ?? live.find((u) => u.roles.includes("Operations Systems / Admin"));
+  if (!starter) return no("nobody is there to run it");
+
+  const t = new Date(nowMs).toISOString();
+  const id = cycle?.id ?? setting.id;
+  const classOf = new Map(plan.ratees.map((p) => [p.id, p.class] as const));
+  const system = { id: "system" };
+  const how = { automatic: true, scheduled_for: setting.opensAtIso };
+  await db().batch([
+    cycle
+      ? stmt("UPDATE evaluation_cycles SET status='Open',opened_at=? WHERE id=? AND status='Draft'", t, id)
+      : stmt("INSERT INTO evaluation_cycles(id,name,status,config,created_by,created_at,opened_at) VALUES(?,?,?,?,?,?,?)", id, setting.name, "Open", JSON.stringify({}), starter.id, t, t),
+    ...fresh.map((p) =>
+      stmt(
+        "INSERT OR IGNORE INTO evaluation_assignments(id,cycle_id,ratee_id,rater_id,relation,ratee_class,created_at) VALUES(?,?,?,?,?,?,?)",
+        uid("EVR"), id, p.ratee_id, p.rater_id, p.relation, classOf.get(p.ratee_id)!, t,
+      ),
+    ),
+    ...openNotices(id, raters, t),
+    saveAutoStart(setting, { done: id }, starter.id, t),
+    ...(cycle ? [] : [auditStmt(system, "Evaluation created", id, { name: setting.name, ...how })]),
+    ...(fresh.length ? [auditStmt(system, "Evaluation lists built", id, { people: plan.ratees.length, pairs: fresh.length, skipped: plan.skipped.length, ...how })] : []),
+    auditStmt(system, "Evaluation opened", id, { raters: raters.length, ...how }),
+  ]);
+  return { started: true, reason: "opened" };
 }

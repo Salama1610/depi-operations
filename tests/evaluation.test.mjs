@@ -5,6 +5,7 @@ import {
   scorePerson, scoreValue, validBands, weightsFor,
 } from "../lib/domain/evaluation.ts";
 import { computeNumbers } from "../lib/domain/evaluation-numbers.ts";
+import { autoStartFrom, autoStartValue, defaultAutoStart, missingTable, startIsDue } from "../lib/domain/evaluation-start.ts";
 
 // ---------------------------------------------------------------- questions
 test("everyone answers six questions, then those of their kind of work", () => {
@@ -399,4 +400,50 @@ test("coordinators in the same team are those with the same Team field; the shar
   assert.deepEqual(peers("k1"), ["k2", "k4"], "the Target Team, whoever supervises them; not k3 (Service Team) though they share a supervisor");
   assert.deepEqual(peers("k3"), [], "alone in the Service Team");
   assert.deepEqual(peers("k5"), ["k1", "k3", "k6"], "no team set: the coordinators who share a supervisor");
+});
+
+// ---------------------------------------------------------------- the automatic start (31 Dec 2026)
+test("the evaluation opens at 00:00 on 1 January 2027 in Cairo unless the schedule says otherwise", () => {
+  const s = autoStartFrom(null);
+  assert.equal(s.opensAtIso, "2026-12-31T22:00:00.000Z", "00:00 in Cairo is 22:00 UTC in winter");
+  assert.equal(s.id, "EVC-AUTO-20270101", "the cycle it makes is named after the day, so two triggers make one");
+  assert.equal(s.name, defaultAutoStart.name);
+  assert.equal(s.on, true);
+  assert.equal(startIsDue(s, Date.parse("2026-12-31T21:59:59Z")), false);
+  assert.equal(startIsDue(s, Date.parse("2026-12-31T22:00:00Z")), true);
+  assert.equal(startIsDue(s, Date.parse("2027-02-01T00:00:00Z")), true, "late is still due: the first request after the time opens it");
+});
+
+test("the stored schedule is read from text or from an object, and anything unreadable falls back to the default", () => {
+  assert.equal(autoStartFrom(JSON.stringify({ opens_at: "2027-01-02T00:00:00+02:00" })).opensAtIso, "2027-01-01T22:00:00.000Z");
+  assert.equal(autoStartFrom({ opens_at: "2027-01-02T00:00:00+02:00" }).id, "EVC-AUTO-20270102");
+  for (const bad of ["", "not json", "[]", 42, { opens_at: "yesterday-ish" }, { name: "x" }]) {
+    const s = autoStartFrom(bad);
+    assert.equal(s.opensAtIso, "2026-12-31T22:00:00.000Z", String(bad));
+    assert.equal(s.name, defaultAutoStart.name);
+  }
+  assert.equal(autoStartFrom({ name: "Round 5 evaluation" }).name, "Round 5 evaluation");
+});
+
+test("switching the start off, and using it up, both stop it, and a used schedule cannot be switched back on", () => {
+  const base = autoStartFrom(null);
+  const off = autoStartFrom(autoStartValue(base, { off: true }));
+  assert.equal(off.on, false);
+  assert.equal(startIsDue(off, Date.parse("2030-01-01T00:00:00Z")), false);
+  const on = autoStartFrom(autoStartValue(off, { off: false }));
+  assert.equal(on.on, true);
+  const used = autoStartFrom(autoStartValue(on, { done: "EVC-AUTO-20270101" }));
+  assert.equal(used.on, false);
+  assert.equal(used.done, "EVC-AUTO-20270101");
+  assert.equal(autoStartFrom(autoStartValue(used, {})).done, "EVC-AUTO-20270101", "a later write keeps the mark");
+  assert.equal(autoStartFrom({ off: true }).on, false);
+});
+
+test("a table that does not exist yet is recognised in SQLite and PostgreSQL, and other errors are not hidden", () => {
+  assert.equal(missingTable(new Error("no such table: evaluation_cycles")), true);
+  assert.equal(missingTable(new Error('relation "public.evaluation_cycles" does not exist')), true);
+  assert.equal(missingTable({ message: "failed", code: "42P01" }), true);
+  assert.equal(missingTable(new Error("syntax error at or near SELECT")), false);
+  assert.equal(missingTable(new Error("connection refused")), false);
+  assert.equal(missingTable(null), false);
 });

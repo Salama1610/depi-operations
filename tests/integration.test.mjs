@@ -6752,6 +6752,11 @@ test("an account shows its student's gigs on the portal, and a students sheet th
 
 test("The staff evaluation: who may run it, the lists, the comment rule, the services question, the score and the frozen results (31 Dec 2026)", async () => {
   await dbExec("DELETE FROM rate_limits");
+  // The evaluation opens by itself from 1 January 2027; this test runs it by hand, so the automatic start is off here.
+  await dbExec(
+    "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    "evaluation:auto-start", JSON.stringify({ off: true }), "Restricted", "owner", new Date().toISOString(),
+  );
   const evaluation = await route("evaluation");
   const as = (id) => {
     current = { id, email: id.toLowerCase() + "@example.invalid" };
@@ -6929,7 +6934,7 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   // What every signed-in member of staff is sent: their own list of forms, and nothing about anyone's answers or any score.
   for (const id of ["EVT-a", "EVT-b", "EVT-x", "EVT-kor1", "EVT-kor2", "EVT-sup1", "EVT-sup2", "EVT-qm1", "EVT-cops", "EVT-po", "EVT-pm"]) {
     const body = (await get(id)).body;
-    assert.deepEqual(Object.keys(body).sort(), ["control", "cycle", "me", "mine"], id + " is sent no detail part");
+    assert.deepEqual(Object.keys(body).sort(), ["control", "cycle", "me", "mine", "starts"], id + " is sent no detail part");
     assert.equal(body.control, null, id + " has no control view");
     for (const row of body.mine) assert.ok(control.assignments.some((a) => a.id === row.id && a.rater_id === id), id + " is shown only forms that are theirs");
     assert.equal(body.mine.length, control.assignments.filter((a) => a.rater_id === id).length, id + " is shown every form that is theirs");
@@ -6980,5 +6985,127 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   assert.equal((await get("EVT-ql", "?view=control")).body.control.people.find((p) => p.id === "EVT-kor1").score.score, frozenScore);
   const next = await ok("EVT-ql", { action: "cycle_create", name: "Next round" });
   assert.ok(next.id && next.id !== created.id, "a closed evaluation can be followed by another");
+  current = { id: "owner", email: "owner@example.com" };
+});
+
+test("The staff evaluation opens by itself at its time, from the group assignments, with no demo account in it (31 Dec 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const evaluation = await route("evaluation");
+  const starting = await route("evaluation/start");
+  const as = (id) => {
+    current = { id, email: id.toLowerCase() + "@example.invalid" };
+  };
+  const get = async (id, query = "") => {
+    as(id);
+    const response = await evaluation.GET(new Request("https://test.local/api/evaluation" + query));
+    return { status: response.status, body: await response.json() };
+  };
+  const post = async (id, body) => {
+    as(id);
+    const response = await evaluation.POST(new Request("https://test.local/api/evaluation", { method: "POST", body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const callStart = async () => {
+    const response = await starting.GET(new Request("https://test.local/api/evaluation/start"));
+    return { status: response.status, body: await response.json() };
+  };
+  const count = async (sql, ...args) => Number((await dbRow(sql, ...args)).n);
+  const hours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const schedule = (value) =>
+    dbExec(
+      "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      "evaluation:auto-start", JSON.stringify(value), "Restricted", "owner", new Date().toISOString(),
+    );
+  const clear = async () => {
+    for (const t of ["evaluation_answers", "evaluation_numbers", "evaluation_decisions", "evaluation_assignments", "evaluation_cycles"]) await dbExec("DELETE FROM " + t);
+    await dbExec("DELETE FROM notifications WHERE source LIKE 'evaluation-open:%'");
+  };
+
+  // The people and groups of the earlier evaluation test are still here (EVT-), and a demo coach with a demo group joins them.
+  assert.ok(await dbRow("SELECT id FROM users WHERE id='EVT-ql'"), "this test follows the evaluation test");
+  await dbExec("INSERT OR IGNORE INTO users(id,email,name,roles,scopes,active) VALUES(?,?,?,?,?,1)", "DEMO-EVT-coach", "demo-evt-coach@example.invalid", "Eval DEMO coach", JSON.stringify(["Coach"]), "[]");
+  if (!(await dbRow("SELECT id FROM groups WHERE id='DEMO-EVT-G'"))) {
+    const template = await dbRow("SELECT * FROM groups WHERE id='G101'");
+    const row = { ...template, id: "DEMO-EVT-G", track: "Data Analytics", coach: "DEMO-EVT-coach", coordinator: "EVT-kor1", supervisor: "EVT-sup1", delivery_model: "Regular" };
+    const cols = Object.keys(row);
+    await dbExec(`INSERT INTO groups(${cols.join(",")}) VALUES(${cols.map(() => "?").join(",")})`, ...cols.map((c) => row[c]));
+    await dbExec("INSERT INTO group_coaches(id,group_id,user_id,coach_type,status,onboarding_status,assigned_by,assigned_at) VALUES(?,?,?,?,?,?,?,?)", "GC-EVT-DEMO", "DEMO-EVT-G", "DEMO-EVT-coach", "Outcome Coach", "Active", "Complete", "owner", new Date().toISOString());
+  }
+
+  // ---- before the time: nothing starts, and everyone is told when it will
+  await clear();
+  await schedule({ opens_at: hours(1) });
+  assert.deepEqual((await callStart()).body, { ok: true, started: false });
+  const early = await get("EVT-sup1");
+  assert.equal(early.body.cycle, null);
+  assert.ok(early.body.starts && Date.parse(early.body.starts.at) > Date.now(), "a rater is told when it opens");
+  assert.equal(await count("SELECT count(*) n FROM evaluation_cycles"), 0);
+
+  // ---- at the time: the first request builds the lists from the group assignments, opens it and tells each rater once
+  await schedule({ opens_at: hours(-1) });
+  const opened = await get("EVT-sup1");
+  assert.equal(opened.body.cycle.status, "Open");
+  assert.ok(opened.body.cycle.id.startsWith("EVC-AUTO-"));
+  assert.ok(opened.body.mine.some((m) => m.ratee_id === "EVT-kor1"), "the supervisor has their coordinator to rate");
+  assert.equal(opened.body.starts, null, "once open there is nothing left to wait for");
+  const id = opened.body.cycle.id;
+  const raters = await count("SELECT count(DISTINCT rater_id) n FROM evaluation_assignments WHERE cycle_id=?", id);
+  assert.ok(raters >= 5 && (await count("SELECT count(*) n FROM evaluation_assignments WHERE cycle_id=?", id)) > raters);
+  assert.equal(await count("SELECT count(*) n FROM notifications WHERE source LIKE ?", "evaluation-open:" + id + ":%"), raters, "each rater is told once");
+  assert.equal(await count("SELECT count(*) n FROM evaluation_assignments WHERE ratee_id LIKE 'DEMO-%' OR rater_id LIKE 'DEMO-%'"), 0, "no demo account is rated or rates");
+  const filedUnder = await dbRow("SELECT u.roles FROM evaluation_cycles c JOIN users u ON u.id=c.created_by WHERE c.id=?", id);
+  assert.match(String(filedUnder.roles), /Quality Lead|Operations Systems/, "filed under the person who runs it");
+  const log = await dbRows("SELECT actor,action FROM audit_events WHERE entity_id=? ORDER BY created_at", id);
+  for (const action of ["Evaluation created", "Evaluation lists built", "Evaluation opened"]) assert.ok(log.some((l) => l.action === action && l.actor === "system"), action + " is logged as the system's");
+  assert.match(String((await dbRow("SELECT value FROM system_configuration WHERE key='evaluation:auto-start'")).value), new RegExp(id), "the schedule is marked as used");
+
+  // ---- calling it again, at the cron or from another tab, changes nothing
+  assert.deepEqual((await callStart()).body, { ok: true, started: false });
+  await get("EVT-a");
+  assert.equal(await count("SELECT count(*) n FROM evaluation_cycles"), 1);
+  assert.equal(await count("SELECT count(*) n FROM notifications WHERE source LIKE ?", "evaluation-open:" + id + ":%"), raters);
+
+  // ---- who may switch it
+  assert.equal((await post("EVT-a", { action: "auto_start", on: false })).status, 403);
+  const used = await post("EVT-ql", { action: "auto_start", on: false });
+  assert.ok(used.status >= 400 && /already been used/.test(used.body.error));
+
+  // ---- a draft the Quality Lead made before the time is opened as she left it; one made after is left alone
+  await clear();
+  await schedule({ opens_at: hours(5) });
+  const draft = (await post("EVT-ql", { action: "cycle_create", name: "Quality Lead's own draft" })).body;
+  assert.ok(draft.id);
+  await post("EVT-ql", { action: "settings", project_managers: ["EVT-pm"], coach_team: "track" });
+  await post("EVT-ql", { action: "build_lists" });
+  await dbExec("UPDATE evaluation_cycles SET created_at=? WHERE id=?", hours(-3), draft.id);
+  const built = await count("SELECT count(*) n FROM evaluation_assignments WHERE cycle_id=?", draft.id);
+  assert.ok(built > 0);
+  await schedule({ opens_at: hours(-1) });
+  const adopted = await get("EVT-sup1");
+  assert.equal(adopted.body.cycle.id, draft.id, "her draft is the one that opens");
+  assert.equal(adopted.body.cycle.status, "Open");
+  assert.equal(await count("SELECT count(*) n FROM evaluation_assignments WHERE cycle_id=?", draft.id), built, "her lists are not rebuilt");
+  assert.equal(await count("SELECT count(*) n FROM evaluation_cycles"), 1);
+
+  await clear();
+  const later = (await post("EVT-ql", { action: "cycle_create", name: "A draft made after the time" })).body;
+  await schedule({ opens_at: hours(-1) });
+  await dbExec("UPDATE evaluation_cycles SET created_at=? WHERE id=?", new Date().toISOString(), later.id);
+  const left = await get("EVT-sup1");
+  assert.equal(left.body.cycle.status, "Draft", "a draft made after the time is never opened for her");
+
+  // ---- switched off, nothing starts; switched back on, it does
+  await clear();
+  await schedule({ opens_at: hours(-1), off: true });
+  assert.deepEqual((await callStart()).body, { ok: true, started: false });
+  assert.equal((await get("EVT-sup1")).body.cycle, null);
+  assert.equal((await get("EVT-sup1")).body.starts, null, "nobody is told a time that is switched off");
+  await post("EVT-ql", { action: "auto_start", on: true });
+  assert.deepEqual((await callStart()).body, { ok: true, started: true });
+  assert.equal((await get("EVT-sup1")).body.cycle.status, "Open");
+
+  // ---- the test leaves nothing running
+  await clear();
+  await schedule({ off: true });
   current = { id: "owner", email: "owner@example.com" };
 });

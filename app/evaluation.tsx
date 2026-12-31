@@ -10,7 +10,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Download, Eye, Plus, RefreshCw, RotateCcw, Save, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { useT } from "@/lib/i18n/context";
+import { useLocale, useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { SearchableSelect } from "@/components/searchable-select";
 import { checkAnswers, minExampleLength, ratingWords, relationLabel, type Question } from "@/lib/domain/evaluation";
@@ -63,6 +63,42 @@ const cueOf: Record<string, string> = { complete: "is-ok", partial: "is-warn", w
 const kindLabel = (c: string) => (c === "lead" ? "Lead" : c === "supervisor" ? "Supervisor" : c === "coordinator" ? "Coordinator" : c === "coach" ? "Coach" : "Quality member");
 
 // The same bar the dashboards use: the share on the left, the count on the right.
+/** A moment in Cairo time, written the way the reader's language writes it. */
+function useWhen() {
+  const tag = useLocale() === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  return (iso: string) => new Date(iso).toLocaleString(tag, { timeZone: "Africa/Cairo", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** The evaluation opens by itself at a set time; the Quality Lead and the administrators can switch that off. */
+function AutoStart({ starts, notReady, act, busy }: { starts: Row | null; notReady: boolean; act: (b: Row) => Promise<boolean>; busy: boolean }) {
+  const t = useT();
+  const when = useWhen();
+  return (
+    <section className="fr-panel ev-view">
+      {starts ? (
+        <>
+          <p className="footnote">{t("It opens by itself on {v0} (Cairo time): the lists are built from the group assignments and every rater is told once.", { v0: when(starts.at) })}</p>
+          <div className="ev-actions">
+            <button type="button" className="small-btn" disabled={busy} onClick={() => { if (window.confirm(t("Switch the automatic start off? The evaluation then opens only when you open it."))) act({ action: "auto_start", on: false }); }}>
+              {t("Switch the automatic start off")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="footnote">{t("The automatic start is off. The evaluation opens only when you open it.")}</p>
+          <div className="ev-actions">
+            <button type="button" className="small-btn" disabled={busy} onClick={() => act({ action: "auto_start", on: true })}>
+              {t("Switch the automatic start on")}
+            </button>
+          </div>
+        </>
+      )}
+      {notReady && <p className="footnote">{t("The evaluation's tables are not created yet, so it cannot start. An administrator must apply the database update first.")}</p>}
+    </section>
+  );
+}
+
 function Bar({ done, total, text }: { done: number; total: number; text: string }) {
   const t = useT();
   const pct = total ? Math.round((100 * done) / total) : 0;
@@ -170,11 +206,16 @@ function RaterForm({ item, locked, onChanged }: { item: Row; locked: boolean; on
   );
 }
 
-function Mine({ cycle, mine, reload }: { cycle: Row | null; mine: Row[]; reload: () => void }) {
+function Mine({ cycle, mine, starts, reload }: { cycle: Row | null; mine: Row[]; starts: Row | null; reload: () => void }) {
   const t = useT();
+  const when = useWhen();
   const [open, setOpen] = useState<string | null>(null);
   if (!cycle || cycle.status === "Draft") {
-    return <section className="panel"><p className="footnote">{t("The evaluation has not opened yet. You will get a notification when it does.")}</p></section>;
+    return (
+      <section className="panel">
+        <p className="footnote">{starts ? t("The staff evaluation opens by itself on {v0} (Cairo time). You will get a notification when it does.", { v0: when(starts.at) }) : t("The evaluation has not opened yet. You will get a notification when it does.")}</p>
+      </section>
+    );
   }
   if (!mine.length) return <section className="panel"><p className="footnote">{t("You have no one to rate in this evaluation.")}</p></section>;
   const sent = mine.filter((m) => m.submitted_at).length;
@@ -715,7 +756,7 @@ function How() {
   );
 }
 
-function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
+function Control({ cycle, starts, notReady, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; reload: () => void }) {
   const t = useT();
   const [c, setC] = useState<Row | null>(null);
   const [error, setError] = useState("");
@@ -739,7 +780,7 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
       if (body.action === "build_lists") toast.success(t("Lists built: {v0} people, {v1} raters added.", { v0: v.people, v1: v.added }));
       else toast.success(t("Done."));
       load();
-      if (["cycle_create", "cycle_open", "cycle_close"].includes(body.action)) reload();
+      if (["cycle_create", "cycle_open", "cycle_close", "auto_start"].includes(body.action)) reload();
       return true;
     } catch (e) {
       toast.error(t(failureText(e)));
@@ -816,6 +857,8 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
 
   if (!cycle) {
     return (
+      <div className="ev-control">
+      <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />
       <section className="fr-panel ev-view">
         <h3>{t("Start the staff evaluation")}</h3>
         <p className="footnote">{t("You run the evaluation: build the lists, open it for the raters, follow who has answered, and close it to freeze the results.")}</p>
@@ -827,6 +870,7 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
           <button type="button" className="primary small" disabled={busy || name.trim().length < 3} onClick={() => act({ action: "cycle_create", name })}>{t("Create")}</button>
         </div>
       </section>
+      </div>
     );
   }
   if (error) return <div className="panel"><FollowupState kind="error" title={t("The evaluation could not be loaded.")} text={t(error)} onRetry={load} /></div>;
@@ -837,6 +881,7 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
   );
   return (
     <div className="ev-control">
+      {cycle.status === "Draft" && <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />}
       <section className="fr-panel">
         <header>
           <h3>{cycle.name}</h3>
@@ -927,7 +972,7 @@ export function Evaluation() {
           </button>
         </div>
       )}
-      {tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} reload={load} /> : <Control cycle={data.cycle} reload={load} />}
+      {tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} reload={load} />}
     </div>
   );
 }

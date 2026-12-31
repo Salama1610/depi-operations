@@ -22,7 +22,8 @@ import {
   type EvaluationConfig,
   type Relation,
 } from "@/lib/domain/evaluation";
-import { cycleById, latestCycle, loadPeople, planFor, scoreCycle, type CycleRow, type People } from "@/lib/evaluation-server";
+import { missingTable } from "@/lib/domain/evaluation-start";
+import { autoStartSetting, cycleById, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, scoreCycle, startDueEvaluation, type CycleRow, type People } from "@/lib/evaluation-server";
 
 export const dynamic = "force-dynamic";
 
@@ -207,8 +208,32 @@ export async function GET(req: Request) {
     await rateLimit("evaluation:" + u.id, 40, 60);
     const url = new URL(req.url);
     const manages = managesEvaluation(u.roles);
-    const cycle = await latestCycle();
-    const out: Record<string, unknown> = { me: { id: u.id, manages }, cycle: cycle ? publicCycle(cycle) : null, mine: [], control: null };
+    let cycle: CycleRow | null = null;
+    let ready = true;
+    try {
+      cycle = await latestCycle();
+    } catch (e) {
+      // The evaluation's tables are not created yet: say so quietly instead of showing every member of staff a broken screen.
+      if (!missingTable(e)) throw e;
+      ready = false;
+    }
+    // The start the owner asked for (00:00 on 1 January 2027, Cairo): the first request after the time opens the evaluation.
+    if (ready && (!cycle || cycle.status === "Draft")) {
+      try {
+        if ((await startDueEvaluation()).started) cycle = await latestCycle();
+      } catch (e: any) {
+        console.error("evaluation automatic start failed:", e?.message ?? e);
+      }
+    }
+    const waiting = !cycle || cycle.status === "Draft" ? await autoStartSetting().catch(() => null) : null;
+    const out: Record<string, unknown> = {
+      me: { id: u.id, manages },
+      cycle: cycle ? publicCycle(cycle) : null,
+      mine: [],
+      control: null,
+      starts: waiting?.on ? { at: waiting.opensAtIso, name: waiting.name } : null,
+      ...(manages && !ready ? { not_ready: true } : {}),
+    };
     if (!cycle) return Response.json(out, noStore);
     const people = await loadPeople();
     const r: Req = { u, people, manages };
@@ -296,6 +321,19 @@ export async function POST(req: Request) {
 
     // ---- everything else is the Quality Lead's ----------------------------------
     if (!manages) throw new Refusal("Only the Quality Lead and the administrators run the evaluation.", 403);
+
+    // Switch the automatic start off or back on (it opens the evaluation by itself at the time set, once).
+    if (action === "auto_start") {
+      ensure(typeof x.on === "boolean", "Choose on or off.");
+      const setting = await autoStartSetting();
+      ensure(!setting.done, "The automatic start has already been used.");
+      await db().batch([
+        saveAutoStart(setting, { off: !x.on }, u.id, t),
+        auditStmt(u, "Evaluation automatic start changed", "evaluation-auto-start", { on: x.on === true, opens_at: setting.opensAtIso }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
     const cycle0 = await latestCycle();
 
     if (action === "cycle_create") {
@@ -424,12 +462,7 @@ export async function POST(req: Request) {
       await db().batch([
         stmt("UPDATE evaluation_cycles SET status='Open',opened_at=? WHERE id=?", t, cycle.id),
         // Each rater hears once that it is open and how many people they have.
-        ...rows.map((r: any) =>
-          stmt(
-            "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,?,?,?,?,?)",
-            uid("NTF"), r.rater_id, `The staff evaluation is open: ${Number(r.n)} ${Number(r.n) === 1 ? "person" : "people"} to rate`.slice(0, 300), "evaluation", cycle.id, "Action Required", `evaluation-open:${cycle.id}:${r.rater_id}`, t, null,
-          ),
-        ),
+        ...openNotices(cycle.id, rows as any[], t),
         auditStmt(u, "Evaluation opened", cycle.id, { raters: rows.length }),
       ]);
       return Response.json({ ok: true, raters: rows.length });
