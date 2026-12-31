@@ -41,6 +41,7 @@ import { QualityTabs } from "./quality-tabs";
 import { oldProofsToAct, qualityTabs } from "@/lib/domain/quality-view";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
+import { PortalFreshness } from "./data-freshness";
 import { BuyNext } from "./buy-next";
 import { Opportunities } from "./opportunities";
 import { Inbox } from "./inbox";
@@ -2128,6 +2129,7 @@ See you there!`,
     const heading = (
       <>
         {pageHeading}
+        <PortalFreshness compact />
         {inboxPanel}
       </>
     );
@@ -2680,6 +2682,7 @@ See you there!`,
     const total = listedTotals(rows.length, ownRows.length);
     content = (
       <>
+        <PortalFreshness compact />
         <div className="filter-row">
           {providerPick}
           {serviceSubmissionStatus.length > 0 && (

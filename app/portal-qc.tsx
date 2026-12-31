@@ -20,6 +20,7 @@ import { PortalGap } from "./portal-gap";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
+import { PortalFreshness } from "./data-freshness";
 
 type Row = Record<string, any>;
 const pageSize = 25;
@@ -347,6 +348,7 @@ export function PortalQc() {
           </button>
         </div>
       </div>
+      <PortalFreshness compact />
       {!data.sheet && <p className="footnote">{t("No gigs sheet has been uploaded yet. It is uploaded from the Gigs portal view.")}</p>}
       {data.sheet && !data.team && <p className="footnote" role="alert">{t("Add an active Quality Member before assigning reviews.")}</p>}
 
