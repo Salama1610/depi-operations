@@ -1182,13 +1182,23 @@ body.print-report .report-view table{min-width:0}
 
 /* Inner tabs on every page: at the top, side by side, as large clear buttons;
    the active one is filled. */
-[data-slot=tabs]{gap:0}
-[data-slot=tabs-list]{display:flex!important;flex-wrap:wrap;gap:8px;height:auto!important;width:100%;justify-content:flex-start;background:transparent!important;padding:0!important;margin-bottom:20px;border-bottom:1px solid #e2e7f0;padding-bottom:12px!important;border-radius:0}
-[data-slot=tabs-trigger]{flex:0 0 auto!important;min-height:42px;padding:9px 18px!important;font-size:14px!important;font-weight:600;color:#53627d!important;background:#fff!important;border:1px solid #dfe5ef!important;border-radius:8px!important;box-shadow:none!important;gap:8px}
-[data-slot=tabs-trigger]:hover{border-color:#8ba5f5!important;color:#315ce8!important;background:#f4f6ff!important}
-[data-slot=tabs-trigger][data-state=active]{background:#315ce8!important;border-color:#315ce8!important;color:#fff!important}
-[data-slot=tabs-trigger][data-state=active] .count{background:#ffffff33;border-color:transparent;color:#fff}
-@media(max-width:767px){[data-slot=tabs-list]{flex-wrap:nowrap;overflow-x:auto}[data-slot=tabs-trigger]{white-space:nowrap}}
+/* Quiet tabs (31 December 2026, private version). One row of text tabs with an underline under the open one. The old look was
+   a row of filled buttons that wrapped onto a second line and weighed as much as the page's real buttons. A bar wider than its
+   screen scrolls sideways and shows a soft shadow on the side that has more. Logical properties, so it mirrors in Arabic. */
+[data-slot=tabs]{gap:0;--tabs-bg:#f6f7fb}
+.student-detail [data-slot=tabs]{--tabs-bg:#fff}
+[data-slot=tabs-list]{display:flex!important;flex-wrap:nowrap;gap:2px;height:auto!important;width:100%;justify-content:flex-start;align-items:stretch;padding:0!important;margin-bottom:20px;border-bottom:1px solid #dfe5ef;border-radius:0!important;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;background:linear-gradient(to right,var(--tabs-bg) 30%,#0000) 0 0/32px 100% no-repeat local,linear-gradient(to left,var(--tabs-bg) 30%,#0000) 100% 0/32px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,#19264026,#0000) 0 0/10px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,#19264026,#0000) 100% 0/10px 100% no-repeat scroll!important}
+[data-slot=tabs-list]::-webkit-scrollbar{display:none}
+[data-slot=tabs-trigger]{position:relative;flex:0 0 auto!important;min-height:44px;padding:10px 14px!important;font-size:14px!important;font-weight:600;color:#66748e!important;background:transparent!important;border:0!important;border-radius:6px 6px 0 0!important;box-shadow:none!important;gap:8px;white-space:nowrap;cursor:pointer}
+[data-slot=tabs-trigger]::after{content:"";position:absolute;inset-inline:6px!important;bottom:-1px!important;top:auto!important;height:2px!important;width:auto!important;border-radius:2px 2px 0 0;background:transparent!important;opacity:1!important}
+[data-slot=tabs-trigger]:hover{color:#315ce8!important;background:#eef2fb!important}
+[data-slot=tabs-trigger][data-state=active]{color:#192640!important;background:transparent!important}
+[data-slot=tabs-trigger][data-state=active]::after{background:#315ce8!important}
+[data-slot=tabs-trigger]:focus-visible{outline:2px solid #315ce8;outline-offset:-2px}
+[data-slot=tabs-trigger] .count{background:#eef1f7;border-color:transparent;color:#66748e}
+[data-slot=tabs-trigger][data-state=active] .count{background:#e6ecff;border-color:transparent;color:#315ce8}
+/* A bar of eight sections or more (Administration, the student's detail) packs a little tighter so it still fits one row on a laptop. */
+[data-slot=tabs-list]:has(>[data-slot=tabs-trigger]:nth-child(8)) [data-slot=tabs-trigger]{padding-inline:9px!important;font-size:13.5px!important}
 
 /* Student portal: feedback reminder and rating scale hint */
 .student-banner{max-width:1060px;margin:0 auto 18px;display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 16px;border:1px solid var(--border);border-inline-start:4px solid var(--primary);border-radius:10px;background:var(--card);color:var(--foreground);font-size:14px}

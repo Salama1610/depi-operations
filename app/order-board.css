@@ -2,11 +2,25 @@
    Logical properties only, so the board mirrors in Arabic. Every state says
    itself in words (Stuck, Canceled, Short …); colour only repeats it. */
 
+/* The Board | Table switch is a small control in the corner. On the table view it shares the row with the table's own sub-tabs
+   (31 December 2026): one row of controls instead of a switch row above a tab row. */
+.ob-view-wrap {
+  position: relative;
+}
+.ob-view-wrap:not(.is-table) {
+  padding-block-start: 52px;
+}
+.ob-view-wrap.is-table > [data-slot="tabs"] > [data-slot="tabs-list"] {
+  padding-inline-end: 188px !important;
+}
 .ob-views {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  z-index: 2;
   display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  margin-block-end: 16px;
+  gap: 2px;
+  padding: 3px;
   background: #eaf0f9;
   border-radius: 8px;
 }
@@ -14,8 +28,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  padding-inline: 16px;
+  min-height: 38px;
+  padding-inline: 14px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -27,6 +41,23 @@
   background: #fff;
   color: #315ce8;
   box-shadow: 0 1px 3px #1c2d5514;
+}
+@media (max-width: 767px) {
+  .ob-view-wrap:not(.is-table) {
+    padding-block-start: 0;
+  }
+  .ob-view-wrap.is-table > [data-slot="tabs"] > [data-slot="tabs-list"] {
+    padding-inline-end: 0 !important;
+  }
+  .ob-views {
+    position: static;
+    display: flex;
+    margin-block-end: 12px;
+  }
+  .ob-views button {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 .ob {

@@ -85,7 +85,7 @@ export function ServiceViews({ board, children }: { board: ReactNode; children: 
     }
   };
   return (
-    <>
+    <div className={`ob-view-wrap${view === "table" ? " is-table" : ""}`}>
       <div className="ob-views" role="group" aria-label={t("View")}>
         <button type="button" aria-pressed={view === "board"} onClick={() => choose("board")}>
           <LayoutGrid size={15} /> {t("Board")}
@@ -95,7 +95,7 @@ export function ServiceViews({ board, children }: { board: ReactNode; children: 
         </button>
       </div>
       {view === "board" ? board : children}
-    </>
+    </div>
   );
 }
 
