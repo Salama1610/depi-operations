@@ -42,6 +42,8 @@ import { oldProofsToAct, qualityTabs } from "@/lib/domain/quality-view";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
 import { BuyNext } from "./buy-next";
+import { OrderBoard, ServiceViews } from "./order-board";
+import { releaseForm } from "@/lib/domain/order-board";
 import { Opportunities } from "./opportunities";
 import { Inbox } from "./inbox";
 import { AttendanceToggle, FilteredEmpty, GroupsEmpty, HomeContactButtons, SessionFigureButton, SortedGroups, StudentExtras, TaskFlags, WorkQueue } from "./people-ui";
@@ -4229,6 +4231,26 @@ See you there!`,
       content = !followsServices ? (
         <Empty title={t("No gigs to buy yet: your students have no client account.")} />
       ) : (
+        // The Order board (31 December 2026, private version): the same rows and moves as the table below, which stays as it is.
+        <ServiceViews
+          board={
+            <OrderBoard
+              rows={svcShown}
+              accounts={accounts}
+              requests={requests}
+              platforms={controlledPlatforms}
+              controls={svcControls}
+              canMove={setsServiceStatus}
+              keepsAccounts={keepsAccounts}
+              unlocks={unlocks}
+              send={mutate}
+              afterChange={afterAction}
+              onStudent={(id) => setSelected(students.find((x) => x.id === id) || null)}
+              onPohDialog={(r) => open("account_service_status", { account_id: r.id, status: "Proof Uploaded", student_id: r.student_id, student_name: r.student_name || name(r.student_id), account_label: r.label, note: "", proof_id: "" })}
+              onRelease={(r) => open("account_unlock", releaseForm(r))}
+            />
+          }
+        >
         <Tabs defaultValue="by-gig">
           <TabsList>
             <TabsTrigger value="by-gig">
@@ -4454,6 +4476,7 @@ See you there!`,
               )}
             </TabsContent>
         </Tabs>
+        </ServiceViews>
       );
     } else
     // Sub-tabs (25 December 2026): the account pool, the table most people
