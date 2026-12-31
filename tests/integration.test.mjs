@@ -7391,3 +7391,44 @@ test("Team activity counts the staff's actions from the log, for the administrat
   }
   current = { id: "owner", email: "owner@example.com" };
 });
+
+// 31 December 2026: the v2 feed route reads the sheets in use and the upload history. The same SQL runs on SQLite and on PostgreSQL here (a join to the staff table, a timestamp compared with an ISO string, the audit value read as text or as an object).
+test("the Portal feed reads the sheets in use and the upload history, and the quality team is not shown them", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  current = { id: "owner", email: "owner@example.com" };
+  const portal = await route("portal");
+  const feed = await route("portal-feed");
+  const post = async (body) =>
+    (await portal.POST(new Request("https://test.local/api/portal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }))).json();
+  const begun = await post({ action: "begin", sheet: "students", mapping: { ID: "portal_id", Email: "email", "Full Name": "full_name" }, total: 2, file_name: "feed-students.xlsx" });
+  assert.ok(begun.batch, JSON.stringify(begun));
+  await post({
+    action: "chunk",
+    batch: begun.batch,
+    rows: [
+      { portal_id: "FEED-P1", email: "feed-1@example.org", full_name: "Feed one" },
+      { portal_id: "FEED-P2", email: "feed-2@example.org", full_name: "Feed two" },
+    ],
+  });
+  const done = await post({ action: "commit", batch: begun.batch, ...(await portalYes(begun.batch)) });
+  assert.equal(done.error, undefined, done.error);
+  const read = async (query = "") => (await feed.GET(new Request("https://test.local/api/portal-feed" + query))).json();
+  const plain = await read();
+  assert.equal(plain.error, undefined, plain.error);
+  assert.equal(plain.shown, true);
+  assert.equal(plain.canUpload, true);
+  assert.equal(plain.students.rows, 2);
+  assert.ok(plain.students.at, "the students sheet carries the time it was committed");
+  assert.equal(plain.history, undefined, "the history is only read when it is asked for");
+  const full = await read("?history=1");
+  assert.equal(full.error, undefined, full.error);
+  assert.ok(Array.isArray(full.history) && full.history.length >= 1, "the upload is in the history");
+  assert.equal(full.history[0].sheet, "students");
+  assert.equal(full.history[0].rows, 2);
+  assert.ok(Number.isFinite(Date.parse(full.history[0].at)), "the history time is a date");
+  assert.doesNotMatch(JSON.stringify(full), /feed-1@example\.org|FEED-P1/, "no student's details travel in the feed");
+  await dbExec("DELETE FROM rate_limits");
+  current = { id: "staff-quality-lead", email: "staff-quality-lead@example.invalid" };
+  assert.deepEqual(await read("?history=1"), { shown: false }, "the quality team is not shown when the sheets were uploaded or by whom");
+  current = { id: "owner", email: "owner@example.com" };
+});
