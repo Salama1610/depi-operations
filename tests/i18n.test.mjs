@@ -187,16 +187,26 @@ test("the question preview shows the exact forms, in Arabic and English, with no
     assert.doesNotMatch(html, /Send evaluation|إرسال التقييم/, "a preview has no send button");
     assert.doesNotMatch(html, /Save draft|حفظ المسودة/, "or save button");
   }
-  assert.equal((en.match(/<fieldset/g) ?? []).length, 11, "one box per question");
+  const boxes = (html) => (html.match(/class="fr-panel ev-q[ "]/g) ?? []).length;
+  assert.equal(boxes(en), 11, "one box per question");
+  assert.equal(boxes(ar), 11);
+  // The brief's headings and numbering: six for everyone (1 to 6), then the five for coaches (1 to 5).
+  assert.equal((en.match(/class="ev-group-title"/g) ?? []).length, 2);
+  assert.match(en, /Everyone<small>6 questions<\/small>/);
+  assert.match(en, /Coaches<small>5 questions<\/small>/);
+  assert.deepEqual([...en.matchAll(/class="ev-q-num"[^>]*>(\d+)</g)].map((m) => Number(m[1])), [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5]);
+  assert.doesNotMatch(en, /<fieldset|<legend/, "the question is a title inside its card, not a legend on its border");
 
   // A coordinator is asked ten questions, and an eleventh about services only when the services question is shown.
   const plain = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: "coordinator" });
   const withService = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: "coordinator", service: true });
-  assert.equal((plain.match(/<fieldset/g) ?? []).length, questionsFor("coordinator").length);
-  assert.equal((withService.match(/<fieldset/g) ?? []).length, questionsFor("coordinator", { serviceSupervisor: true }).length);
-  assert.ok((withService.match(/<fieldset/g) ?? []).length > (plain.match(/<fieldset/g) ?? []).length, "the services question shows only when asked for");
+  assert.equal(boxes(plain), questionsFor("coordinator").length);
+  assert.equal(boxes(withService), questionsFor("coordinator", { serviceSupervisor: true }).length);
+  assert.ok(boxes(withService) > boxes(plain), "the services question shows only when asked for");
+  assert.match(withService, /Shown only to the supervisor of a service group/);
+  assert.doesNotMatch(plain, /Shown only to the supervisor of a service group/);
   for (const kind of ["supervisor", "quality", "lead"]) {
     const html = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: kind });
-    assert.equal((html.match(/<fieldset/g) ?? []).length, questionsFor(kind).length, kind);
+    assert.equal(boxes(html), questionsFor(kind).length, kind);
   }
 });

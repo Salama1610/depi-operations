@@ -3967,6 +3967,7 @@ export const ar: Record<string, string> = {
   "Show the services question (only the supervisor of a service group is asked it)": "إظهار سؤال الخدمات (يُسأل عنه مشرف مجموعة الخدمات فقط)",
   "{v0} questions": "عدد الأسئلة: {v0}",
   "Preview: nothing here is saved or sent.": "معاينة: لا يُحفظ شيء هنا ولا يُرسل.",
+  "Shown only to the supervisor of a service group": "يظهر لمشرف مجموعة الخدمات فقط",
   "Open the evaluation for the administrators only? Nobody else is told or sees it, and no page is hidden. It opens to all staff by itself on {v0} (Cairo time).": "هل تفتح التقييم للمسؤولين فقط؟ لن يصل إشعار إلى أحد غيرهم ولن يراه أحد، ولن تُخفى أي صفحة. سيُفتح لكل الموظفين تلقائيًا في {v0} (بتوقيت القاهرة).",
   "Open the evaluation for the administrators only? Nobody else is told or sees it, and no page is hidden. It opens to all staff only when you press the button.": "هل تفتح التقييم للمسؤولين فقط؟ لن يصل إشعار إلى أحد غيرهم ولن يراه أحد، ولن تُخفى أي صفحة. لن يُفتح لكل الموظفين إلا عندما تضغط الزر.",
   "Open to all staff now": "فتح لكل الموظفين الآن",

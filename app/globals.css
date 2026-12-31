@@ -1631,7 +1631,16 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 .ev-form{padding-block-start:4px}
 .ev-q{margin:0}
 .ev-q.is-bad{border-color:#c0453a}
-.ev-q legend{padding:0 4px;font-size:14px;font-weight:600;color:#20304d}
+.ev-intro{margin:0;padding:10px 14px;border:1px solid #dfe4ee;border-radius:10px;background:#f8fafd;color:#405371;font-size:13px;line-height:1.6}
+.ev-group{display:flex;flex-direction:column;gap:10px}
+.ev-group-title{display:flex;align-items:baseline;gap:10px;margin:8px 0 0;font-size:15px;color:#20304d}
+.ev-group-title small{font-size:12px;font-weight:400;color:#6b7a96}
+.ev-q-title{display:flex;align-items:flex-start;gap:10px;font-size:14px;font-weight:600;line-height:1.5;color:#20304d}
+.ev-q-text{flex:1 1 0;min-width:0}
+.ev-q-tag{display:inline-block;margin-inline-start:8px;white-space:normal}
+.ev-q-num{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:999px;background:#e8eefc;color:#315ce8;font-size:12px;font-weight:700}
+.ev-overall{margin:0}
+.ev-q textarea:disabled{background:#f3f6fb}
 .ev-q textarea{width:100%}
 .ev-scale{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .ev-scale .ca-chip{min-width:44px;height:40px;font-weight:600}

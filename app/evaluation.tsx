@@ -158,6 +158,13 @@ function RaterForm({ item, locked, onChanged, preview = false }: { item: Row; lo
   const readOnly = locked || sent;
   const problem = checkAnswers(questions, answers, true);
   const left = questions.filter((q) => answers[q.key].rating === null).length;
+  // The brief's own headings: the six for everyone, then those of the kind of work, numbered within each.
+  const groups = questions.reduce<{ group: string; items: Question[] }[]>((acc, q) => {
+    const last = acc[acc.length - 1];
+    if (last && last.group === q.group) last.items.push(q);
+    else acc.push({ group: q.group, items: [q] });
+    return acc;
+  }, []);
   const needsExample = (q: Question) => (answers[q.key].rating ?? 5) <= 2 && answers[q.key].comment.trim().length < minExampleLength;
 
   async function send(action: "save" | "submit") {
@@ -181,42 +188,59 @@ function RaterForm({ item, locked, onChanged, preview = false }: { item: Row; lo
 
   return (
     <div className="qr-form ev-form">
-      <p className="footnote">{t("Rate each question from 1 (poor) to 5 (excellent). A rating of 1 or 2 needs a comment that gives an example.")}</p>
-      {questions.map((q) => {
-        const a = answers[q.key];
-        const bad = tried && (a.rating === null || needsExample(q));
-        return (
-          <fieldset key={q.key} className={"fr-panel ev-q" + (bad ? " is-bad" : "")} disabled={readOnly}>
-            <legend>{t(q.text)}</legend>
-            <div className="ev-scale" dir="ltr" role="radiogroup" aria-label={t(q.text)}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  role="radio"
-                  aria-checked={a.rating === n}
-                  title={t(ratingWords[n])}
-                  className={"ca-chip" + (a.rating === n ? " is-on" : "")}
-                  onClick={() => setAnswers({ ...answers, [q.key]: { ...a, rating: n } })}
-                >
-                  {n}
-                </button>
-              ))}
-              <small className="footnote ev-word">{a.rating ? t(ratingWords[a.rating]) : ""}</small>
-            </div>
-            <textarea
-              value={a.comment}
-              maxLength={1000}
-              rows={2}
-              placeholder={t((a.rating ?? 5) <= 2 ? "Comment with an example (needed for a 1 or 2)" : "Comment (optional)")}
-              aria-label={t("Comment")}
-              onChange={(e) => setAnswers({ ...answers, [q.key]: { ...a, comment: e.target.value } })}
-            />
-            {bad && <small className="ev-error" role="alert">{t(a.rating === null ? "Choose a rating." : "A rating of 1 or 2 needs a comment that gives an example.")}</small>}
-          </fieldset>
-        );
-      })}
-      <label className="fr-note-label">
+      <p className="ev-intro">{t("Rate each question from 1 (poor) to 5 (excellent). A rating of 1 or 2 needs a comment that gives an example.")}</p>
+      {groups.map(({ group, items }) => (
+        <section key={group} className="ev-group" aria-label={t(groupLabel[group] ?? group)}>
+          <h4 className="ev-group-title">
+            {t(groupLabel[group] ?? group)}
+            <small>{t("{v0} questions", { v0: items.length })}</small>
+          </h4>
+          {items.map((q, i) => {
+            const a = answers[q.key];
+            const bad = tried && (a.rating === null || needsExample(q));
+            const titleId = `evq-${item.id}-${q.key}`;
+            return (
+              <div key={q.key} role="group" aria-labelledby={titleId} className={"fr-panel ev-q" + (bad ? " is-bad" : "")}>
+                <div className="ev-q-title" id={titleId}>
+                  <span className="ev-q-num" aria-hidden="true">{i + 1}</span>
+                  <span className="ev-q-text">
+                    {t(q.text)}
+                    {preview && q.serviceOnly && <small className="cue is-info ev-q-tag">{t("Shown only to the supervisor of a service group")}</small>}
+                  </span>
+                </div>
+                <div className="ev-scale" dir="ltr" role="radiogroup" aria-label={t(q.text)}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      role="radio"
+                      aria-checked={a.rating === n}
+                      disabled={readOnly}
+                      title={t(ratingWords[n])}
+                      className={"ca-chip" + (a.rating === n ? " is-on" : "")}
+                      onClick={() => setAnswers({ ...answers, [q.key]: { ...a, rating: n } })}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                  <small className="footnote ev-word">{a.rating ? t(ratingWords[a.rating]) : ""}</small>
+                </div>
+                <textarea
+                  value={a.comment}
+                  maxLength={1000}
+                  rows={2}
+                  disabled={readOnly}
+                  placeholder={t((a.rating ?? 5) <= 2 ? "Comment with an example (needed for a 1 or 2)" : "Comment (optional)")}
+                  aria-label={t("Comment")}
+                  onChange={(e) => setAnswers({ ...answers, [q.key]: { ...a, comment: e.target.value } })}
+                />
+                {bad && <small className="ev-error" role="alert">{t(a.rating === null ? "Choose a rating." : "A rating of 1 or 2 needs a comment that gives an example.")}</small>}
+              </div>
+            );
+          })}
+        </section>
+      ))}
+      <label className="fr-panel ev-overall fr-note-label">
         {t("Anything to add about this person (optional)")}
         <textarea value={overall} maxLength={2000} rows={3} disabled={readOnly} onChange={(e) => setOverall(e.target.value)} />
       </label>
@@ -239,6 +263,7 @@ function RaterForm({ item, locked, onChanged, preview = false }: { item: Row; lo
   );
 }
 
+const groupLabel: Record<string, string> = { everyone: "Everyone", coach: "Coaches", coordinator: "Coordinators", supervisor: "Supervisors", quality: "Quality members", lead: "Leads" };
 const previewKinds: [EvalClass, string][] = [["coach", "Coach"], ["coordinator", "Coordinator"], ["supervisor", "Supervisor"], ["quality", "Quality member"], ["lead", "Lead"]];
 
 /**
