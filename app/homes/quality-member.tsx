@@ -8,6 +8,7 @@
 
 import type { Translate } from "@/lib/i18n";
 import { sumPortalFigures } from "@/lib/domain/portal-figures";
+import { notCheckedYet } from "@/lib/domain/qc-numbers";
 import { reviewAge, startLane } from "@/lib/domain/homes";
 import { activeStudents } from "./common";
 import { ago, Card, EmptyLine, LevelPill, TabLink, Tile, nowOf, type HatParts, type HomeReads, type HomesContext, type Row } from "./shared";
@@ -22,7 +23,8 @@ export function reviewCounts(ctx: HomesContext, reads: HomeReads) {
   });
   const sum = (key: string) => rows.reduce((n, r) => n + (Number(r[key]) || 0), 0);
   const portal = sumPortalFigures(activeStudents(ctx).map((s) => s.portal));
-  const gigs = Math.max(0, portal.coach - portal.waiting_qc_approved - portal.waiting_qc_rejected);
+  // Waiting for the coach without our verdict yet, the definition Portal gigs QC also tells (lib/domain/qc-numbers).
+  const gigs = notCheckedYet(portal);
   const gigsLane = ctx.tabs.includes("portal-qc");
   const links = sum("links_pending");
   const oldestLinkAt = reads.linkAges ? reads.linkAges.oldestPending : null;

@@ -1,7 +1,7 @@
 import { failure } from "@/lib/errors";
 import { actor, all, notRevoked, permit, rateLimit, refuseDemo } from "@/lib/server";
 import { portalFiguresByStudent, withTrackGraduates } from "@/lib/domain/portal-figures";
-import { proofKeySql } from "@/lib/domain/portal-review";
+import { reviewOfGigSql } from "@/lib/domain/portal-review";
 import { groupMessageColumn } from "@/lib/domain/weekly-contact";
 
 export const dynamic = "force-dynamic";
@@ -88,7 +88,7 @@ export async function GET() {
          JOIN portal_students p ON p.portal_id=z.portal_student_id
          JOIN portal_uploads sb ON sb.batch_id=p.batch_id AND sb.sheet='students' AND sb.status='Active'
          JOIN students s ON s.id=p.student_id JOIN groups g ON g.id=s.group_id
-         LEFT JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")}
+         LEFT JOIN portal_gig_reviews r ON r.portal_gig_id=${reviewOfGigSql("z")}
          WHERE ${shownGroup}`,
       ),
       // The services bought through client accounts (28 November 2026): an order Done or with its

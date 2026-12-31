@@ -4,7 +4,9 @@ import { actor, all, auditStmt, db, now, permit, rateLimit, refuseDemo, revokesS
 import { sameSide } from "@/lib/demo";
 import { can, ensure } from "@/lib/domain/rules";
 import { fingerprint, samePicture, type ProofPrint } from "@/lib/domain/proof-image";
-import { proofKey, settledProofs, waitsForCoach } from "@/lib/domain/portal-review";
+import { proofKey, waitsForCoach } from "@/lib/domain/portal-review";
+// One rule for "waiting" and "settled" on every screen (31 December 2026, the private version).
+import { agreementOf, indexSheet, markPlaces, pendingPlace, qcNumbers, type QcSheet } from "@/lib/domain/qc-numbers";
 import { noteStmt, reviewNotes } from "@/lib/portal-review-notes";
 import { portalGigStage } from "@/lib/domain/portal-figures";
 
@@ -42,14 +44,14 @@ type Member = { id: string; name: string; pending: number };
 type Review = { portal_gig_id: string; proof_key: string; portal_student_id: string; reviewer: string; status: string };
 
 /** The active Quality Members (not the lead, who hands the work out), with how many of their students wait for a verdict. */
-async function members(u: any, settled: Set<string> = new Set()): Promise<Member[]> {
+async function members(u: any, sheet: QcSheet = indexSheet([])): Promise<Member[]> {
   const [people, open] = await Promise.all([
     all(`SELECT u.id,u.name,u.roles FROM users u WHERE u.active=1 AND ${sameSide(u, "u.id")} ORDER BY u.id`),
-    all("SELECT reviewer,portal_student_id,proof_key FROM portal_gig_reviews WHERE status='Pending'"),
+    all("SELECT reviewer,portal_student_id,proof_key,portal_gig_id FROM portal_gig_reviews WHERE status='Pending'"),
   ]);
   const waiting = new Map<string, Set<string>>();
   for (const r of open as any[]) {
-    if (!settled.has(r.proof_key)) waiting.set(r.reviewer, (waiting.get(r.reviewer) || new Set<string>()).add(r.portal_student_id));
+    if (pendingPlace(r, sheet) === "waiting") waiting.set(r.reviewer, (waiting.get(r.reviewer) || new Set<string>()).add(r.portal_student_id));
   }
   return people
     .map((p: any) => ({ ...p, roles: typeof p.roles === "string" ? JSON.parse(p.roles || "[]") : p.roles || [] }))
@@ -107,7 +109,7 @@ async function inBatches(statements: any[]) {
  * checked again, gigs new to the queue go to their student's member, and a
  * student whose gigs sit with two members is put back with one.
  */
-async function syncQueue(u: any, pool: Member[], settled: Set<string>, gigsBatch: string, studentsBatch: string) {
+async function syncQueue(u: any, pool: Member[], settled: QcSheet, gigsBatch: string, studentsBatch: string) {
   // Reports whether anything was written, so the caller knows the loads moved.
   const sheet = await all(
     `SELECT z.portal_gig_id,z.portal_student_id,z.student_name,z.title,z.url,z.proof_url,z.status,z.trainer_status,z.provider_status,p.student_id,s.name linked_name,s.lifecycle
@@ -147,7 +149,7 @@ async function syncQueue(u: any, pool: Member[], settled: Set<string>, gigsBatch
     rows.set(key, current || [...list].sort(first)[0]);
   }
   // Each student's member: the one holding their gigs still waiting, else the latest given.
-  const open = (r: Review) => r.status === "Pending" && !settled.has(r.proof_key);
+  const open = (r: Review) => r.status === "Pending" && pendingPlace(r, settled) === "waiting";
   const holder = new Map<string, string>();
   for (const r of reviews) holder.set(r.portal_student_id, r.reviewer);
   for (const r of reviews) if (open(r)) holder.set(r.portal_student_id, r.reviewer);
@@ -248,13 +250,19 @@ export async function GET() {
     const leads = can(u.roles, lead);
     const [gigsBatch, studentsBatch] = await Promise.all([activeGigsBatch(), activeStudentsBatch()]);
     // The sheet's rows, read once: what the portal has moved past, and what repeats on a card below.
+    // With the student's lifecycle only for whoever does not see revoked students, so the
+    // reconciliation below leaves their gigs out as the portal gap does.
+    const seesRevoked = revokesStudents(u);
     const sheet = gigsBatch
       ? await all(
-          "SELECT portal_gig_id,portal_student_id,lower(trim(url)) link,lower(trim(proof_url)) proof_url,status,trainer_status,provider_status,substr(CAST(created_on AS TEXT),1,10) AS gig_day FROM portal_gigs WHERE batch_id=?",
+          `SELECT z.portal_gig_id,z.portal_student_id,lower(trim(z.url)) link,lower(trim(z.proof_url)) proof_url,z.status,z.trainer_status,z.provider_status,substr(CAST(z.created_on AS TEXT),1,10) AS gig_day,
+                  ${seesRevoked ? "NULL" : "(SELECT s.lifecycle FROM portal_students p JOIN students s ON s.id=p.student_id WHERE p.batch_id=? AND p.portal_id=z.portal_student_id LIMIT 1)"} lifecycle
+           FROM portal_gigs z WHERE z.batch_id=?`,
+          ...(seesRevoked ? [] : [studentsBatch?.batch_id || ""]),
           gigsBatch.batch_id,
         )
       : [];
-    const settled = settledProofs(sheet);
+    const settled = indexSheet(sheet);
     const pool = await members(u, settled);
 
     // The queue follows the latest sheet: new gigs waiting for the coach are handed out now.
@@ -269,7 +277,7 @@ export async function GET() {
     }
     const loads = synced ? await members(u, settled) : pool;
     const mine = leads ? "" : " AND r.reviewer=?";
-    const hidden = revokesStudents(u) ? "" : " AND COALESCE(s.lifecycle,'')<>'Revoked'";
+    const hidden = seesRevoked ? "" : " AND COALESCE(s.lifecycle,'')<>'Revoked'";
     const reviews = await all(
       `SELECT r.*,p.name reviewer_name,d.name reviewed_by_name,s.group_id,g.track,g.provider,
               z.status portal_status,z.trainer_status,z.provider_status,z.auditor_status,z.price,z.created_on,z.category,z.comment portal_comment,
@@ -336,14 +344,27 @@ export async function GET() {
     for (const r of reviews as any[]) {
       r.notes = notes.get(r.proof_key) || [];
       r.portal_approved = gigsBatch ? approvedOnPortal.get(String(r.portal_student_id)) || 0 : null;
-      r.settled = r.status === "Pending" && settled.has(r.proof_key);
     }
+    // Each open review's place (lib/domain/qc-numbers): `settled` when the portal
+    // moved past its proof or, its proof gone from the sheet, past its gig;
+    // `not_in_sheet` when both are gone. The counters, the lane chip, review mode
+    // and the strip below all read these two flags.
+    markPlaces(reviews as any[], settled);
+    // The reconciliation strip and, for the Lead, the agreement panel: counts only,
+    // from the rows read above, the person's own share for a member.
+    const reconcile = qcNumbers(sheet, reviews as any[], {
+      sheet: settled,
+      mine: leads ? null : u.id,
+      hidden: (g: any) => !seesRevoked && g.lifecycle === "Revoked",
+    });
     return Response.json(
       {
         // Gigs the portal acted on before our QC are for the Quality Lead (and
         // Coach Operations, in the gap panel) to see and count (16 November
         // 2026): a member has nothing to do on them, so they are not sent.
         reviews: leads ? reviews : reviews.filter((r: any) => !r.settled),
+        reconcile,
+        agreement: leads ? agreementOf(reviews as any[], settled) : null,
         reviewers: leads ? loads.map(({ id, name, pending }) => ({ id, name, pending })) : [],
         lead: leads,
         me: u.id,
@@ -487,9 +508,9 @@ export async function POST(req: Request) {
       // The students waiting for a verdict shared out again evenly, each with all their gigs.
       ensure(pool.length, "There is no active Quality Member to give reviews to.");
       const batch: any = await activeGigsBatch();
-      const settled = batch ? settledProofs(await all("SELECT portal_gig_id,proof_url,status,trainer_status,provider_status FROM portal_gigs WHERE batch_id=?", batch.batch_id)) : new Set<string>();
-      const open = await all("SELECT portal_student_id,proof_key FROM portal_gig_reviews WHERE status='Pending'");
-      const students = [...new Set(open.filter((r: any) => !settled.has(r.proof_key)).map((r: any) => String(r.portal_student_id)))];
+      const settled = indexSheet(batch ? await all("SELECT portal_gig_id,proof_url,status,trainer_status,provider_status FROM portal_gigs WHERE batch_id=?", batch.batch_id) : []);
+      const open = await all("SELECT portal_student_id,proof_key,portal_gig_id FROM portal_gig_reviews WHERE status='Pending'");
+      const students = [...new Set(open.filter((r: any) => pendingPlace(r, settled) === "waiting").map((r: any) => String(r.portal_student_id)))];
       for (const p of pool) p.pending = 0;
       for (let i = students.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));

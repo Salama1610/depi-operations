@@ -10,6 +10,7 @@
 
 import { can } from "./rules.ts";
 import { coachStudentRoles } from "./portal-coach-students.ts";
+import { isWaiting } from "./qc-numbers.ts";
 
 export const laneIds = ["quality", "portal-qc"] as const;
 export type LaneId = (typeof laneIds)[number];
@@ -63,10 +64,11 @@ export function serviceLaneStats(
  * and for the Lead each member's waiting gigs.
  */
 export function gigLaneStats(
-  reviews: readonly { status?: unknown; settled?: unknown; assigned_at?: unknown; reviewer?: unknown }[],
+  reviews: readonly { status?: unknown; settled?: unknown; not_in_sheet?: unknown; assigned_at?: unknown; reviewer?: unknown }[],
   reviewers: readonly { id?: unknown; name?: unknown }[] = [],
 ): LaneStats {
-  const waiting = reviews.filter((r) => r.status === "Pending" && !r.settled);
+  // The same "waiting" as the page's counter (lib/domain/qc-numbers, 31 December 2026).
+  const waiting = reviews.filter(isWaiting);
   const oldestAt = waiting.reduce<string | null>((o, r) => (r.assigned_at && (!o || String(r.assigned_at) < o) ? String(r.assigned_at) : o), null);
   const members = reviewers.map((p) => ({ id: String(p.id), name: String(p.name || p.id), waiting: waiting.filter((r) => r.reviewer === p.id).length }));
   return { waiting: waiting.length, oldestAt, members };

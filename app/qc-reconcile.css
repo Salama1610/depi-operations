@@ -1,0 +1,78 @@
+/* The QC numbers strip, the agreement panel and the proof-replaced mark on
+   Portal gigs QC (31 December 2026, the private version). Logical properties
+   only, so the layout mirrors in right-to-left. */
+
+.qcr {
+  border: 1px solid #e1e6f0;
+  border-inline-start: 4px solid #315ce8;
+  border-radius: 8px;
+  padding-block: 10px;
+  padding-inline: 14px;
+  margin-block: 8px 12px;
+  background: #fbfcff;
+}
+
+.qcr-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block-end: 4px;
+}
+
+.qcr-story {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.qcr-due {
+  color: #8a5300;
+}
+
+.qcr-foot {
+  display: block;
+  margin-block-start: 4px;
+  opacity: 0.85;
+}
+
+.qca {
+  margin-block: 12px;
+  padding-block: 12px;
+  padding-inline: 16px;
+}
+
+.qca h3 {
+  margin-block: 0 4px;
+}
+
+.qca-lines {
+  margin-block: 8px;
+  padding-inline-start: 18px;
+  line-height: 1.6;
+}
+
+.qca-lines .is-ok::marker {
+  color: #2e7d32;
+}
+
+.qca-lines .is-bad::marker {
+  color: #b3261e;
+}
+
+.qca-note {
+  margin-block: 4px;
+}
+
+.qcr-replaced .cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qcr-replaced {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-block: 6px;
+}

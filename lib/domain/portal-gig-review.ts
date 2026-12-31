@@ -10,6 +10,8 @@
 // /api/portal-qc "decide" action with the same four fields the card's own
 // Approve and Reject buttons send (decideInput below is used by both).
 
+import { isWaiting } from "./qc-numbers.ts";
+
 /** The fields of one "decide" call to /api/portal-qc, exactly as the gig card has always sent them. */
 export type DecideInput = {
   action: "decide";
@@ -93,6 +95,7 @@ export type QueueReview = {
   reviewer?: unknown;
   status?: unknown;
   settled?: unknown;
+  not_in_sheet?: unknown;
   assigned_at?: unknown;
   /** Gigs of this portal student approved on the portal, from /api/portal-qc (null without a sheet). */
   portal_approved?: unknown;
@@ -129,9 +132,13 @@ export function graduationRank(f: Standing): number {
   return need === 0 ? 9 : need;
 }
 
-/** The gigs this person decides now: waiting, not settled on the portal first, and theirs (all of them for the Quality Lead). */
+/**
+ * The gigs this person decides now: waiting (lib/domain/qc-numbers: not settled
+ * on the portal first, still in the sheet; 31 December 2026), and theirs (all
+ * of them for the Quality Lead).
+ */
 export function waitingFor(reviews: readonly QueueReview[], who: { me?: unknown; lead?: boolean }) {
-  return reviews.filter((r) => r.status === "Pending" && !r.settled && (who.lead || r.reviewer === who.me));
+  return reviews.filter((r) => isWaiting(r) && (who.lead || r.reviewer === who.me));
 }
 
 /**

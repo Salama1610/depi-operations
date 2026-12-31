@@ -22,6 +22,7 @@ import { AlertTriangle, Check, ChevronDown, ChevronUp, Circle, ExternalLink, Key
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { QcThread } from "@/components/qc-thread";
+import { ProofReplacedChip } from "./qc-reconcile";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import {
   decideInput,
@@ -348,6 +349,7 @@ export function PortalGigReview({
                 )}
               </div>
               {item.portal_comment && <small className="wrap-text">{item.portal_comment}</small>}
+              <ProofReplacedChip notes={item.notes} status={item.status} />
               <QcThread notes={item.notes} />
             </article>
             <aside className="pgr-checks" aria-labelledby="pgr-checks-title">

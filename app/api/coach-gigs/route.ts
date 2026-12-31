@@ -2,7 +2,7 @@ import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit } from "@/lib/server";
 import { sameSide } from "@/lib/demo";
 import { portalGigStage, portalWaitsForCoachSql } from "@/lib/domain/portal-figures";
-import { proofKey, proofKeySql } from "@/lib/domain/portal-review";
+import { reviewOfGigSql, threadKeyOf } from "@/lib/domain/portal-review";
 import { reviewNotes } from "@/lib/portal-review-notes";
 import { portalCoachSql } from "@/lib/portal-coaches";
 
@@ -74,8 +74,8 @@ export async function GET() {
       ? await inChunks(portalIds, (slice) =>
           all(
             `SELECT z.portal_gig_id,z.portal_student_id,z.title,z.url,z.proof_url,z.price,z.created_on,z.status,z.trainer_status,z.provider_status,z.auditor_status,
-                    r.status qc_status,r.comment qc_comment,r.reviewed_at qc_reviewed_at
-             FROM portal_gigs z LEFT JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")}
+                    r.status qc_status,r.comment qc_comment,r.reviewed_at qc_reviewed_at,r.proof_key qc_key
+             FROM portal_gigs z LEFT JOIN portal_gig_reviews r ON r.portal_gig_id=${reviewOfGigSql("z")}
              WHERE z.batch_id=? AND z.portal_student_id IN (${marks(slice)})
                AND (r.status IN ('Approved','Rejected') OR (coalesce(r.status,'Pending')='Pending' AND ${portalWaitsForCoachSql("z")}))
              ORDER BY coalesce(r.reviewed_at,z.created_on)`,
@@ -85,7 +85,7 @@ export async function GET() {
         )
       : [];
     // Every comment of our quality team on each gig, the earlier ones with the new (without the reviewers' names).
-    const notes = await reviewNotes(rows.map((g: any) => proofKey(g)), false);
+    const notes = await reviewNotes(rows.map((g: any) => threadKeyOf(g)), false);
     const gigs = rows.map((g: any) => {
       const p: any = portalOf.get(String(g.portal_student_id));
       const ours: any = byId.get(String(p?.student_id));
@@ -106,7 +106,7 @@ export async function GET() {
         qc_status: g.qc_status === "Approved" || g.qc_status === "Rejected" ? g.qc_status : "Pending",
         qc_comment: g.qc_comment || null,
         qc_at: g.qc_reviewed_at || null,
-        qc_notes: notes.get(proofKey(g)) || [],
+        qc_notes: notes.get(threadKeyOf(g)) || [],
         student: {
           id: ours?.id || p?.student_id || null,
           name: ours?.name || p?.full_name || null,
