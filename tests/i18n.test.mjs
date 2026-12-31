@@ -64,6 +64,18 @@ const pages = [
   "app/login/login-form.tsx",
   "app/auth/update-password/password-form.tsx",
   "app/page.tsx",
+  "app/homes/index.tsx",
+  "app/homes/shared.tsx",
+  "app/homes/common.tsx",
+  "app/homes/coordinator.tsx",
+  "app/homes/quality-member.tsx",
+  "app/homes/quality-lead.tsx",
+  "app/homes/coach.tsx",
+  "app/homes/supervisor.tsx",
+  "app/homes/project-ops.tsx",
+  "app/homes/coach-ops.tsx",
+  "app/homes/board.tsx",
+  "app/homes/admin.tsx",
 ];
 
 /** Every literal passed to t("...") in the interface files. */

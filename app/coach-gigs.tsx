@@ -25,7 +25,7 @@ type Row = Record<string, any>;
 // after the Overview does not ask again within a minute (12 November 2026).
 // The tab's Refresh button always asks afresh.
 let shared: { at: number; gigs: Promise<Row[]> } | null = null;
-async function loadGigs(fresh = false): Promise<Row[]> {
+export async function loadGigs(fresh = false): Promise<Row[]> {
   if (!fresh && shared && Date.now() - shared.at < 60_000) return shared.gigs;
   const gigs = (async () => {
     const r = await fetch("/api/coach-gigs", { cache: "no-store" });
