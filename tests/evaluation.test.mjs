@@ -44,7 +44,7 @@ test("a 1 or a 2 cannot be sent without a comment that gives an example", () => 
 
 // ------------------------------------------------------------------ scoring
 test("a number's score follows the brief's bands to the point", () => {
-  const b = bandsFromTarget(metricByKey.get("graduation_outcome")); // target 85
+  const b = bandsFromTarget(metricByKey.get("graduation_team")); // target 85
   const at = (v) => scoreValue(v, b);
   assert.deepEqual([95, 100, 94.9, 85, 84.9, 75, 74.9, 65, 64.9, 0].map(at), [5, 5, 4, 4, 3, 3, 2, 2, 1, 1]);
   // 10 points or more above = 5; at target up to 10 above = 4; up to 10 below = 3; 10 to 20 below = 2; more than 20 below = 1.
@@ -107,13 +107,13 @@ test("a whole score: system 50, manager 25 (35 once the thin team's 10 moves), w
     numbers: [system("graduation_outcome", 70), system("sessions_held", 100), system("attendance", 75), system("session_rating", 4.6), system("gigs_rejected", 8)],
     ratings: { manager: [4, 4], worked_with: [4, 4, 4], team: [3, 3] },
   });
-  // In the order of the list: graduation 70 is 15 below 85 -> 2; sessions 100 at target -> 4; gigs 8% rejected -> 4; attendance 75 is 5 above 70 -> 4; rating 4.6 -> 5: mean 3.8.
-  assert.deepEqual(r.system.items.map((i) => i.score), [2, 4, 4, 4, 5]);
-  assert.equal(r.system.score, 3.8);
+  // In the order of the list: graduation 70 is at the contracted 70 -> 4; sessions 100 at target -> 4; gigs 8% rejected -> 4; attendance 75 is 5 above 70 -> 4; rating 4.6 -> 5: mean 3.8.
+  assert.deepEqual(r.system.items.map((i) => i.score), [4, 4, 4, 4, 5]);
+  assert.equal(r.system.score, 4.2);
   assert.deepEqual(r.ratings.manager, { count: 2, mean: 4, weight: 35 });
   assert.deepEqual(r.ratings.team, { count: 2, mean: 3, weight: 0 }, "two answers are too few: the team's 10 went to the manager");
-  // (50 x 3.8 + 35 x 4 + 15 x 4) / 100 = 3.9
-  assert.deepEqual([r.status, r.score, r.label], ["complete", 3.9, "Good"]);
+  // (50 x 4.2 + 35 x 4 + 15 x 4) / 100 = 4.1
+  assert.deepEqual([r.status, r.score, r.label], ["complete", 4.1, "Good"]);
 });
 
 test("the six numbers a coach is scored on depend on their kind of coaching", () => {
@@ -124,8 +124,8 @@ test("the six numbers a coach is scored on depend on their kind of coaching", ()
   assert.deepEqual(metricsFor("supervisor").map((m) => m.key), ["graduation_team", "coordinators_on_target"]);
   assert.deepEqual(metricsFor("quality").map((m) => m.key), ["review_days", "overturned"]);
   assert.deepEqual(metricsFor("lead").map((m) => m.key), [], "the leads have no system number");
-  // Outcome 85, Support 70, coordinators 75, supervisors 85 (the brief).
-  assert.deepEqual(["graduation_outcome", "graduation_support", "graduation_coordinator", "graduation_team"].map((k) => metricByKey.get(k).target), [85, 70, 75, 85]);
+  // Outcome 70 (the contracted target the report measures coaches against; the 85 internal target is the supervisors' team number), Support 70, coordinators 75, supervisors 85.
+  assert.deepEqual(["graduation_outcome", "graduation_support", "graduation_coordinator", "graduation_team"].map((k) => metricByKey.get(k).target), [70, 70, 75, 85]);
 });
 
 test("a number with no value, or no bands yet, is left out and the score says so", () => {

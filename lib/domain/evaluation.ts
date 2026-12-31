@@ -338,7 +338,7 @@ export type Metric = {
 };
 
 export const metrics: Metric[] = [
-  { key: "graduation_outcome", label: "Graduation rate of their groups", class: "coach", kinds: ["Outcome"], unit: "percent", direction: "higher", target: 85, setBy: "Coach Operations" },
+  { key: "graduation_outcome", label: "Graduation rate of their groups", class: "coach", kinds: ["Outcome"], unit: "percent", direction: "higher", target: 70, setBy: "Coach Operations" },
   { key: "graduation_support", label: "Graduation rate of their groups", class: "coach", kinds: ["Support"], unit: "percent", direction: "higher", target: 70, setBy: "Coach Operations" },
   { key: "sessions_held", label: "Sessions held against scheduled", class: "coach", kinds: ["Outcome", "Management & ERP"], unit: "percent", direction: "higher", target: 100, ceiling: true, setBy: "Coach Operations" },
   { key: "gigs_rejected", label: "Gigs they approved that Quality rejected", class: "coach", kinds: ["Outcome"], unit: "percent", direction: "lower", target: 0, needsBands: true, setBy: "Coach Operations", suggested: [5, 10, 20, 30] },
