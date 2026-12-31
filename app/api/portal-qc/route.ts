@@ -6,6 +6,7 @@ import { can, ensure } from "@/lib/domain/rules";
 import { fingerprint, samePicture, type ProofPrint } from "@/lib/domain/proof-image";
 import { proofKey, settledProofs, waitsForCoach } from "@/lib/domain/portal-review";
 import { noteStmt, reviewNotes } from "@/lib/portal-review-notes";
+import { portalGigStage } from "@/lib/domain/portal-figures";
 
 export const dynamic = "force-dynamic";
 
@@ -249,7 +250,7 @@ export async function GET() {
     // The sheet's rows, read once: what the portal has moved past, and what repeats on a card below.
     const sheet = gigsBatch
       ? await all(
-          "SELECT portal_gig_id,lower(trim(url)) link,lower(trim(proof_url)) proof_url,status,trainer_status,provider_status,substr(CAST(created_on AS TEXT),1,10) AS gig_day FROM portal_gigs WHERE batch_id=?",
+          "SELECT portal_gig_id,portal_student_id,lower(trim(url)) link,lower(trim(proof_url)) proof_url,status,trainer_status,provider_status,substr(CAST(created_on AS TEXT),1,10) AS gig_day FROM portal_gigs WHERE batch_id=?",
           gigsBatch.batch_id,
         )
       : [];
@@ -326,8 +327,15 @@ export async function GET() {
     }
     // Every comment so far, the earlier ones next to the new.
     const notes = await reviewNotes(reviews.map((r: any) => r.proof_key));
+    // Each student's gigs approved on the portal, from the sheet rows read above,
+    // so review mode can put the students closest to graduation first (31
+    // December 2026, the private version). A count of the reviewer's own
+    // students' gigs, nothing personal; null when there is no sheet.
+    const approvedOnPortal = new Map<string, number>();
+    for (const g of sheet as any[]) if (portalGigStage(g) === "approved") approvedOnPortal.set(String(g.portal_student_id), (approvedOnPortal.get(String(g.portal_student_id)) || 0) + 1);
     for (const r of reviews as any[]) {
       r.notes = notes.get(r.proof_key) || [];
+      r.portal_approved = gigsBatch ? approvedOnPortal.get(String(r.portal_student_id)) || 0 : null;
       r.settled = r.status === "Pending" && settled.has(r.proof_key);
     }
     return Response.json(
