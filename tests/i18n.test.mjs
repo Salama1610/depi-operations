@@ -168,3 +168,35 @@ test("the program flow shell renders in Arabic", async () => {
   const html = await renderIn("ar", "/app/program-flow.tsx", "ProgramFlow");
   assert.match(html, /جارٍ تحميل مسار البرنامج الكامل…/);
 });
+
+test("the question preview shows the exact forms, in Arabic and English, with nothing to send (31 Dec 2026)", async () => {
+  const { questionsFor } = await vite.ssrLoadModule("/lib/domain/evaluation.ts");
+  const ar = await renderIn("ar", "/app/evaluation.tsx", "QuestionPreview");
+  const en = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview");
+  const coach = questionsFor("coach");
+  assert.equal(coach.length, 11);
+  for (const q of coach) {
+    const markup = q.text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
+    assert.ok(en.includes(markup), "English: " + q.text);
+    assert.ok(!ar.includes(markup), "Arabic has its own wording for: " + q.text);
+  }
+  assert.match(ar, /الأسئلة كما يراها كل شخص/);
+  assert.match(ar, /معاينة: لا يُحفظ شيء هنا ولا يُرسل/);
+  assert.match(en, /Preview: nothing here is saved or sent\./);
+  for (const html of [ar, en]) {
+    assert.doesNotMatch(html, /Send evaluation|إرسال التقييم/, "a preview has no send button");
+    assert.doesNotMatch(html, /Save draft|حفظ المسودة/, "or save button");
+  }
+  assert.equal((en.match(/<fieldset/g) ?? []).length, 11, "one box per question");
+
+  // A coordinator is asked ten questions, and an eleventh about services only when the services question is shown.
+  const plain = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: "coordinator" });
+  const withService = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: "coordinator", service: true });
+  assert.equal((plain.match(/<fieldset/g) ?? []).length, questionsFor("coordinator").length);
+  assert.equal((withService.match(/<fieldset/g) ?? []).length, questionsFor("coordinator", { serviceSupervisor: true }).length);
+  assert.ok((withService.match(/<fieldset/g) ?? []).length > (plain.match(/<fieldset/g) ?? []).length, "the services question shows only when asked for");
+  for (const kind of ["supervisor", "quality", "lead"]) {
+    const html = await renderIn("en", "/app/evaluation.tsx", "QuestionPreview", { initial: kind });
+    assert.equal((html.match(/<fieldset/g) ?? []).length, questionsFor(kind).length, kind);
+  }
+});

@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { toWorkbook } from "@/lib/spreadsheet";
 import { SearchableSelect } from "@/components/searchable-select";
-import { checkAnswers, minExampleLength, ratingWords, relationLabel, type Question } from "@/lib/domain/evaluation";
+import { checkAnswers, minExampleLength, questionsFor, ratingWords, relationLabel, type EvalClass, type Question } from "@/lib/domain/evaluation";
 
 type Row = Record<string, any>;
 
@@ -145,7 +145,7 @@ function Bar({ done, total, text }: { done: number; total: number; text: string 
 
 // ------------------------------------------------------------------ a rater's form
 
-function RaterForm({ item, locked, onChanged }: { item: Row; locked: boolean; onChanged: () => void }) {
+function RaterForm({ item, locked, onChanged, preview = false }: { item: Row; locked: boolean; onChanged: () => void; preview?: boolean }) {
   const t = useT();
   const questions: Question[] = item.questions;
   const [answers, setAnswers] = useState<Record<string, { rating: number | null; comment: string }>>(() =>
@@ -161,6 +161,7 @@ function RaterForm({ item, locked, onChanged }: { item: Row; locked: boolean; on
   const needsExample = (q: Question) => (answers[q.key].rating ?? 5) <= 2 && answers[q.key].comment.trim().length < minExampleLength;
 
   async function send(action: "save" | "submit") {
+    if (preview) return;
     if (action === "submit") {
       setTried(true);
       if (problem) return toast.error(t(problem));
@@ -221,6 +222,8 @@ function RaterForm({ item, locked, onChanged }: { item: Row; locked: boolean; on
       </label>
       {readOnly ? (
         <small className="footnote">{t(sent ? "Sent. If something must change, ask the Quality Lead to reopen it." : "This evaluation is closed.")}</small>
+      ) : preview ? (
+        <small className="footnote">{t("Preview: nothing here is saved or sent.")}</small>
       ) : (
         <div className="qr-actions ev-actions">
           {left > 0 && <small className="footnote">{t("{v0} questions left", { v0: left })}</small>}
@@ -232,6 +235,44 @@ function RaterForm({ item, locked, onChanged }: { item: Row; locked: boolean; on
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+const previewKinds: [EvalClass, string][] = [["coach", "Coach"], ["coordinator", "Coordinator"], ["supervisor", "Supervisor"], ["quality", "Quality member"], ["lead", "Lead"]];
+
+/**
+ * The forms exactly as a rater gets them, for the people who run the evaluation to read before it opens. It is the same
+ * form with nothing to save or send, and it needs no cycle, so it can be read at any time.
+ */
+export function QuestionPreview({ initial = "coach", service = false }: { initial?: EvalClass; service?: boolean }) {
+  const t = useT();
+  const [kind, setKind] = useState<EvalClass>(initial);
+  const [withService, setWithService] = useState(service);
+  const shown = useMemo(() => questionsFor(kind, { serviceSupervisor: kind === "coordinator" && withService }), [kind, withService]);
+  return (
+    <div className="ev-view">
+      <section className="fr-panel">
+        <header>
+          <h3>{t("The questions, as each person sees them")}</h3>
+        </header>
+        <p className="footnote">{t("This is a preview of the forms raters will fill in. Pick the kind of person being rated. Nothing here is saved or sent.")}</p>
+        <div className="chip-row ca-chips" role="group" aria-label={t("The questions, as each person sees them")}>
+          {previewKinds.map(([k, label]) => (
+            <button key={k} type="button" className={"ca-chip" + (kind === k ? " is-on" : "")} aria-pressed={kind === k} onClick={() => setKind(k)}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        {kind === "coordinator" && (
+          <label className="ca-check">
+            <input type="checkbox" checked={withService} onChange={(e) => setWithService(e.target.checked)} />
+            {t("Show the services question (only the supervisor of a service group is asked it)")}
+          </label>
+        )}
+        <small className="footnote">{t("{v0} questions", { v0: shown.length })}</small>
+      </section>
+      <RaterForm key={kind + String(withService)} item={{ id: "preview", questions: shown, answers: {}, overall_comment: "", submitted_at: null }} locked={false} onChanged={() => {}} preview />
     </div>
   );
 }
@@ -994,7 +1035,7 @@ export function Evaluation() {
   const t = useT();
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"mine" | "control">("mine");
+  const [tab, setTab] = useState<"mine" | "control" | "questions">("mine");
 
   const load = useCallback(() => {
     setError("");
@@ -1032,9 +1073,12 @@ export function Evaluation() {
           <button type="button" className={"ca-chip" + (tab === "control" ? " is-on" : "")} aria-pressed={tab === "control"} onClick={() => setTab("control")}>
             {t("Run the evaluation")}
           </button>
+          <button type="button" className={"ca-chip" + (tab === "questions" ? " is-on" : "")} aria-pressed={tab === "questions"} onClick={() => setTab("questions")}>
+            {t("Preview the questions")}
+          </button>
         </div>
       )}
-      {tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} focus={data.focus ?? null} reload={load} />}
+      {manages && tab === "questions" ? <QuestionPreview /> : tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} focus={data.focus ?? null} reload={load} />}
     </div>
   );
 }
