@@ -268,8 +268,17 @@ after(async () => {
 const { FlagsUnavailable, Inbox } = await vite.ssrLoadModule("/app/inbox.tsx");
 const { LocaleProvider } = await vite.ssrLoadModule("/lib/i18n/context.tsx");
 const nav = { goTo: () => {}, search: () => {}, student: () => {}, bell: () => {}, feedback: () => {} };
-const render = (data, locale = "en") =>
-  renderToStaticMarkup(React.createElement(LocaleProvider, { locale }, React.createElement(Inbox, { data, nav })));
+// The sample dates are fixed (25 to 30 December 2026), so the component renders at the fixed `now` above; with the real clock the "later" tasks
+// became overdue on 31 December 2026 and the level counts changed under the test (28 to 31 December).
+const render = (data, locale = "en") => {
+  const real = Date.now;
+  Date.now = () => now;
+  try {
+    return renderToStaticMarkup(React.createElement(LocaleProvider, { locale }, React.createElement(Inbox, { data, nav })));
+  } finally {
+    Date.now = real;
+  }
+};
 
 // 25 December 2026: the panel opens with five rows, so Home has room for the rest of the page.
 test("the panel shows the first five, a count per level and Show all", () => {
