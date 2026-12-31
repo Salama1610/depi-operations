@@ -5,6 +5,7 @@ import "./shell.css";
 import "./order-board.css";
 import "./feed.css";
 import "./review.css";
+import "./homes.css";
 import { LocaleProvider } from "@/lib/i18n/context";
 import { dirFor } from "@/lib/i18n";
 import { getLocale, getT } from "@/lib/i18n/server";

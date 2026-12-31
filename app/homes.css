@@ -1,0 +1,156 @@
+/* The role homes of the private version (31 December 2026, app/homes).
+   Logical properties only, so the page mirrors in Arabic. The level colours
+   are the app's one scale (lib/domain/levels: is-ok, is-warn, is-bad, is-info). */
+
+.hm-home { display: flex; flex-direction: column; gap: 20px; }
+
+.hm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.hm-head h1 { font-size: 30px; }
+.hm-head p { margin-block-start: 6px; color: #5d6b84; font-size: 14px; }
+.hm-head p strong { color: #1d2b45; }
+.hm-readonly { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.hm-switch { display: inline-flex; align-items: center; min-height: 36px; padding-inline: 12px; border: 1px solid #dfe5ef; border-radius: 7px; background: #fff; color: #3a5bc7; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.hm-switch:hover { border-color: #8ba5f5; background: #f4f6ff; }
+.hm-classic-bar { display: flex; justify-content: flex-end; margin-block-end: 12px; }
+
+.hm-only { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #5d6b84; }
+.hm-chip { min-height: 36px; padding-inline: 12px; border: 1px solid #dfe5ef; border-radius: 999px; background: #fff; color: #3d4c66; font-size: 13px; }
+.hm-chip[aria-pressed="true"] { background: #1b4e79; border-color: #1b4e79; color: #fff; }
+
+.hm-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.hm-strip-cell { display: flex; }
+.hm-tile { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: #fff; border: 1px solid #e4e8f1; border-inline-start: 4px solid #e4e8f1; border-radius: 9px; min-width: 0; }
+.hm-tile.is-ok { border-inline-start-color: #57b39f; }
+.hm-tile.is-warn { border-inline-start-color: #e0b04f; }
+.hm-tile.is-bad { border-inline-start-color: #d98278; }
+.hm-tile-label { font-size: 12px; font-weight: 600; letter-spacing: .3px; color: #5d6b84; text-transform: uppercase; }
+.hm-tile-value { font-size: 28px; line-height: 1.15; color: #1d2b45; font-weight: 700; }
+.hm-tile-detail { font-size: 12px; color: #66738a; line-height: 1.5; }
+.hm-tile-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: auto; }
+.hm-tile .text-link { margin-block-start: auto; align-self: flex-start; }
+.hm-target, .hm-target-none { font-size: 12px; color: #5d6b84; display: inline-flex; align-items: center; gap: 6px; }
+.hm-target-none { font-style: italic; }
+
+.hm-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.hm-card-cell { min-width: 0; display: flex; }
+.hm-card-cell.is-wide { grid-column: 1 / -1; }
+.hm-card { flex: 1; min-width: 0; background: #fff; border: 1px solid #e4e8f0; border-radius: 10px; padding: 18px 20px; }
+.hm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-block-end: 12px; }
+.hm-card-head h2 { font-size: 17px; color: #1d2b45; }
+.hm-card-head p { font-size: 12px; color: #66738a; margin-block-start: 3px; }
+.hm-card-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.hm-text { font-size: 13px; color: #4f5d77; line-height: 1.7; }
+.hm-note { font-size: 12px; color: #66738a; margin-block-start: 12px; }
+.hm-empty { font-size: 13px; color: #66738a; padding-block: 8px; }
+.hm-links { display: flex; gap: 16px; flex-wrap: wrap; margin-block-start: 12px; }
+
+.hm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hm-list > li { display: flex; align-items: center; gap: 10px; padding-block: 10px; border-block-end: 1px solid #eef1f6; }
+.hm-list > li:last-child { border-block-end: 0; }
+.hm-list-wrap { flex-wrap: wrap; }
+.hm-list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hm-list-main strong { font-size: 13px; color: #2a3956; font-weight: 600; }
+.hm-list-main small { font-size: 12px; color: #66738a; }
+.hm-list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+.hm-list-grid > li:nth-last-child(2):nth-child(odd) { border-block-end: 0; }
+.hm-time { font-size: 13px; font-weight: 600; color: #2a3956; min-inline-size: 72px; }
+
+/* Do next */
+.hm-next-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.hm-next { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid #e4e8f0; border-inline-start: 4px solid #c9d3ea; border-radius: 9px; }
+.hm-next.is-act { border-inline-start-color: #d98278; }
+.hm-next.is-watch { border-inline-start-color: #e0b04f; }
+.hm-next h3 { font-size: 15px; color: #1d2b45; }
+.hm-next p { font-size: 12px; color: #66738a; }
+.hm-next-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block-start: auto; }
+.hm-next-actions .primary, .hm-next-actions .small-btn { min-height: 40px; }
+
+/* The weekly round */
+.hm-round { display: flex; flex-direction: column; }
+.hm-round-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 14px; padding-block: 12px; border-block-end: 1px solid #eef1f6; }
+.hm-round-row:last-child { border-block-end: 0; }
+.hm-round-name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 0; padding: 0; text-align: start; color: #1d2b45; min-height: 44px; justify-content: center; }
+.hm-round-name small { color: #66738a; }
+.hm-round-name:hover strong { color: #315ce8; }
+.hm-bar { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.hm-bar-text { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: #5d6b84; }
+.hm-bar-text bdi { font-weight: 600; color: #2a3956; }
+.hm-bar-track { display: block; position: relative; block-size: 6px; border-radius: 4px; background: #e8ecf4; overflow: hidden; flex: none; }
+.hm-bar-fill { display: block; block-size: 100%; border-radius: 4px; background: #8ea0c6; }
+.hm-bar-fill.is-ok { background: #3c9a85; }
+.hm-bar-fill.is-warn { background: #c9932c; }
+.hm-bar-fill.is-bad { background: #c9594e; }
+.hm-bar-fill.is-info { background: #6f8fd8; }
+
+/* Team load */
+.hm-load { display: flex; flex-direction: column; gap: 10px; }
+.hm-load-row { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.hm-load-name { color: #2a3956; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-load-figure { font-size: 12px; color: #66738a; white-space: nowrap; }
+
+/* Review line */
+.hm-start { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hm-start p { font-size: 14px; color: #4f5d77; max-inline-size: 640px; }
+.hm-big { min-height: 48px; padding-inline: 22px; font-size: 15px; }
+
+/* Reconcile jobs */
+.hm-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.hm-job { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; border: 1px solid #e4e8f0; border-inline-start: 4px solid #57b39f; border-radius: 9px; }
+.hm-job.is-waiting { border-inline-start-color: #e0b04f; }
+.hm-job-head { display: flex; justify-content: space-between; align-items: center; inline-size: 100%; }
+.hm-job-count { font-size: 26px; color: #1d2b45; }
+.hm-job h3 { font-size: 15px; color: #1d2b45; }
+.hm-job p { font-size: 12px; color: #66738a; line-height: 1.6; }
+.hm-job .primary, .hm-job .small-btn { min-height: 40px; margin-block-start: auto; }
+
+/* The coach's sessions: phone first, every target at least 44 px */
+.hm-sessions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.hm-session { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid #e4e8f0; border-radius: 10px; }
+.hm-session-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hm-session-head strong { font-size: 17px; color: #1d2b45; }
+.hm-session-group { font-size: 14px; font-weight: 600; color: #2a3956; }
+.hm-session-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 6px; }
+.hm-tap { min-height: 44px; min-inline-size: 44px; font-size: 14px; flex: 1 1 auto; }
+.hm-wide-tap { flex-basis: 100%; }
+.hm-tap.is-missing { color: #8a96a9; border-style: dashed; cursor: default; }
+
+/* The board's graduation */
+.hm-goal { display: flex; flex-direction: column; gap: 14px; }
+.hm-goal-figure { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.hm-goal-figure strong { font-size: 40px; line-height: 1; color: #1d2b45; }
+.hm-goal-figure span { font-size: 13px; color: #4f5d77; }
+.hm-goal-bar { position: relative; block-size: 10px; border-radius: 6px; background: #e8ecf4; }
+.hm-goal-bar > span { display: block; block-size: 100%; border-radius: 6px; background: #1b4e79; }
+.hm-goal-tick { position: absolute; inset-block: -4px; inline-size: 2px; background: #1d2b45; }
+.hm-ladder { display: flex; block-size: 12px; border-radius: 6px; overflow: hidden; background: #e8ecf4; }
+.hm-ladder-step { display: block; block-size: 100%; flex-basis: 0; }
+.hm-ladder-step.is-ok, .hm-legend i.is-ok { background: #3c9a85; }
+.hm-ladder-step.is-two, .hm-legend i.is-two { background: #315ce8; }
+.hm-ladder-step.is-one, .hm-legend i.is-one { background: #8ea9ef; }
+.hm-ladder-step.is-none, .hm-legend i.is-none { background: #c9594e; }
+.hm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 12px; color: #4f5d77; }
+.hm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.hm-legend i { display: inline-block; inline-size: 10px; block-size: 10px; border-radius: 2px; }
+
+.hm-inbox > .panel { margin-block-end: 0 !important; }
+
+@media (max-width: 1100px) {
+  .hm-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm-next-row { grid-template-columns: 1fr; }
+  .hm-round-row { grid-template-columns: 1fr 1fr; }
+  .hm-round-name { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .hm-cards { grid-template-columns: 1fr; }
+  .hm-list-grid { grid-template-columns: 1fr; }
+  .hm-head { flex-direction: column; }
+  .hm-head h1 { font-size: 26px; }
+  .hm-round-row { grid-template-columns: 1fr; gap: 8px; }
+  .hm-sessions { grid-template-columns: 1fr; }
+  .hm-card { padding: 16px; }
+}
+@media (max-width: 420px) {
+  .hm-strip { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hm-tile { padding: 12px; }
+  .hm-tile-value { font-size: 24px; }
+}

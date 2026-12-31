@@ -50,6 +50,7 @@ import { OrderBoard, ServiceViews } from "./order-board";
 import { releaseForm } from "@/lib/domain/order-board";
 import { Opportunities } from "./opportunities";
 import { Inbox } from "./inbox";
+import { HomeSwitch, type HomesContext } from "./homes/index";
 import { AttendanceToggle, FilteredEmpty, GroupsEmpty, HomeContactButtons, SessionFigureButton, SortedGroups, StudentExtras, TaskFlags, WorkQueue } from "./people-ui";
 import { figureIsOn, figureTarget, listedTotals, primaryStep, servicesSummary, studentFilterOptions, taskIsLate } from "@/lib/domain/people-ui";
 import { scoreOf } from "@/lib/domain/feedback";
@@ -2390,6 +2391,29 @@ See you there!`,
       }}
     />
   );
+  // The role homes of the private version (31 December 2026, app/homes): the
+  // same actions and the same checks as the classic screens, handed over.
+  const homeContext = (): HomesContext => ({
+    data: d,
+    tabs: allowedModules,
+    owner: (id) => owner(String(id || "")),
+    goTo: (id) => goTo(id),
+    search: setSearch,
+    openStudent: (id) => setSelected(students.find((s) => s.id === id) || null),
+    open,
+    quick,
+    busy,
+    may,
+    checklistOf,
+    takesAttendance,
+    canAttend,
+    canReassign: can(user.roles, ["Coach Operations", "Operations Systems / Admin"]),
+    joinKind: (r) => (demoAccount ? null : seesCoachLogin(r) && storedLogin("coach", r) ? "coach" : seesCoordinatorLogin(r) && storedLogin("coordinator", r) ? "coordinator" : null),
+    showJoinLogin: (r, kind) => void showJoinLogin(r, kind),
+    openAttendance,
+    inbox: inboxPanel,
+    demo: demoAccount,
+  });
   // The page under any open form. Typing in a form, marking a register or
   // opening and closing a dialog changes only the form, and nothing here reads
   // it, so the page is not worked out and drawn again for each of them: at the
@@ -6004,6 +6028,8 @@ See you there!`,
         text={t("Choose a workspace from the navigation.")}
       />
     );
+  // The private version opens on the role home; the classic home above stays one link away (31 December 2026).
+  if (module === "home") content = <HomeSwitch ctx={homeContext()} classic={content} />;
   return content;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locale, module, data, error, loading, searchQuery, filter, page, statusPage, registersPage, attendancePage, svcPage, svcGigPage, sessionNotesPage, selected, busy, notifications, importOpen, importModule, importMode, sheetHeaders, importMapping, importKey, mappingFields, mappingKeys, savedMappings, mappingName, importRows, preview, importId, serviceFilters, submissionFilters, studentServices, moreFilters, saved, checklistFor, accountSecrets, groupMessage, feedbackFor, sessionTab, svcFilters, boughtFilters, accountFilters, insightFilters, sessionFilters, providerFilter, sessionWeek, joinLogin, joinLeft, joinShowPassword, joinEdit, serviceParts, studentParts, weeklyParts, teamsCheck]);
