@@ -6749,3 +6749,204 @@ test("an account shows its student's gigs on the portal, and a students sheet th
   assert.equal(await dbRow("SELECT id FROM accounts WHERE student_id=?", pupil.id), null);
   assert.ok(await dbRow("SELECT id FROM audit_events WHERE action='account_freed_graduated' AND previous LIKE ?", "%" + pupil.id + "%"), "audited");
 });
+
+test("The staff evaluation: who may run it, the lists, the comment rule, the services question, the score and the frozen results (31 Dec 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const evaluation = await route("evaluation");
+  const as = (id) => {
+    current = { id, email: id.toLowerCase() + "@example.invalid" };
+  };
+  const get = async (id, query = "") => {
+    as(id);
+    const response = await evaluation.GET(new Request("https://test.local/api/evaluation" + query));
+    return { status: response.status, body: await response.json() };
+  };
+  const post = async (id, body) => {
+    as(id);
+    const response = await evaluation.POST(new Request("https://test.local/api/evaluation", { method: "POST", body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const ok = async (id, body) => {
+    const r = await post(id, body);
+    assert.equal(r.status, 200, JSON.stringify(body) + " " + JSON.stringify(r.body));
+    return r.body;
+  };
+  const refused = async (id, body, pattern) => {
+    const r = await post(id, body);
+    assert.ok(r.status >= 400 && r.status < 500, id + " " + body.action + " -> " + r.status);
+    if (pattern) assert.match(r.body.error, pattern);
+  };
+
+  // ---- the people and groups of this test (EVT-), alongside whatever earlier tests left
+  const person = (id, roles) =>
+    dbExec("INSERT INTO users(id,email,name,roles,scopes,active) VALUES(?,?,?,?,?,1)", id, id.toLowerCase() + "@example.invalid", "Eval " + id, JSON.stringify(roles), "[]");
+  for (const [id, roles] of [
+    ["EVT-ql", ["Quality Lead"]], ["EVT-qm1", ["Quality Member"]], ["EVT-qm2", ["Quality Member"]], ["EVT-qm3", ["Quality Member"]],
+    ["EVT-po", ["Project Operations"]], ["EVT-cops", ["Coach Operations"]], ["EVT-pm", ["Higher Board"]],
+    ["EVT-sup1", ["Team Supervisor"]], ["EVT-sup2", ["Team Supervisor"]],
+    ["EVT-kor1", ["Operations Coordinator"]], ["EVT-kor2", ["Operations Coordinator"]],
+    ["EVT-a", ["Coach"]], ["EVT-b", ["Coach"]], ["EVT-c", ["Coach"]], ["EVT-x", ["Coach"]], ["EVT-z", ["Coach"]],
+  ]) await person(id, roles);
+  const template = await dbRow("SELECT * FROM groups WHERE id='G101'");
+  const group = async (id, over) => {
+    const row = { ...template, ...over, id };
+    const cols = Object.keys(row);
+    if (await dbRow("SELECT id FROM groups WHERE id=?", id)) await dbExec("DELETE FROM group_coaches WHERE group_id=?", id), await dbExec("UPDATE groups SET track=?,coach=?,coordinator=?,supervisor=?,delivery_model='Regular' WHERE id=?", over.track, over.coach, over.coordinator, over.supervisor, id);
+    else await dbExec(`INSERT INTO groups(${cols.join(",")}) VALUES(${cols.map(() => "?").join(",")})`, ...cols.map((c) => row[c]));
+  };
+  const SERVICE = "ALX5_DRT1_S1"; // one of the groups that buy services
+  await group("EVT-G1", { track: "Data Analytics", coach: "EVT-a", coordinator: "EVT-kor1", supervisor: "EVT-sup1", delivery_model: "Regular" });
+  await group(SERVICE, { track: "Data Analytics", coach: "EVT-b", coordinator: "EVT-kor1", supervisor: "EVT-sup1", delivery_model: "Regular" });
+  await group("EVT-G2", { track: "Digital Arts", coach: "EVT-c", coordinator: "EVT-kor2", supervisor: "EVT-sup2", delivery_model: "Regular" });
+  const assign = (group_id, user_id, coach_type, status = "Active") =>
+    dbExec("INSERT INTO group_coaches(id,group_id,user_id,coach_type,status,onboarding_status,assigned_by,assigned_at) VALUES(?,?,?,?,?,?,?,?)", "GC-EVT-" + group_id + user_id + coach_type, group_id, user_id, coach_type, status, "Complete", "owner", new Date().toISOString());
+  await assign("EVT-G1", "EVT-a", "Outcome Coach");
+  await assign("EVT-G1", "EVT-x", "Outcome Coach", "Removed"); // replaced during the round: still evaluated
+  await assign("EVT-G1", "EVT-z", "Backup Coach"); // a backup: not evaluated
+  await assign(SERVICE, "EVT-b", "Outcome Coach");
+  await assign("EVT-G2", "EVT-c", "Support Coach");
+
+  // ---- nobody but the Quality Lead and the administrators runs it
+  assert.equal((await get("EVT-a")).body.me.manages, false);
+  for (const id of ["EVT-a", "EVT-kor1", "EVT-sup1", "EVT-cops", "EVT-po", "EVT-pm", "EVT-qm1"]) {
+    await refused(id, { action: "cycle_create", name: "Sneaky evaluation" }, /Quality Lead/);
+    await refused(id, { action: "cycle_open" }, /Quality Lead/);
+    assert.equal((await get(id, "?view=control&person=EVT-kor1")).body.control ?? null, null, id + " gets no control view");
+  }
+  as("DEMO-COORD");
+  if (await dbRow("SELECT id FROM users WHERE id='DEMO-COORD' AND active=1")) {
+    const demo = await get("DEMO-COORD");
+    assert.ok(demo.status >= 400 && /demo/i.test(demo.body.error), "a demo sign-in is refused");
+  }
+
+  // ---- the Quality Lead builds it
+  await refused("owner", { action: "build_lists" }, /no evaluation/i);
+  const created = await ok("EVT-ql", { action: "cycle_create", name: "Test evaluation" });
+  await refused("EVT-ql", { action: "cycle_create", name: "A second one" }, /Finish or close/);
+  assert.equal((await get("EVT-a")).body.mine.length, 0, "a draft shows raters nothing");
+  await ok("EVT-ql", { action: "settings", project_managers: ["EVT-pm"], coach_team: "track" });
+  await refused("EVT-ql", { action: "settings", project_managers: ["nobody-here"] }, /active account/);
+  await ok("EVT-ql", { action: "build_lists" });
+  let control = (await get("EVT-ql", "?view=control")).body.control;
+  const names = control.people.map((p) => p.id);
+  for (const id of ["EVT-a", "EVT-b", "EVT-c", "EVT-x", "EVT-kor1", "EVT-kor2", "EVT-sup1", "EVT-sup2", "EVT-qm1", "EVT-ql", "EVT-cops", "EVT-po"]) assert.ok(names.includes(id), id + " is evaluated");
+  assert.ok(!names.includes("EVT-z"), "a backup coach is not evaluated");
+  assert.ok(!names.includes("EVT-pm"), "the Project Manager only rates");
+  const pairs = (ratee, relation) => control.assignments.filter((a) => a.ratee_id === ratee && a.relation === relation).map((a) => a.rater_id).sort();
+  assert.ok(pairs("EVT-a", "manager").includes("EVT-cops"), "Coach Operations manage the coaches");
+  assert.deepEqual(pairs("EVT-a", "worked_with"), ["EVT-kor1"]);
+  for (const id of ["EVT-b", "EVT-x"]) assert.ok(pairs("EVT-a", "team").includes(id), id + " coaches the same track");
+  assert.ok(!pairs("EVT-a", "team").includes("EVT-c") && !pairs("EVT-a", "team").includes("EVT-a"), "another track, and not themselves");
+  assert.deepEqual(pairs("EVT-kor1", "manager"), ["EVT-sup1"]);
+  assert.deepEqual(pairs("EVT-kor1", "worked_with"), ["EVT-a", "EVT-b", "EVT-x"]);
+  assert.deepEqual(pairs("EVT-cops", "manager"), ["EVT-pm"]);
+  assert.ok(control.assignments.every((a) => a.ratee_id !== a.rater_id), "nobody rates themselves");
+  await refused("EVT-ql", { action: "add_rater", ratee_id: "EVT-a", rater_id: "EVT-a", relation: "team" }, /themselves/);
+  await ok("EVT-ql", { action: "add_rater", ratee_id: "EVT-a", rater_id: "EVT-c", relation: "team" });
+  await refused("EVT-ql", { action: "add_rater", ratee_id: "EVT-z", rater_id: "EVT-c", relation: "team" }, /not part/);
+  await ok("EVT-ql", { action: "set_bands", metric_key: "overdue_tasks", cutoffs: [0, 5, 10, 20] });
+  await refused("EVT-ql", { action: "set_bands", metric_key: "overdue_tasks", cutoffs: [20, 10, 5, 0] }, /higher than/);
+  await refused("EVT-ql", { action: "set_bands", metric_key: "graduation_outcome", cutoffs: [95, 85, 75, 65] }, /target/);
+  await ok("EVT-ql", { action: "cycle_open" });
+  assert.ok(Number((await dbRow("SELECT count(*) n FROM notifications WHERE source LIKE ?", "evaluation-open:" + created.id + ":%")).n) >= 5, "each rater is told it is open");
+  await refused("EVT-ql", { action: "cycle_open" }, /draft/);
+
+  // ---- a rater's form: the services question reaches only the supervisor of a service group
+  const mine = async (id) => (await get(id)).body.mine;
+  const questionsAbout = (rows, ratee) => rows.find((m) => m.ratee_id === ratee)?.questions.map((q) => q.key) ?? null;
+  const supQ = questionsAbout(await mine("EVT-sup1"), "EVT-kor1");
+  assert.ok(supQ.includes("coordinator.services"), "the supervisor of a service group is asked it");
+  assert.equal(supQ.length, 11);
+  assert.ok(!questionsAbout(await mine("EVT-sup2"), "EVT-kor2").includes("coordinator.services"), "a supervisor of no service group is not");
+  for (const coach of ["EVT-a", "EVT-b", "EVT-x"]) assert.ok(!questionsAbout(await mine(coach), "EVT-kor1").includes("coordinator.services"), coach + " never sees it");
+  assert.ok(JSON.stringify(await mine("EVT-a")).indexOf("coordinator.services") < 0, "nothing a coach is sent mentions it");
+
+  const aboutKor1 = (await mine("EVT-sup1")).find((m) => m.ratee_id === "EVT-kor1");
+  const full = (rating, comment = "") => Object.fromEntries(aboutKor1.questions.map((q) => [q.key, { rating, comment }]));
+  // The comment rule, on the server, at the moment of sending.
+  await refused("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: full(2) }, /1 or 2 needs a comment/);
+  await refused("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: full(1, "short") }, /1 or 2 needs a comment/);
+  await refused("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: { "coordinator.followup": { rating: 4, comment: "" } } }, /Answer every question/);
+  await refused("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "coach.sessions": { rating: 4, comment: "" } } }, /not part of this evaluation/);
+  await refused("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "everyone.reliable": { rating: 9, comment: "" } } }, /1 to 5/);
+  // A draft with a low rating and no comment yet may be saved, and comes back as it was.
+  await ok("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "everyone.reliable": { rating: 2, comment: "" } }, overall_comment: "Draft thoughts" });
+  assert.deepEqual((await mine("EVT-sup1")).find((m) => m.ratee_id === "EVT-kor1").answers["everyone.reliable"], { rating: 2, comment: "" });
+  // Somebody else's form is not theirs to fill in, and the services question is refused to a rater who was not shown it.
+  const aboutKor1ByA = (await mine("EVT-a")).find((m) => m.ratee_id === "EVT-kor1");
+  await refused("EVT-b", { action: "save", assignment_id: aboutKor1ByA.id, answers: {} }, /not yours/);
+  await refused("EVT-a", { action: "save", assignment_id: aboutKor1ByA.id, answers: { "coordinator.services": { rating: 5, comment: "" } } }, /not part of this evaluation/);
+  // Everyone answers every question: the supervisor with 4s except one 2 that carries its example.
+  const answers = full(4);
+  answers["everyone.reliable"] = { rating: 2, comment: "Missed the 4 Dec follow-up with two students and told no one." };
+  await ok("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers, overall_comment: "Solid round." });
+  await refused("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers }, /already sent/);
+  // Only that it happened is in the log: never a rating or a comment.
+  const logged = JSON.stringify(await dbRows("SELECT value FROM audit_events WHERE action IN ('Evaluation sent','Evaluation saved')"));
+  assert.ok(!/Missed the 4 Dec|Solid round|Draft thoughts|"rating"/.test(logged), "answers are not written to the audit log");
+
+  // ---- the score
+  control = (await get("EVT-ql", "?view=control")).body.control;
+  const kor1 = () => control.people.find((p) => p.id === "EVT-kor1");
+  assert.deepEqual(kor1().raters.manager, { assigned: 1, sent: 1 });
+  assert.equal(kor1().score.ratings.manager.mean, 3.8, "ten 4s and one 2 over eleven questions");
+  assert.deepEqual([kor1().score.ratings.worked_with.weight, kor1().score.ratings.team.weight, kor1().score.ratings.manager.weight], [0, 0, 50], "fewer than 3 answers: their weight moved to the manager");
+  assert.equal(kor1().score.system.score, 5, "no overdue task is a 5 once the bands are set");
+  assert.equal(kor1().score.score, 4.4, "(50 x 5 + 50 x 3.82) / 100");
+  assert.equal(kor1().score.label, "Good");
+  // A number the system cannot work out is entered by hand, and a person with no system number waits for the Quality Lead.
+  await refused("EVT-ql", { action: "set_number", ratee_id: "EVT-kor1", metric_key: "overdue_tasks", value: 3 }, /itself/);
+  await refused("EVT-ql", { action: "set_number", ratee_id: "EVT-a", metric_key: "data_accuracy", value: 90 }, /not part/);
+  await ok("EVT-ql", { action: "set_number", ratee_id: "EVT-kor1", metric_key: "data_accuracy", value: 90, note: "From the weekly check" });
+  control = (await get("EVT-ql", "?view=control")).body.control;
+  assert.equal(kor1().score.system.items.find((i) => i.key === "data_accuracy").score, 3, "90 is 5 below 95");
+  assert.equal(kor1().score.system.score, 4);
+  // An open task past its due date counts against a coordinator, and moves the number.
+  await dbExec("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)", "TSK-EVT-1", null, "Late task", "EVT-kor1", "2020-01-01T00:00:00Z", "Follow-up", "Normal", "Open", "test-evaluation", new Date().toISOString());
+  control = (await get("EVT-ql", "?view=control")).body.control;
+  assert.equal(kor1().score.system.items.find((i) => i.key === "overdue_tasks").value, 1);
+  assert.equal(kor1().score.system.score, 3.5, "(3 for the accuracy, 4 for one overdue task) / 2");
+  const cops = () => control.people.find((p) => p.id === "EVT-cops");
+  assert.equal(cops().score.status, "needs_decision", "a lead has no system number: not scored as zero");
+  assert.equal(cops().score.score, null);
+  await ok("EVT-ql", { action: "decide", ratee_id: "EVT-cops", decision: "ratings_only" });
+  control = (await get("EVT-ql", "?view=control")).body.control;
+  assert.equal(cops().score.status, "waiting", "scored from the ratings alone once decided, and still waiting for the Project Manager");
+  await ok("EVT-ql", { action: "decide", ratee_id: "EVT-cops", decision: "exclude" });
+  control = (await get("EVT-ql", "?view=control")).body.control;
+  assert.equal(cops().score.status, "excluded");
+  await refused("EVT-ql", { action: "decide", ratee_id: "EVT-cops", decision: "maybe" }, /ratings alone/);
+
+  // ---- only the Quality Lead reads what raters wrote, and each read is logged
+  const read = await get("EVT-ql", "?person=EVT-kor1");
+  assert.equal(read.body.detail.length, 1);
+  assert.equal(read.body.detail[0].rater_name, "Eval EVT-sup1");
+  assert.match(JSON.stringify(read.body.detail), /Missed the 4 Dec/);
+  assert.ok((await dbRow("SELECT id FROM audit_events WHERE action='Evaluation answers read' AND entity_id=?", created.id)), "the read is logged");
+  assert.equal((await get("EVT-kor1", "?person=EVT-kor1")).body.detail ?? null, null, "a person cannot read what was written about them");
+  assert.ok(!JSON.stringify((await get("EVT-kor1")).body).includes("Missed the 4 Dec"));
+  // Reopening lets the rater change it, once.
+  await refused("EVT-ql", { action: "remove_rater", assignment_id: aboutKor1.id }, /already sent/);
+  const extra = control.assignments.find((a) => a.ratee_id === "EVT-a" && a.rater_id === "EVT-c");
+  await ok("EVT-ql", { action: "remove_rater", assignment_id: extra.id });
+  assert.ok(!(await get("EVT-ql", "?view=control")).body.control.assignments.some((a) => a.id === extra.id), "a rater who has not sent can be taken off");
+  await refused("EVT-sup1", { action: "reopen", assignment_id: aboutKor1.id }, /Quality Lead/);
+  await ok("EVT-ql", { action: "reopen", assignment_id: aboutKor1.id });
+  await ok("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "everyone.reliable": { rating: 4, comment: "" } } });
+  await ok("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: full(4) });
+
+  // ---- closing freezes the results
+  await ok("EVT-ql", { action: "cycle_close" });
+  await refused("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: {} }, /open|already sent/);
+  await refused("EVT-ql", { action: "build_lists" }, /draft or open/);
+  const after = (await get("EVT-ql", "?view=control")).body;
+  assert.equal(after.cycle.status, "Closed");
+  assert.equal(after.control.frozen, true);
+  const frozenScore = after.control.people.find((p) => p.id === "EVT-kor1").score.score;
+  // Today's records changing afterwards do not move a closed result.
+  await dbExec("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)", "TSK-EVT-2", null, "Another late task", "EVT-kor1", "2020-01-01T00:00:00Z", "Follow-up", "Normal", "Open", "test-evaluation-2", new Date().toISOString());
+  assert.equal((await get("EVT-ql", "?view=control")).body.control.people.find((p) => p.id === "EVT-kor1").score.score, frozenScore);
+  const next = await ok("EVT-ql", { action: "cycle_create", name: "Next round" });
+  assert.ok(next.id && next.id !== created.id, "a closed evaluation can be followed by another");
+  current = { id: "owner", email: "owner@example.com" };
+});

@@ -908,5 +908,55 @@
     "bytes": "integer",
     "error": "text",
     "checked_at": "timestamptz"
+  },
+  "evaluation_cycles": {
+    "id": "text",
+    "name": "text",
+    "status": "text",
+    "config": "text",
+    "created_by": "text",
+    "created_at": "timestamptz",
+    "opened_at": "timestamptz",
+    "closed_at": "timestamptz",
+    "results": "text"
+  },
+  "evaluation_assignments": {
+    "id": "text",
+    "cycle_id": "text",
+    "ratee_id": "text",
+    "rater_id": "text",
+    "relation": "text",
+    "ratee_class": "text",
+    "overall_comment": "text",
+    "submitted_at": "timestamptz",
+    "updated_at": "timestamptz",
+    "created_at": "timestamptz"
+  },
+  "evaluation_answers": {
+    "id": "text",
+    "assignment_id": "text",
+    "question_key": "text",
+    "rating": "integer",
+    "comment": "text",
+    "updated_at": "timestamptz"
+  },
+  "evaluation_numbers": {
+    "id": "text",
+    "cycle_id": "text",
+    "ratee_id": "text",
+    "metric_key": "text",
+    "value": "numeric(12,2)",
+    "note": "text",
+    "entered_by": "text",
+    "entered_at": "timestamptz"
+  },
+  "evaluation_decisions": {
+    "id": "text",
+    "cycle_id": "text",
+    "ratee_id": "text",
+    "decision": "text",
+    "note": "text",
+    "decided_by": "text",
+    "decided_at": "timestamptz"
   }
 }

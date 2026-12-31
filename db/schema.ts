@@ -1518,3 +1518,98 @@ export const proofImages = sqliteTable(
   },
   (t) => [index("proof_images_sha256_idx").on(t.sha256)],
 );
+// The staff evaluation at the end of the round (31 December 2026): the cycle,
+// who rates whom, the answers, the numbers a manager entered by hand and the
+// Quality Lead's decisions. See lib/domain/evaluation.
+export const evaluationCycles = sqliteTable("evaluation_cycles", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  status: text("status").notNull().default("Draft"),
+  config: text("config"),
+  createdBy: text("created_by")
+    .notNull()
+    .references(() => users.id),
+  createdAt: text("created_at").notNull(),
+  openedAt: text("opened_at"),
+  closedAt: text("closed_at"),
+  results: text("results"),
+});
+export const evaluationAssignments = sqliteTable(
+  "evaluation_assignments",
+  {
+    id: text("id").primaryKey(),
+    cycleId: text("cycle_id")
+      .notNull()
+      .references(() => evaluationCycles.id),
+    rateeId: text("ratee_id")
+      .notNull()
+      .references(() => users.id),
+    raterId: text("rater_id")
+      .notNull()
+      .references(() => users.id),
+    relation: text("relation").notNull(),
+    rateeClass: text("ratee_class").notNull(),
+    overallComment: text("overall_comment"),
+    submittedAt: text("submitted_at"),
+    updatedAt: text("updated_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("evaluation_assignments_pair").on(t.cycleId, t.rateeId, t.raterId),
+    index("evaluation_assignments_rater_idx").on(t.raterId, t.cycleId),
+    index("evaluation_assignments_ratee_idx").on(t.cycleId, t.rateeId),
+  ],
+);
+export const evaluationAnswers = sqliteTable(
+  "evaluation_answers",
+  {
+    id: text("id").primaryKey(),
+    assignmentId: text("assignment_id")
+      .notNull()
+      .references(() => evaluationAssignments.id),
+    questionKey: text("question_key").notNull(),
+    rating: integer("rating"),
+    comment: text("comment"),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("evaluation_answers_question").on(t.assignmentId, t.questionKey)],
+);
+export const evaluationNumbers = sqliteTable(
+  "evaluation_numbers",
+  {
+    id: text("id").primaryKey(),
+    cycleId: text("cycle_id")
+      .notNull()
+      .references(() => evaluationCycles.id),
+    rateeId: text("ratee_id")
+      .notNull()
+      .references(() => users.id),
+    metricKey: text("metric_key").notNull(),
+    value: real("value").notNull(),
+    note: text("note"),
+    enteredBy: text("entered_by")
+      .notNull()
+      .references(() => users.id),
+    enteredAt: text("entered_at").notNull(),
+  },
+  (t) => [uniqueIndex("evaluation_numbers_metric").on(t.cycleId, t.rateeId, t.metricKey)],
+);
+export const evaluationDecisions = sqliteTable(
+  "evaluation_decisions",
+  {
+    id: text("id").primaryKey(),
+    cycleId: text("cycle_id")
+      .notNull()
+      .references(() => evaluationCycles.id),
+    rateeId: text("ratee_id")
+      .notNull()
+      .references(() => users.id),
+    decision: text("decision").notNull(),
+    note: text("note"),
+    decidedBy: text("decided_by")
+      .notNull()
+      .references(() => users.id),
+    decidedAt: text("decided_at").notNull(),
+  },
+  (t) => [uniqueIndex("evaluation_decisions_person").on(t.cycleId, t.rateeId)],
+);

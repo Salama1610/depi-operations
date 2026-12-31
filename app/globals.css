@@ -1617,3 +1617,54 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 .pay-view .pay-group-row td{background:rgba(27,78,121,.05)}
 .pay-view .pay-group-row td:first-child{padding-inline-start:28px}
 .pay-view .mini-stats small{display:block;font-weight:400;opacity:.75}
+
+/* Staff evaluation (31 December 2026). It is built from the app's own classes (fr, fr-panel, qr-item, cue, ca-chip, fr-bar, portal-table); only what they do not cover is here. */
+.ev-view,.ev-control{display:flex;flex-direction:column;gap:14px}
+.ev-page .fr-panel h3{margin:0;font-size:15px;color:#20304d}
+.ev-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-block:10px}
+.ev-card-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ev-name{min-width:260px}
+.ev-name input{height:38px;border:1px solid #dfe4ee;border-radius:8px;padding:0 10px;font:inherit;font-size:14px}
+.ev-input{width:84px;height:34px;border:1px solid #dfe4ee;border-radius:8px;padding:0 8px;font:inherit;font-size:13px}
+.ev-input:disabled{background:#f3f6fb}
+.ev-inline{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:8px}
+.ev-form{padding-block-start:4px}
+.ev-q{margin:0}
+.ev-q.is-bad{border-color:#c0453a}
+.ev-q legend{padding:0 4px;font-size:14px;font-weight:600;color:#20304d}
+.ev-q textarea{width:100%}
+.ev-scale{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ev-scale .ca-chip{min-width:44px;height:40px;font-weight:600}
+.ev-word{margin-inline-start:6px}
+.ev-error{color:#b0564e;font-size:13px}
+.ev-detail-row>td{background:#f8fafd}
+.ev-detail{display:flex;flex-direction:column;gap:12px;padding:6px 2px 10px}
+.ev-raters{list-style:none;margin:4px 0 8px;padding:0;display:flex;flex-direction:column;gap:6px}
+.ev-raters li{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ev-add{align-items:flex-end}
+.ev-add>*{flex:0 1 220px}
+.ev-plain{margin:6px 0 0;padding-inline-start:18px}
+.ev-person{gap:6px}
+.ev-person .chip-x{border:0;background:none;color:inherit;font:inherit;cursor:pointer;min-width:24px;min-height:24px}
+.ev-answer{padding-block:8px;border-block-start:1px solid #e4e9f2}
+.ev-answer ul{margin:6px 0;padding-inline-start:18px}
+.ev-comment{display:block;margin:2px 0;color:#3a4a66;font-style:italic}
+.ev-how{display:flex;flex-direction:column;gap:6px;padding-inline-start:20px}
+.ev-table .cue{white-space:normal;text-align:center}
+/* Three pieces of the shared look that this branch does not have yet; they match the ones the next version carries. */
+.ev-page .small-btn.step-primary{background:#315ce8;border-color:#315ce8;color:#fff;font-weight:600}
+.ev-page .small-btn.step-primary:hover{background:#244ac8;border-color:#244ac8;color:#fff}
+.ev-page .fr-filters>.fr-search-field{flex:2 1 260px;max-width:none}
+.ev-page .fr-search-field input{width:100%}
+.ev-page .fr-note-label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#405371}
+@media (max-width:700px){
+.ev-scale .ca-chip{min-width:48px;height:44px}
+/* On a phone each person is a card, and the breakdown opens under it at the screen's own width. */
+.panel .ev-table{min-width:0}
+.ev-table>thead,.ev-table>tbody>tr>.ev-opt{display:none}
+.ev-table,.ev-table>tbody,.ev-table>tbody>tr,.ev-table>tbody>tr>td{display:block;width:100%}
+.ev-table>tbody>tr:not(.ev-detail-row){display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;border-block-end:1px solid #e4e9f2}
+.ev-table>tbody>tr:not(.ev-detail-row)>td{width:auto;padding:0;border:0}
+.ev-table>tbody>tr:not(.ev-detail-row)>td:first-child{flex:1 1 100%}
+.ev-table>tbody>tr.ev-detail-row>td{padding:0}
+}

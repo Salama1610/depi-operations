@@ -1,0 +1,471 @@
+import { failure } from "@/lib/errors";
+import { Refusal, ensure } from "@/lib/domain/rules";
+import { actor, all, auditStmt, db, now, rateLimit, refuseDemo, stmt, uid } from "@/lib/server";
+import { buysServices } from "@/lib/domain/service-links";
+import {
+  bandsOf,
+  checkAnswers,
+  classLabel,
+  maxOverallLength,
+  managesEvaluation,
+  metricByKey,
+  metrics,
+  questions,
+  questionsFor,
+  relations,
+  serviceSupervisorOf,
+  targetOf,
+  validBands,
+  type Answer,
+  type EvalClass,
+  type EvaluationConfig,
+  type Relation,
+} from "@/lib/domain/evaluation";
+import { cycleById, latestCycle, loadPeople, planFor, scoreCycle, type CycleRow, type People } from "@/lib/evaluation-server";
+
+export const dynamic = "force-dynamic";
+
+// The staff evaluation at the end of the round (31 December 2026).
+//
+// Every signed-in member of staff may open it: what they find is the people they
+// were asked to rate, and nothing about anyone else's answers. The Quality Lead
+// (and the administrators) run it: they build the lists, open and close the
+// round, set the bands the brief leaves to the managers, enter the two numbers
+// the system cannot work out, decide for people with no system number, and read
+// the results and each rater's answers. A person never sees their own result
+// here. The rules are in lib/domain/evaluation; the answers are never written to
+// the audit log, only that someone answered.
+const noStore = { headers: { "Cache-Control": "private, no-store" } };
+const clean = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+
+type Req = { u: any; people: People; manages: boolean };
+
+/** The questions this rater is asked about this person. */
+function shownFor(a: { ratee_id: string; ratee_class: string }, rater: { id: string; roles: string[] }, people: People) {
+  const service = a.ratee_class === "coordinator" && serviceSupervisorOf(people.groups, a.ratee_id, rater, buysServices);
+  return questionsFor(a.ratee_class as EvalClass, { serviceSupervisor: service });
+}
+
+/** What the signed-in person has been asked to answer. A draft cycle shows nothing: its lists are still being made. */
+async function mineFor(cycle: CycleRow, r: Req) {
+  const rows = await all(
+    `SELECT a.id,a.ratee_id,a.relation,a.ratee_class,a.overall_comment,a.submitted_at,n.name ratee_name
+     FROM evaluation_assignments a JOIN users n ON n.id=a.ratee_id WHERE a.cycle_id=? AND a.rater_id=? ORDER BY n.name`,
+    cycle.id,
+    r.u.id,
+  );
+  const answers = await all(
+    `SELECT x.assignment_id,x.question_key,x.rating,x.comment FROM evaluation_answers x
+     JOIN evaluation_assignments a ON a.id=x.assignment_id WHERE a.cycle_id=? AND a.rater_id=?`,
+    cycle.id,
+    r.u.id,
+  );
+  return rows.map((a: any) => {
+    const shown = shownFor(a, r.u, r.people);
+    const mine = answers.filter((x: any) => x.assignment_id === a.id);
+    return {
+      id: String(a.id),
+      ratee_id: String(a.ratee_id),
+      ratee_name: String(a.ratee_name),
+      relation: a.relation as Relation,
+      ratee_class: a.ratee_class,
+      class_label: classLabel[a.ratee_class as EvalClass],
+      overall_comment: a.overall_comment ?? "",
+      submitted_at: a.submitted_at ? String(a.submitted_at) : null,
+      questions: shown.map((q) => ({ key: q.key, text: q.text, group: q.group })),
+      answers: Object.fromEntries(mine.map((x: any) => [String(x.question_key), { rating: x.rating === null ? null : Number(x.rating), comment: x.comment ?? "" }])),
+    };
+  });
+}
+
+const publicCycle = (c: CycleRow) => ({ id: c.id, name: c.name, status: c.status, opened_at: c.opened_at, closed_at: c.closed_at });
+
+/** Everything the Quality Lead sees: settings, lists, progress, and each person's score. */
+async function controlFor(cycle: CycleRow, r: Req) {
+  const plan = planFor(r.people, cycle.config);
+  // A closed cycle shows what was frozen when it closed; an earlier one is never reworked from today's records.
+  const frozen = cycle.status === "Closed" && cycle.results?.people;
+  const scored = frozen ? { people: cycle.results.people, assignments: cycle.results.assignments ?? [] } : await scoreCycle(cycle, plan, r.people);
+  const names = new Map(r.people.users.map((u) => [u.id, u.name] as const));
+  const sent = new Map<string, { assigned: number; sent: number }>();
+  for (const a of scored.assignments as any[]) {
+    const row = sent.get(a.rater_id) ?? { assigned: 0, sent: 0 };
+    row.assigned += 1;
+    if (a.submitted_at) row.sent += 1;
+    sent.set(a.rater_id, row);
+  }
+  const manual = await all("SELECT ratee_id,metric_key,value,note FROM evaluation_numbers WHERE cycle_id=?", cycle.id);
+  return {
+    config: cycle.config,
+    metrics: metrics.map((m) => ({
+      key: m.key,
+      label: m.label,
+      class: m.class,
+      kinds: m.kinds ?? null,
+      unit: m.unit,
+      direction: m.direction,
+      target: targetOf(m, cycle.config),
+      default_target: m.target,
+      needs_bands: Boolean(m.needsBands),
+      manual: Boolean(m.manual),
+      ceiling: Boolean(m.ceiling),
+      set_by: m.setBy,
+      suggested: m.suggested ?? null,
+      bands: bandsOf(m, cycle.config),
+    })),
+    people: scored.people,
+    raters: [...sent.entries()]
+      .map(([id, v]) => ({ id, name: names.get(id) ?? id, ...v }))
+      .sort((a, b) => b.assigned - b.sent - (a.assigned - a.sent) || a.name.localeCompare(b.name)),
+    assignments: (scored.assignments as any[]).map((a) => ({
+      id: a.id,
+      ratee_id: a.ratee_id,
+      ratee_name: names.get(a.ratee_id) ?? a.ratee_id,
+      rater_id: a.rater_id,
+      rater_name: names.get(a.rater_id) ?? a.rater_id,
+      relation: a.relation,
+      sent: Boolean(a.submitted_at),
+      answered: a.answered ?? 0,
+    })),
+    manual: (manual as any[]).map((m) => ({ ratee_id: m.ratee_id, metric_key: m.metric_key, value: Number(m.value), note: m.note ?? "" })),
+    skipped: plan.skipped.map((s) => ({ ...s, name: names.get(s.id) ?? s.id })),
+    notes: plan.notes,
+    users: r.people.users
+      .filter((u) => Number(u.active) === 1 || u.active === true)
+      .map((u) => ({ id: u.id, name: u.name, roles: u.roles }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    frozen: Boolean(frozen),
+  };
+}
+
+/** One person's answers, rater by rater, for the Quality Lead. Only sent evaluations are read. */
+async function detailFor(cycle: CycleRow, rateeId: string) {
+  const rows = await all(
+    `SELECT a.id,a.relation,a.overall_comment,a.submitted_at,n.name rater_name FROM evaluation_assignments a JOIN users n ON n.id=a.rater_id
+     WHERE a.cycle_id=? AND a.ratee_id=? AND a.submitted_at IS NOT NULL ORDER BY a.relation,n.name`,
+    cycle.id,
+    rateeId,
+  );
+  const answers = await all(
+    `SELECT x.assignment_id,x.question_key,x.rating,x.comment FROM evaluation_answers x JOIN evaluation_assignments a ON a.id=x.assignment_id
+     WHERE a.cycle_id=? AND a.ratee_id=? AND a.submitted_at IS NOT NULL`,
+    cycle.id,
+    rateeId,
+  );
+  const text = new Map(questions.map((q) => [q.key, q.text] as const));
+  return rows.map((a: any) => ({
+    relation: a.relation as Relation,
+    rater_name: String(a.rater_name),
+    overall_comment: a.overall_comment ?? "",
+    answers: answers
+      .filter((x: any) => x.assignment_id === a.id)
+      .map((x: any) => ({ key: String(x.question_key), text: text.get(String(x.question_key)) ?? String(x.question_key), rating: x.rating === null ? null : Number(x.rating), comment: x.comment ?? "" })),
+  }));
+}
+
+export async function GET(req: Request) {
+  try {
+    const u = await actor();
+    refuseDemo(u);
+    await rateLimit("evaluation:" + u.id, 40, 60);
+    const url = new URL(req.url);
+    const manages = managesEvaluation(u.roles);
+    const cycle = await latestCycle();
+    const out: Record<string, unknown> = { me: { id: u.id, manages }, cycle: cycle ? publicCycle(cycle) : null, mine: [], control: null };
+    if (!cycle) return Response.json(out, noStore);
+    const people = await loadPeople();
+    const r: Req = { u, people, manages };
+    if (cycle.status !== "Draft") out.mine = await mineFor(cycle, r);
+    if (manages && url.searchParams.get("view") === "control") out.control = await controlFor(cycle, r);
+    if (manages && url.searchParams.get("person")) {
+      const person = clean(url.searchParams.get("person"), 80);
+      await db().batch([auditStmt(u, "Evaluation answers read", cycle.id, { ratee: person })]);
+      out.detail = await detailFor(cycle, person);
+    }
+    return Response.json(out, noStore);
+  } catch (e: any) {
+    return failure(e, "evaluation");
+  }
+}
+
+const needCycle = (cycle: CycleRow | null, ...statuses: CycleRow["status"][]) => {
+  ensure(cycle, "There is no evaluation yet.");
+  ensure(statuses.includes(cycle!.status), `This only works while the evaluation is ${statuses.map((s) => s.toLowerCase()).join(" or ")}.`);
+  return cycle!;
+};
+
+/** The answers a client sent, in the shape the rules check. Anything else in the body is ignored. */
+function answersOf(raw: unknown): Record<string, Answer> {
+  const out: Record<string, Answer> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [key, v] of Object.entries(raw as Record<string, any>)) {
+    const rating = v?.rating === null || v?.rating === undefined || v?.rating === "" ? null : Number(v.rating);
+    out[key] = { rating, comment: clean(v?.comment, 5000) };
+  }
+  return out;
+}
+
+export async function POST(req: Request) {
+  try {
+    const u = await actor();
+    refuseDemo(u);
+    await rateLimit("evaluation-write:" + u.id, 90, 60);
+    ensure(!req.headers.get("origin") || req.headers.get("origin") === new URL(req.url).origin, "Cross-site requests are not allowed.");
+    const x = await req.json();
+    const t = now();
+    const manages = managesEvaluation(u.roles);
+    const action = String(x.action || "");
+
+    // ---- a rater's own answers --------------------------------------------------
+    if (action === "save" || action === "submit") {
+      const a: any = await stmt("SELECT * FROM evaluation_assignments WHERE id=?", String(x.assignment_id || "")).first();
+      ensure(a && a.rater_id === u.id, "This evaluation is not yours to fill in.");
+      const cycle = needCycle(await cycleById(String(a.cycle_id)), "Open");
+      ensure(!a.submitted_at, "You already sent this one. Ask the Quality Lead to reopen it if it needs a change.");
+      const people = await loadPeople();
+      const shown = shownFor(a, u, people);
+      const posted = answersOf(x.answers);
+      const send = action === "submit";
+      // A send is checked on everything saved so far plus what came with it.
+      const stored = await all("SELECT question_key,rating,comment FROM evaluation_answers WHERE assignment_id=?", a.id);
+      const merged: Record<string, Answer> = Object.fromEntries(stored.map((s: any) => [String(s.question_key), { rating: s.rating === null ? null : Number(s.rating), comment: s.comment ?? "" }]));
+      for (const [k, v] of Object.entries(posted)) merged[k] = v;
+      const problem = checkAnswers(shown, merged, send);
+      if (problem) throw new Refusal(problem);
+      const overall = clean(x.overall_comment ?? a.overall_comment, maxOverallLength + 1);
+      ensure(overall.length <= maxOverallLength, "Keep the overall comment under 2,000 characters.");
+      const writes = Object.entries(posted).map(([key, v]) =>
+        v.rating === null && v.comment === ""
+          ? stmt("DELETE FROM evaluation_answers WHERE assignment_id=? AND question_key=?", a.id, key)
+          : stmt(
+              `INSERT INTO evaluation_answers(id,assignment_id,question_key,rating,comment,updated_at) VALUES(?,?,?,?,?,?)
+               ON CONFLICT(assignment_id,question_key) DO UPDATE SET rating=excluded.rating,comment=excluded.comment,updated_at=excluded.updated_at`,
+              uid("EVA"), a.id, key, v.rating, v.comment || null, t,
+            ),
+      );
+      await db().batch([
+        ...writes,
+        stmt("UPDATE evaluation_assignments SET overall_comment=?,updated_at=?,submitted_at=? WHERE id=?", overall || null, t, send ? t : null, a.id),
+        // Only that it happened: never the ratings or the comments.
+        auditStmt(u, send ? "Evaluation sent" : "Evaluation saved", a.id, { cycle: cycle.id, ratee: a.ratee_id }),
+      ]);
+      return Response.json({ ok: true, sent: send });
+    }
+
+    // ---- everything else is the Quality Lead's ----------------------------------
+    if (!manages) throw new Refusal("Only the Quality Lead and the administrators run the evaluation.", 403);
+    const cycle0 = await latestCycle();
+
+    if (action === "cycle_create") {
+      ensure(!cycle0 || cycle0.status === "Closed", "Finish or close the evaluation that is running first.");
+      const name = clean(x.name, 120);
+      ensure(name.length >= 3, "Give the evaluation a name.");
+      const id = uid("EVC");
+      await db().batch([
+        stmt("INSERT INTO evaluation_cycles(id,name,status,config,created_by,created_at) VALUES(?,?,?,?,?,?)", id, name, "Draft", JSON.stringify({}), u.id, t),
+        auditStmt(u, "Evaluation created", id, { name }),
+      ]);
+      return Response.json({ ok: true, id });
+    }
+
+    if (action === "settings") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const config: EvaluationConfig = { ...cycle.config };
+      if (x.project_managers !== undefined) {
+        const ids = [...new Set((Array.isArray(x.project_managers) ? x.project_managers : []).map((v: unknown) => clean(v, 80)).filter(Boolean))] as string[];
+        const people = await loadPeople();
+        const live = new Set(people.users.filter((p) => Number(p.active) === 1).map((p) => p.id));
+        ensure(ids.every((id) => live.has(id)), "Choose people with an active account.");
+        config.projectManagers = ids;
+      }
+      if (x.ceiling_top !== undefined) config.ceilingTop = x.ceiling_top === true;
+      if (x.coach_team !== undefined) {
+        ensure(x.coach_team === "track" || x.coach_team === "kind", "Choose track or kind.");
+        config.coachTeam = x.coach_team;
+      }
+      await db().batch([
+        stmt("UPDATE evaluation_cycles SET config=? WHERE id=?", JSON.stringify(config), cycle.id),
+        auditStmt(u, "Evaluation settings changed", cycle.id, { project_managers: config.projectManagers?.length ?? 0, ceiling_top: Boolean(config.ceilingTop), coach_team: config.coachTeam ?? "track" }, { config: cycle.config }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "set_target") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const m = metricByKey.get(String(x.metric_key || ""));
+      ensure(m && !m.needsBands && m.direction === "higher", "That number's target is not changed here.");
+      const v = Number(x.target);
+      ensure(Number.isFinite(v) && v >= 0 && v <= 100, "A target is a percentage from 0 to 100.");
+      const config = { ...cycle.config, targets: { ...(cycle.config.targets ?? {}), [m!.key]: v } };
+      await db().batch([
+        stmt("UPDATE evaluation_cycles SET config=? WHERE id=?", JSON.stringify(config), cycle.id),
+        auditStmt(u, "Evaluation target changed", cycle.id, { metric: m!.key, target: v }, { target: targetOf(m!, cycle.config) }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "set_bands") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const m = metricByKey.get(String(x.metric_key || ""));
+      ensure(m && m.needsBands, "That number's bands come from its target.");
+      const bands = { direction: m!.direction, cutoffs: (Array.isArray(x.cutoffs) ? x.cutoffs : []).map(Number) };
+      ensure(validBands(bands), m!.direction === "higher" ? "Each step must be lower than the one before it (5, 4, 3, 2)." : "Each step must be higher than the one before it (5, 4, 3, 2).");
+      const config = { ...cycle.config, bands: { ...(cycle.config.bands ?? {}), [m!.key]: { ...bands, set_by: u.id, set_at: t } } };
+      await db().batch([
+        stmt("UPDATE evaluation_cycles SET config=? WHERE id=?", JSON.stringify(config), cycle.id),
+        auditStmt(u, "Evaluation bands set", cycle.id, { metric: m!.key, bands }, { bands: cycle.config.bands?.[m!.key] ?? null }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "build_lists") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const people = await loadPeople();
+      const plan = planFor(people, cycle.config);
+      const existing = await all("SELECT ratee_id,rater_id FROM evaluation_assignments WHERE cycle_id=?", cycle.id);
+      const have = new Set(existing.map((e: any) => `${e.ratee_id}\u0000${e.rater_id}`));
+      const classOf = new Map(plan.ratees.map((p) => [p.id, p.class] as const));
+      const fresh = plan.pairs.filter((p) => !have.has(`${p.ratee_id}\u0000${p.rater_id}`));
+      // Drafts are rebuilt from nothing; once open, only people the lists missed are added, so nothing already answered is touched.
+      const clear = cycle.status === "Draft" ? [stmt("DELETE FROM evaluation_assignments WHERE cycle_id=?", cycle.id)] : [];
+      const rows = cycle.status === "Draft" ? plan.pairs : fresh;
+      await db().batch([
+        ...clear,
+        ...rows.map((p) =>
+          stmt(
+            "INSERT OR IGNORE INTO evaluation_assignments(id,cycle_id,ratee_id,rater_id,relation,ratee_class,created_at) VALUES(?,?,?,?,?,?,?)",
+            uid("EVR"), cycle.id, p.ratee_id, p.rater_id, p.relation, classOf.get(p.ratee_id)!, t,
+          ),
+        ),
+        auditStmt(u, "Evaluation lists built", cycle.id, { people: plan.ratees.length, pairs: rows.length, skipped: plan.skipped.length }),
+      ]);
+      return Response.json({ ok: true, people: plan.ratees.length, added: rows.length, skipped: plan.skipped.length, notes: plan.notes });
+    }
+
+    if (action === "add_rater") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const people = await loadPeople();
+      const plan = planFor(people, cycle.config);
+      const ratee = plan.ratees.find((p) => p.id === String(x.ratee_id || ""));
+      ensure(ratee, "That person is not part of the evaluation.");
+      ensure(relations.includes(x.relation), "Choose how they know them.");
+      const rater = people.users.find((p) => p.id === String(x.rater_id || "") && Number(p.active) === 1);
+      ensure(rater, "Choose a rater with an active account.");
+      ensure(rater!.id !== ratee!.id, "Nobody rates themselves.");
+      await db().batch([
+        stmt(
+          "INSERT OR IGNORE INTO evaluation_assignments(id,cycle_id,ratee_id,rater_id,relation,ratee_class,created_at) VALUES(?,?,?,?,?,?,?)",
+          uid("EVR"), cycle.id, ratee!.id, rater!.id, x.relation, ratee!.class, t,
+        ),
+        auditStmt(u, "Evaluation rater added", cycle.id, { ratee: ratee!.id, rater: rater!.id, relation: x.relation }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "remove_rater") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const a: any = await stmt("SELECT * FROM evaluation_assignments WHERE id=? AND cycle_id=?", String(x.assignment_id || ""), cycle.id).first();
+      ensure(a, "That assignment is not in this evaluation.");
+      ensure(!a.submitted_at, "They already sent this one. Reopen it first if it must go.");
+      await db().batch([
+        stmt("DELETE FROM evaluation_answers WHERE assignment_id=?", a.id),
+        stmt("DELETE FROM evaluation_assignments WHERE id=?", a.id),
+        auditStmt(u, "Evaluation rater removed", cycle.id, { ratee: a.ratee_id, rater: a.rater_id }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "cycle_open") {
+      const cycle = needCycle(cycle0, "Draft");
+      const rows = await all("SELECT rater_id,COUNT(*) n FROM evaluation_assignments WHERE cycle_id=? GROUP BY rater_id", cycle.id);
+      ensure(rows.length > 0, "Build the lists first: nobody has anyone to rate yet.");
+      await db().batch([
+        stmt("UPDATE evaluation_cycles SET status='Open',opened_at=? WHERE id=?", t, cycle.id),
+        // Each rater hears once that it is open and how many people they have.
+        ...rows.map((r: any) =>
+          stmt(
+            "INSERT OR IGNORE INTO notifications VALUES(?,?,?,?,?,?,?,?,?)",
+            uid("NTF"), r.rater_id, `The staff evaluation is open: ${Number(r.n)} ${Number(r.n) === 1 ? "person" : "people"} to rate`.slice(0, 300), "evaluation", cycle.id, "Action Required", `evaluation-open:${cycle.id}:${r.rater_id}`, t, null,
+          ),
+        ),
+        auditStmt(u, "Evaluation opened", cycle.id, { raters: rows.length }),
+      ]);
+      return Response.json({ ok: true, raters: rows.length });
+    }
+
+    if (action === "reopen") {
+      const cycle = needCycle(cycle0, "Open");
+      const a: any = await stmt("SELECT * FROM evaluation_assignments WHERE id=? AND cycle_id=?", String(x.assignment_id || ""), cycle.id).first();
+      ensure(a && a.submitted_at, "That evaluation has not been sent.");
+      await db().batch([
+        stmt("UPDATE evaluation_assignments SET submitted_at=NULL,updated_at=? WHERE id=?", t, a.id),
+        auditStmt(u, "Evaluation reopened", cycle.id, { ratee: a.ratee_id, rater: a.rater_id }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "set_number" || action === "clear_number") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const m = metricByKey.get(String(x.metric_key || ""));
+      ensure(m && m.manual, "The system works that number out itself.");
+      const people = await loadPeople();
+      const ratee = planFor(people, cycle.config).ratees.find((p) => p.id === String(x.ratee_id || ""));
+      ensure(ratee && ratee.class === m!.class, "That number is not part of this person's evaluation.");
+      if (action === "clear_number") {
+        await db().batch([stmt("DELETE FROM evaluation_numbers WHERE cycle_id=? AND ratee_id=? AND metric_key=?", cycle.id, ratee!.id, m!.key), auditStmt(u, "Evaluation number cleared", cycle.id, { ratee: ratee!.id, metric: m!.key })]);
+        return Response.json({ ok: true });
+      }
+      const v = Number(x.value);
+      ensure(Number.isFinite(v) && v >= 0 && v <= (m!.unit === "percent" ? 100 : 100000), m!.unit === "percent" ? "Enter a percentage from 0 to 100." : "Enter a number.");
+      const note = clean(x.note, 500);
+      await db().batch([
+        stmt(
+          `INSERT INTO evaluation_numbers(id,cycle_id,ratee_id,metric_key,value,note,entered_by,entered_at) VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(cycle_id,ratee_id,metric_key) DO UPDATE SET value=excluded.value,note=excluded.note,entered_by=excluded.entered_by,entered_at=excluded.entered_at`,
+          uid("EVN"), cycle.id, ratee!.id, m!.key, v, note || null, u.id, t,
+        ),
+        auditStmt(u, "Evaluation number entered", cycle.id, { ratee: ratee!.id, metric: m!.key, value: v }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "decide") {
+      const cycle = needCycle(cycle0, "Draft", "Open");
+      const people = await loadPeople();
+      const ratee = planFor(people, cycle.config).ratees.find((p) => p.id === String(x.ratee_id || ""));
+      ensure(ratee, "That person is not part of the evaluation.");
+      if (x.decision === "clear") {
+        await db().batch([stmt("DELETE FROM evaluation_decisions WHERE cycle_id=? AND ratee_id=?", cycle.id, ratee!.id), auditStmt(u, "Evaluation decision cleared", cycle.id, { ratee: ratee!.id })]);
+        return Response.json({ ok: true });
+      }
+      ensure(x.decision === "ratings_only" || x.decision === "exclude", "Choose to score them from the ratings alone, or to leave them out.");
+      const note = clean(x.note, 500);
+      await db().batch([
+        stmt(
+          `INSERT INTO evaluation_decisions(id,cycle_id,ratee_id,decision,note,decided_by,decided_at) VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(cycle_id,ratee_id) DO UPDATE SET decision=excluded.decision,note=excluded.note,decided_by=excluded.decided_by,decided_at=excluded.decided_at`,
+          uid("EVD"), cycle.id, ratee!.id, x.decision, note || null, u.id, t,
+        ),
+        auditStmt(u, "Evaluation decision made", cycle.id, { ratee: ratee!.id, decision: x.decision }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "cycle_close") {
+      const cycle = needCycle(cycle0, "Open");
+      const people = await loadPeople();
+      const scored = await scoreCycle(cycle, planFor(people, cycle.config), people);
+      // Frozen: the closed results are these, whatever the records say later. Only counts and scores, never an answer.
+      const results = { computed_at: t, people: scored.people, assignments: scored.assignments };
+      await db().batch([
+        stmt("UPDATE evaluation_cycles SET status='Closed',closed_at=?,results=? WHERE id=?", t, JSON.stringify(results), cycle.id),
+        auditStmt(u, "Evaluation closed", cycle.id, { people: scored.people.length }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    throw new Refusal("Choose an evaluation action.");
+  } catch (e: any) {
+    return failure(e, "evaluation");
+  }
+}

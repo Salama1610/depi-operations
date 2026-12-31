@@ -20,6 +20,7 @@ import { PortalView } from "./portal-view";
 const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
 const RoundReport = lazy(() => import("./round-report").then((m) => ({ default: m.RoundReport })));
 const RoundPayments = lazy(() => import("./round-payments").then((m) => ({ default: m.RoundPayments })));
+const Evaluation = lazy(() => import("./evaluation").then((m) => ({ default: m.Evaluation })));
 const FeedbackReview = lazy(() => import("./feedback-review").then((m) => ({ default: m.FeedbackReview })));
 const QualityReports = lazy(() => import("./quality-reports").then((m) => ({ default: m.QualityReports })));
 const AttendanceCheck = lazy(() => import("./attendance-check").then((m) => ({ default: m.AttendanceCheck })));
@@ -39,6 +40,7 @@ import { holdsPrivateAccess, PRIVATE_SITE } from "@/lib/private-version";
 import { coachPayout, coachRates } from "@/lib/domain/payouts";
 import { roundReportRoles } from "@/lib/domain/round-report";
 import { roundPaymentRoles } from "@/lib/domain/round-payments";
+import { evaluationManagers } from "@/lib/domain/evaluation";
 import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, type ChecklistItem } from "@/lib/domain/session-checklist";
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
@@ -206,6 +208,7 @@ const nav = [
   ["round-payments", "Round payments", Banknote],
   ["program", "Program flow", Flag],
   ["work", "My work", CheckCheck],
+  ["evaluation", "Staff evaluation", ClipboardCheck],
   ["weekly", "Weekly progress", CalendarRange],
   ["students", "Students", Users],
   ["progress", "Student progress", GraduationCap],
@@ -938,7 +941,11 @@ export default function Operations({ module: initialModule }: { module: string }
       (Array.isArray(user.scopes) && (user.scopes.includes("account-owner") || user.scopes.includes("revoke-students"))));
   const shownNav = nav.filter(([m]) =>
     qualityOnly
-      ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount)
+      ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount) || (m === "evaluation" && !demoAccount && can(user.roles, evaluationManagers))
+      : m === "evaluation"
+        ? // The staff evaluation (31 December 2026): for now the Quality Lead who runs it and the administrators only;
+          // the other staff get the tab when the owner opens it to them.
+          !demoAccount && can(user.roles, evaluationManagers)
       : m === "feedback-review"
         ? // Students' session feedback, given out to the quality team to review;
           // a coach reads their own sessions' feedback there, read-only.
@@ -3677,6 +3684,12 @@ See you there!`,
           <CoachAvailability />
         </Suspense>
       </>
+    );
+  } else if (module === "evaluation") {
+    content = (
+      <Suspense fallback={<div className="dash-loading">{t("Loading…")}</div>}>
+        <Evaluation />
+      </Suspense>
     );
   } else if (module === "round-payments") {
     content = (
