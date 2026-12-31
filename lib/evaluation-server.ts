@@ -6,6 +6,7 @@ import { cairoDay } from "@/lib/domain/programme-week";
 import { coachStatusSql, graduatesByTrack } from "@/lib/domain/portal-figures";
 import { cleanErpAttendance, cleanErpPay } from "@/lib/domain/round-payments-erp";
 import {
+  adminsOnly,
   planEvaluation,
   scorePerson,
   type Decision,
@@ -284,6 +285,24 @@ export const openNotices = (cycleId: string, rows: { rater_id: unknown; n: unkno
     ),
   );
 
+/**
+ * What opens an evaluation that is a trial for the administrators only to everyone: the trial flag is dropped from the
+ * cycle, and every rater who has not been told yet hears once (the administrators already told are not told twice).
+ * Returned as statements so the caller can write them together with its own.
+ */
+export async function widenStatements(cycle: CycleRow, by: { id: string }, t: string, how: Record<string, unknown> = {}) {
+  const rows = await all("SELECT rater_id,COUNT(*) n FROM evaluation_assignments WHERE cycle_id=? GROUP BY rater_id", cycle.id);
+  const { audience: _trial, ...config } = cycle.config;
+  return {
+    raters: rows.length,
+    statements: [
+      stmt("UPDATE evaluation_cycles SET config=? WHERE id=? AND status='Open'", JSON.stringify(config), cycle.id),
+      ...openNotices(cycle.id, rows as any[], t),
+      auditStmt(by, "Evaluation opened to all staff", cycle.id, { raters: rows.length, ...how }),
+    ],
+  };
+}
+
 /** One setting of the evaluation written to system_configuration (a new row, or the old one replaced). */
 export const saveSetting = (key: string, value: unknown, by: string, t: string) =>
   stmt(
@@ -311,6 +330,7 @@ export async function evaluationFocus(nowMs = Date.now()): Promise<boolean> {
     const row: any = (
       await all(
         `SELECT (SELECT status FROM evaluation_cycles ORDER BY created_at DESC LIMIT 1) status,
+                (SELECT config FROM evaluation_cycles ORDER BY created_at DESC LIMIT 1) config,
                 (SELECT value FROM system_configuration WHERE key=?) auto,
                 (SELECT value FROM system_configuration WHERE key=?) focus`,
         autoStartKey,
@@ -318,8 +338,12 @@ export async function evaluationFocus(nowMs = Date.now()): Promise<boolean> {
       )
     )[0];
     let status: string | null = row?.status ?? null;
-    if ((!status || status === "Draft") && startIsDue(autoStartFrom(row?.auto), nowMs) && (await startDueEvaluation(nowMs)).started) status = "Open";
-    return status === "Open" && focusOn(row?.focus);
+    // While the evaluation is a trial for the administrators only nothing is hidden; the time that opens it to everyone also ends the trial.
+    let trial = status === "Open" && adminsOnly(json(row?.config));
+    const due = startIsDue(autoStartFrom(row?.auto), nowMs);
+    if ((!status || status === "Draft") && due && (await startDueEvaluation(nowMs)).started) status = "Open";
+    else if (trial && due && (await startDueEvaluation(nowMs)).started) trial = false;
+    return status === "Open" && !trial && focusOn(row?.focus);
   } catch (e: any) {
     if (!missingTable(e)) console.error("evaluation focus check failed:", e?.message ?? e);
     return false;
@@ -342,6 +366,16 @@ export async function startDueEvaluation(nowMs = Date.now()): Promise<{ started:
   } catch (e) {
     if (missingTable(e)) return no("the evaluation's tables are not created yet");
     throw e;
+  }
+  // A trial for the administrators only opens to everyone at the time, and the schedule is used up by it. A trial that
+  // was opened after the time is left as its manager made it, like a draft made after the time.
+  if (cycle && cycle.status === "Open" && adminsOnly(cycle.config)) {
+    if (Date.parse(cycle.opened_at ?? cycle.created_at) > setting.opensAt) return no("a trial opened after the time is left alone");
+    const t = new Date(nowMs).toISOString();
+    const how = { automatic: true, scheduled_for: setting.opensAtIso };
+    const wide = await widenStatements(cycle, { id: "system" }, t, how);
+    await db().batch([...wide.statements, saveAutoStart(setting, { done: cycle.id }, cycle.created_by, t)]);
+    return { started: true, reason: "opened to everyone" };
   }
   if (cycle && cycle.status !== "Draft") return no("an evaluation is already running or finished");
   if (cycle && Date.parse(cycle.created_at) > setting.opensAt) return no("a draft made after the time is left alone");

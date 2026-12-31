@@ -256,6 +256,7 @@ function Mine({ cycle, mine, starts, reload }: { cycle: Row | null; mine: Row[];
         <header>
           <h3>{cycle.name}</h3>
           {closed && <span className="cue is-info">{t("Closed")}</span>}
+          {cycle.audience === "admins" && <span className="cue is-warn">{t("Trial: administrators only")}</span>}
         </header>
         <Bar done={sent} total={mine.length} text={t("{v0} of {v1} sent", { v0: sent, v1: mine.length })} />
       </section>
@@ -789,6 +790,7 @@ function How() {
 
 function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; focus: Row | null; reload: () => void }) {
   const t = useT();
+  const when = useWhen();
   const [c, setC] = useState<Row | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -811,7 +813,7 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
       if (body.action === "build_lists") toast.success(t("Lists built: {v0} people, {v1} raters added.", { v0: v.people, v1: v.added }));
       else toast.success(t("Done."));
       load();
-      if (["cycle_create", "cycle_open", "cycle_close", "auto_start"].includes(body.action)) reload();
+      if (["cycle_create", "cycle_open", "cycle_widen", "cycle_close", "auto_start"].includes(body.action)) reload();
       return true;
     } catch (e) {
       toast.error(t(failureText(e)));
@@ -926,6 +928,26 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
               <Send size={14} /> {t("Open for the raters")}
             </button>
           )}
+          {cycle.status === "Draft" && (
+            <button
+              type="button"
+              className="small-btn"
+              disabled={busy || !c.assignments.length}
+              onClick={() => {
+                const text = starts
+                  ? t("Open the evaluation for the administrators only? Nobody else is told or sees it, and no page is hidden. It opens to all staff by itself on {v0} (Cairo time).", { v0: when(starts.at) })
+                  : t("Open the evaluation for the administrators only? Nobody else is told or sees it, and no page is hidden. It opens to all staff only when you press the button.");
+                if (window.confirm(text)) act({ action: "cycle_open", audience: "admins" });
+              }}
+            >
+              <Send size={14} /> {t("Open for the administrators only")}
+            </button>
+          )}
+          {cycle.status === "Open" && cycle.audience === "admins" && (
+            <button type="button" className="primary small" disabled={busy} onClick={() => { if (window.confirm(t("Open the evaluation to all staff now? Every other rater is told, and the other pages are hidden unless you switched that off."))) act({ action: "cycle_widen" }); }}>
+              <Send size={14} /> {t("Open to all staff now")}
+            </button>
+          )}
           {cycle.status === "Open" && (
             <button type="button" className="small-btn" disabled={busy} onClick={() => { if (window.confirm(t("Close the evaluation? The results are frozen and nobody can answer any more."))) act({ action: "cycle_close" }); }}>
               <Check size={14} /> {t("Close and freeze the results")}
@@ -938,6 +960,13 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
             <Download size={14} /> {t("Download the responses")}
           </button>
         </div>
+        {cycle.status === "Open" && cycle.audience === "admins" && (
+          <small className="footnote">
+            {starts
+              ? t("Open to the administrators only: nobody else is told or sees it, and no page is hidden. It opens to all staff by itself on {v0} (Cairo time).", { v0: when(starts.at) })
+              : t("Open to the administrators only: nobody else is told or sees it, and no page is hidden. It opens to all staff only when you press the button.")}
+          </small>
+        )}
         {cycle.status === "Draft" && <small className="footnote">{t("Draft: raters see nothing until you open it. Name the Project Manager, set the bands and build the lists first.")}</small>}
         {c.frozen && <small className="footnote">{t("These results were frozen when the evaluation closed.")}</small>}
         <div className="chip-row ca-chips" role="group" aria-label={t("Evaluation views")}>

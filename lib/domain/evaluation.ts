@@ -372,6 +372,8 @@ export type EvaluationConfig = {
   ceilingTop?: boolean;
   projectManagers?: string[];
   coachTeam?: "track" | "kind";
+  /** "admins": a trial before the real start, open to the administrators only. Anything else (or nothing) is everyone. */
+  audience?: "admins";
 };
 
 export const targetOf = (m: Metric, config: EvaluationConfig) => {
@@ -513,6 +515,13 @@ export function scorePerson(input: ScoreInput): PersonScore {
 
 /** Whether this person may run the evaluation (build the lists, open and close it, set bands, decide). */
 export const managesEvaluation = (roles: string[]) => can(roles, evaluationManagers);
+
+/** The people who take part in an evaluation that is open to the administrators only. */
+export const evaluationAdminRoles = ["Operations Systems / Admin"];
+/** Whether an evaluation is a trial, open to the administrators only, before it opens to everyone (31 December 2026). */
+export const adminsOnly = (config: EvaluationConfig | null | undefined) => config?.audience === "admins";
+/** Whether this person may see and answer the forms of a cycle: everyone, except in the trial, where only the administrators may. */
+export const takesPart = (config: EvaluationConfig | null | undefined, roles: string[]) => !adminsOnly(config) || can(roles, evaluationAdminRoles);
 
 /**
  * Whether this rater sees the coordinators' services question about this

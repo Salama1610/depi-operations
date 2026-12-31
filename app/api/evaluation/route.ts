@@ -3,6 +3,7 @@ import { Refusal, ensure } from "@/lib/domain/rules";
 import { actor, all, auditStmt, db, now, rateLimit, refuseDemo, stmt, uid } from "@/lib/server";
 import { buysServices } from "@/lib/domain/service-links";
 import {
+  adminsOnly,
   bandsOf,
   checkAnswers,
   classLabel,
@@ -15,6 +16,7 @@ import {
   relationLabel,
   relations,
   serviceSupervisorOf,
+  takesPart,
   targetOf,
   validBands,
   type Answer,
@@ -23,7 +25,7 @@ import {
   type Relation,
 } from "@/lib/domain/evaluation";
 import { focusKey, missingTable } from "@/lib/domain/evaluation-start";
-import { autoStartSetting, cycleById, focusSetting, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, saveSetting, scoreCycle, startDueEvaluation, type CycleRow, type People } from "@/lib/evaluation-server";
+import { autoStartSetting, cycleById, focusSetting, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, saveSetting, scoreCycle, startDueEvaluation, widenStatements, type CycleRow, type People } from "@/lib/evaluation-server";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +82,7 @@ async function mineFor(cycle: CycleRow, r: Req) {
   });
 }
 
-const publicCycle = (c: CycleRow) => ({ id: c.id, name: c.name, status: c.status, opened_at: c.opened_at, closed_at: c.closed_at });
+const publicCycle = (c: CycleRow) => ({ id: c.id, name: c.name, status: c.status, audience: adminsOnly(c.config) ? "admins" : "everyone", opened_at: c.opened_at, closed_at: c.closed_at });
 
 /** Everything the Quality Lead sees: settings, lists, progress, and each person's score. */
 async function controlFor(cycle: CycleRow, r: Req) {
@@ -218,14 +220,17 @@ export async function GET(req: Request) {
       ready = false;
     }
     // The start the owner asked for (00:00 on 1 January 2027, Cairo): the first request after the time opens the evaluation.
-    if (ready && (!cycle || cycle.status === "Draft")) {
+    if (ready && (!cycle || cycle.status === "Draft" || (cycle.status === "Open" && adminsOnly(cycle.config)))) {
       try {
         if ((await startDueEvaluation()).started) cycle = await latestCycle();
       } catch (e: any) {
         console.error("evaluation automatic start failed:", e?.message ?? e);
       }
     }
-    const waiting = !cycle || cycle.status === "Draft" ? await autoStartSetting().catch(() => null) : null;
+    // While it is a trial for the administrators only, nobody else is told it exists (the managers see it, to run it).
+    const trial = Boolean(cycle && cycle.status === "Open" && adminsOnly(cycle.config));
+    if (cycle && !manages && !takesPart(cycle.config, u.roles)) cycle = null;
+    const waiting = !cycle || cycle.status === "Draft" || trial ? await autoStartSetting().catch(() => null) : null;
     const out: Record<string, unknown> = {
       me: { id: u.id, manages },
       cycle: cycle ? publicCycle(cycle) : null,
@@ -239,7 +244,7 @@ export async function GET(req: Request) {
     if (!cycle) return Response.json(out, noStore);
     const people = await loadPeople();
     const r: Req = { u, people, manages };
-    if (cycle.status !== "Draft") out.mine = await mineFor(cycle, r);
+    if (cycle.status !== "Draft" && takesPart(cycle.config, u.roles)) out.mine = await mineFor(cycle, r);
     if (manages && url.searchParams.get("view") === "control") out.control = await controlFor(cycle, r);
     if (manages && url.searchParams.get("view") === "responses") {
       const responses = await responsesFor(cycle);
@@ -290,6 +295,7 @@ export async function POST(req: Request) {
       const a: any = await stmt("SELECT * FROM evaluation_assignments WHERE id=?", String(x.assignment_id || "")).first();
       ensure(a && a.rater_id === u.id, "This evaluation is not yours to fill in.");
       const cycle = needCycle(await cycleById(String(a.cycle_id)), "Open");
+      if (!takesPart(cycle.config, u.roles)) throw new Refusal("The evaluation is open to the administrators only for now. You will be told when it opens to you.", 403);
       ensure(!a.submitted_at, "You already sent this one. Ask the Quality Lead to reopen it if it needs a change.");
       const people = await loadPeople();
       const shown = shownFor(a, u, people);
@@ -469,15 +475,30 @@ export async function POST(req: Request) {
 
     if (action === "cycle_open") {
       const cycle = needCycle(cycle0, "Draft");
+      ensure(x.audience === undefined || x.audience === "everyone" || x.audience === "admins", "Choose who it opens for.");
+      const trial = x.audience === "admins";
       const rows = await all("SELECT rater_id,COUNT(*) n FROM evaluation_assignments WHERE cycle_id=? GROUP BY rater_id", cycle.id);
       ensure(rows.length > 0, "Build the lists first: nobody has anyone to rate yet.");
+      // A trial is told to the administrators only; nobody else hears of it until it opens to everyone.
+      const config: EvaluationConfig = trial ? { ...cycle.config, audience: "admins" } : cycle.config;
+      const told = trial ? new Set((await loadPeople()).users.filter((p) => takesPart(config, p.roles)).map((p) => p.id)) : null;
+      const toTell = told ? rows.filter((r: any) => told.has(String(r.rater_id))) : rows;
       await db().batch([
-        stmt("UPDATE evaluation_cycles SET status='Open',opened_at=? WHERE id=?", t, cycle.id),
+        stmt("UPDATE evaluation_cycles SET status='Open',opened_at=?,config=? WHERE id=?", t, JSON.stringify(config), cycle.id),
         // Each rater hears once that it is open and how many people they have.
-        ...openNotices(cycle.id, rows as any[], t),
-        auditStmt(u, "Evaluation opened", cycle.id, { raters: rows.length }),
+        ...openNotices(cycle.id, toTell as any[], t),
+        auditStmt(u, trial ? "Evaluation opened to the administrators only" : "Evaluation opened", cycle.id, { raters: rows.length, told: toTell.length }),
       ]);
-      return Response.json({ ok: true, raters: rows.length });
+      return Response.json({ ok: true, raters: rows.length, told: toTell.length });
+    }
+
+    // The trial for the administrators only becomes the real thing: every other rater is told once.
+    if (action === "cycle_widen") {
+      const cycle = needCycle(cycle0, "Open");
+      ensure(adminsOnly(cycle.config), "This evaluation is already open to everyone.");
+      const wide = await widenStatements(cycle, u, t);
+      await db().batch(wide.statements);
+      return Response.json({ ok: true, raters: wide.raters });
     }
 
     if (action === "reopen") {

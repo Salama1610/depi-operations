@@ -7185,3 +7185,147 @@ test("While the staff evaluation is open every other page is hidden from everyon
   await setting("evaluation:focus", {});
   current = { id: "owner", email: "owner@example.com" };
 });
+
+test("The staff evaluation can open for the administrators only first, then to everyone: by a manager or by its time (31 Dec 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const evaluation = await route("evaluation");
+  const operations = await route("operations");
+  const as = (id) => {
+    current = { id, email: id.toLowerCase() + "@example.invalid" };
+  };
+  const get = async (id) => {
+    as(id);
+    const response = await evaluation.GET(new Request("https://test.local/api/evaluation"));
+    return { status: response.status, body: await response.json() };
+  };
+  const post = async (id, body) => {
+    as(id);
+    const response = await evaluation.POST(new Request("https://test.local/api/evaluation", { method: "POST", body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const focusFor = async (id) => {
+    as(id);
+    const response = await operations.GET(new Request("https://test.local/api/operations?lite=1"));
+    assert.equal(response.status, 200, id);
+    return (await response.json()).evaluationFocus;
+  };
+  const setting = (key, value) =>
+    dbExec(
+      "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      key, JSON.stringify(value), "Restricted", "owner", new Date().toISOString(),
+    );
+  const count = async (sql, ...args) => Number((await dbRow(sql, ...args)).n);
+  const hours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const clear = async () => {
+    for (const t of ["evaluation_answers", "evaluation_numbers", "evaluation_decisions", "evaluation_assignments", "evaluation_cycles"]) await dbExec("DELETE FROM " + t);
+    await dbExec("DELETE FROM notifications WHERE source LIKE 'evaluation-open:%'");
+  };
+  const told = (id) => count("SELECT count(*) n FROM notifications WHERE source LIKE ?", "evaluation-open:" + id + ":%");
+  const everyone = ["owner", "EVT-ql", "EVT-a", "EVT-kor1", "EVT-sup1", "EVT-cops"];
+  const say = { "everyone.reliable": { rating: 4, comment: "" } };
+
+  // The people of the earlier evaluation tests are still here (EVT-); an administrator joins them as a lead.
+  assert.ok(await dbRow("SELECT id FROM users WHERE id='EVT-ql'"), "this test follows the evaluation test");
+  await dbExec("INSERT OR IGNORE INTO users(id,email,name,roles,scopes,active) VALUES(?,?,?,?,?,1)", "EVT-adm", "evt-adm@example.invalid", "Eval EVT-adm", JSON.stringify(["Operations Systems / Admin"]), "[]");
+  await setting("evaluation:focus", {});
+  const draft = async (name) => {
+    await clear();
+    const made = (await post("EVT-ql", { action: "cycle_create", name })).body;
+    assert.ok(made.id);
+    await post("EVT-ql", { action: "build_lists" });
+    const raters = await count("SELECT count(DISTINCT rater_id) n FROM evaluation_assignments WHERE cycle_id=?", made.id);
+    const admins = (await dbRows("SELECT DISTINCT a.rater_id, u.roles FROM evaluation_assignments a JOIN users u ON u.id=a.rater_id WHERE a.cycle_id=?", made.id))
+      .filter((r) => /Operations Systems \/ Admin/.test(String(r.roles))).length;
+    return { id: made.id, raters, admins };
+  };
+
+  // ---- a manager opens it for the administrators only: only they are told, and nothing is hidden for anyone
+  await setting("evaluation:auto-start", { off: true });
+  const a = await draft("Trial, opened by hand");
+  assert.ok(a.admins >= 1 && a.raters > a.admins, "an administrator is a rater, and so are others");
+  assert.equal((await post("EVT-a", { action: "cycle_open", audience: "admins" })).status, 403, "a rater cannot open it");
+  assert.equal((await post("EVT-ql", { action: "cycle_open", audience: "everybody" })).status, 400);
+  const opened = await post("EVT-ql", { action: "cycle_open", audience: "admins" });
+  assert.equal(opened.status, 200);
+  assert.deepEqual([opened.body.raters, opened.body.told], [a.raters, a.admins]);
+  assert.equal(await told(a.id), a.admins, "only the administrators are told");
+  for (const who of everyone) assert.equal(await focusFor(who), false, who + ": a trial hides nothing");
+
+  // ---- nobody else sees it, or can answer it; the administrators and the managers do
+  const coach = await get("EVT-a");
+  assert.equal(coach.body.cycle, null, "a coach is not told it exists");
+  assert.deepEqual(coach.body.mine, []);
+  const quality = await get("EVT-ql");
+  assert.equal(quality.body.cycle.audience, "admins", "the Quality Lead sees it, to run it");
+  assert.deepEqual(quality.body.mine, [], "but is not asked to answer in the trial");
+  const admin = await get("EVT-adm");
+  assert.equal(admin.body.cycle.audience, "admins");
+  assert.ok(admin.body.mine.length > 0, "an administrator has their forms");
+  const form = (rater) => dbRow("SELECT id FROM evaluation_assignments WHERE cycle_id=? AND rater_id=? ORDER BY id LIMIT 1", a.id, rater);
+  const coachForm = await form("EVT-a");
+  assert.ok(coachForm, "the coach has someone to rate once it opens to them");
+  const early = await post("EVT-a", { action: "save", assignment_id: coachForm.id, answers: say });
+  assert.equal(early.status, 403);
+  assert.match(early.body.error, /administrators only/);
+  assert.equal((await post("EVT-a", { action: "submit", assignment_id: coachForm.id, answers: say })).status, 403);
+  assert.equal(await count("SELECT count(*) n FROM evaluation_answers WHERE assignment_id=?", coachForm.id), 0, "nothing a coach sent was kept");
+  assert.equal((await post("EVT-adm", { action: "save", assignment_id: (await form("EVT-adm")).id, answers: say })).status, 200, "an administrator can answer");
+
+  // ---- a manager opens it to everyone: the rest are told once, and the other pages are hidden as they were asked
+  assert.equal((await post("EVT-a", { action: "cycle_widen" })).status, 403);
+  const wide = await post("EVT-ql", { action: "cycle_widen" });
+  assert.equal(wide.status, 200);
+  assert.equal(wide.body.raters, a.raters);
+  assert.equal(await told(a.id), a.raters, "every rater is told once; the administrators are not told twice");
+  assert.equal((await get("EVT-a")).body.cycle.audience, "everyone");
+  for (const who of everyone) assert.equal(await focusFor(who), true, who + ": the other pages are hidden once it is open to everyone");
+  assert.equal((await post("EVT-a", { action: "save", assignment_id: coachForm.id, answers: say })).status, 200, "the coach can answer now");
+  const again = await post("EVT-ql", { action: "cycle_widen" });
+  assert.equal(again.status, 400);
+  assert.match(again.body.error, /already open to everyone/);
+  const log = (await dbRows("SELECT action FROM audit_events WHERE entity_id=?", a.id)).map((l) => l.action);
+  for (const action of ["Evaluation opened to the administrators only", "Evaluation opened to all staff"]) assert.ok(log.includes(action), action + " is logged");
+
+  // ---- its time opens a trial to everyone by itself, once, and uses the schedule up
+  const b = await draft("Trial, opened by its time");
+  await setting("evaluation:auto-start", { opens_at: hours(5) });
+  assert.equal((await post("EVT-ql", { action: "cycle_open", audience: "admins" })).status, 200);
+  const before = await get("EVT-a");
+  assert.equal(before.body.cycle, null);
+  assert.ok(before.body.starts && Date.parse(before.body.starts.at) > Date.now(), "a coach is told when it opens");
+  assert.equal(await focusFor("EVT-a"), false);
+  assert.equal(await told(b.id), b.admins);
+  await dbExec("UPDATE evaluation_cycles SET opened_at=? WHERE id=?", hours(-3), b.id);
+  await setting("evaluation:auto-start", { opens_at: hours(-1) });
+  assert.equal(await focusFor("EVT-a"), true, "the first load after the time opens it to everyone and hides the other pages");
+  const after = await get("EVT-a");
+  assert.equal(after.body.cycle.audience, "everyone");
+  assert.ok(after.body.mine.length > 0);
+  assert.equal(await told(b.id), b.raters);
+  assert.match(String((await dbRow("SELECT value FROM system_configuration WHERE key='evaluation:auto-start'")).value), new RegExp(b.id), "the schedule is marked as used");
+  assert.ok((await dbRows("SELECT actor,action FROM audit_events WHERE entity_id=?", b.id)).some((l) => l.action === "Evaluation opened to all staff" && l.actor === "system"), "logged as the system's");
+  const logged = (await dbRows("SELECT action FROM audit_events WHERE entity_id=? AND action='Evaluation opened to all staff'", b.id)).length;
+  await get("EVT-a");
+  await focusFor("EVT-sup1");
+  assert.equal((await dbRows("SELECT action FROM audit_events WHERE entity_id=? AND action='Evaluation opened to all staff'", b.id)).length, logged, "it is not repeated");
+
+  // ---- switched off, or opened after the time, a trial stays as its manager made it
+  const c = await draft("Trial, schedule switched off");
+  await setting("evaluation:auto-start", { opens_at: hours(-1), off: true });
+  await post("EVT-ql", { action: "cycle_open", audience: "admins" });
+  await dbExec("UPDATE evaluation_cycles SET opened_at=? WHERE id=?", hours(-3), c.id);
+  assert.equal((await get("EVT-a")).body.cycle, null);
+  assert.equal(await focusFor("EVT-a"), false);
+  const d = await draft("Trial, opened after the time");
+  await setting("evaluation:auto-start", { opens_at: hours(-1) });
+  await post("EVT-ql", { action: "cycle_open", audience: "admins" });
+  assert.equal((await get("EVT-a")).body.cycle, null, "a trial opened after the time is left alone");
+  assert.equal(await focusFor("EVT-a"), false);
+  assert.equal(await told(d.id), d.admins);
+
+  // ---- the test leaves nothing running
+  await clear();
+  await setting("evaluation:auto-start", { off: true });
+  await setting("evaluation:focus", {});
+  current = { id: "owner", email: "owner@example.com" };
+});

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandsFromTarget, bandsOf, checkAnswers, effectiveWeights, metricByKey, metricsFor, minExampleLength, planEvaluation, questions, questionsFor, resultLabel,
-  scorePerson, scoreValue, validBands, weightsFor,
+  adminsOnly, bandsFromTarget, bandsOf, checkAnswers, effectiveWeights, metricByKey, metricsFor, minExampleLength, planEvaluation, questions, questionsFor, resultLabel,
+  scorePerson, scoreValue, takesPart, validBands, weightsFor,
 } from "../lib/domain/evaluation.ts";
 import { computeNumbers } from "../lib/domain/evaluation-numbers.ts";
 import { autoStartFrom, autoStartValue, defaultAutoStart, focusOn, missingTable, startIsDue } from "../lib/domain/evaluation-start.ts";
@@ -456,4 +456,18 @@ test("the other pages are hidden while an evaluation is open, unless a manager s
   assert.equal(focusOn(JSON.stringify({ off: false })), true);
   assert.equal(focusOn({ off: true }), false);
   assert.equal(focusOn(JSON.stringify({ off: true })), false);
+});
+
+// ---------------------------------------------------------------- the trial for the administrators only
+test("a trial is open to the administrators only; anything else is open to everyone", () => {
+  const admin = ["Operations Systems / Admin"];
+  const staff = [["Coach"], ["Quality Lead"], ["Project Operations"], ["Operations Coordinator", "Coach"], []];
+  assert.equal(adminsOnly({ audience: "admins" }), true);
+  for (const config of [{}, null, undefined, { audience: "everyone" }, { audience: "" }]) {
+    assert.equal(adminsOnly(config), false);
+    for (const roles of [admin, ...staff]) assert.equal(takesPart(config, roles), true, "an ordinary cycle is for everyone");
+  }
+  assert.equal(takesPart({ audience: "admins" }, admin), true);
+  assert.equal(takesPart({ audience: "admins" }, ["Coach", "Operations Systems / Admin"]), true, "an administrator who is also a coach takes part");
+  for (const roles of staff) assert.equal(takesPart({ audience: "admins" }, roles), false, roles.join("+") + " waits for the real start");
 });
