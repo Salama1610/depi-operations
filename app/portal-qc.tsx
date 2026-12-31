@@ -10,8 +10,8 @@
 // The Quality Lead sees everyone's queue, moves a student to another member,
 // or shares the students waiting out again.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ExternalLink, MessageSquarePlus, RefreshCw, RotateCcw, Shuffle, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Check, ExternalLink, Focus, MessageSquarePlus, RefreshCw, RotateCcw, Shuffle, X } from "lucide-react";
 import { toast } from "sonner";
 import { useLocale, useT } from "@/lib/i18n/context";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -21,6 +21,11 @@ import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
 import { PortalFreshness } from "./data-freshness";
+// The private version (31 December 2026): the lane switch, the Lead desk strip and review mode.
+import { QualityLanes } from "./quality-lanes";
+import { PortalGigReview } from "./portal-gig-review";
+import { decideInput, reviewQueue, standingFor, type Standing } from "@/lib/domain/portal-gig-review";
+import { gigLaneStats, type LaneId, type LaneStats } from "@/lib/domain/quality-lanes";
 
 type Row = Record<string, any>;
 const pageSize = 25;
@@ -52,7 +57,7 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
       toast.error(t("Open the proof before you approve or reject the gig."));
       return;
     }
-    if (await send({ action: "decide", portal_gig_id: g.portal_gig_id, status, comment, proof_checked: proofOpened })) setEditing(status === "Pending");
+    if (await send(decideInput(g.portal_gig_id, status as "Approved" | "Rejected" | "Pending", comment, proofOpened))) setEditing(status === "Pending");
   };
   const addNote = async () => {
     if (note.trim().length < 3) {
@@ -181,7 +186,17 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
   );
 }
 
-export function PortalQc() {
+/** What the console hands the page (31 December 2026): its students' portal figures and the lane switch. */
+export type PortalQcConsole = {
+  /** The workspace's students, each with its portal figures (`portal`), to put those closest to graduation first. */
+  students?: Row[];
+  /** The lanes this person may open (lib/domain/quality-lanes laneTabs), the service-link lane's figures, and the console's navigation. */
+  lanes?: { tabs: LaneId[]; links?: LaneStats; open: (id: string, event?: MouseEvent) => void; standing?: boolean };
+};
+
+const modeKey = "depi-portal-qc-mode";
+
+export function PortalQc({ students: workspaceStudents = [], lanes }: PortalQcConsole = {}) {
   const t = useT();
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
@@ -192,6 +207,14 @@ export function PortalQc() {
   const [reviewer, setReviewer] = useState("All");
   const [provider, setProvider] = useState("All");
   const [limit, setLimit] = useState(pageSize);
+  // Review mode, one gig at a time, unless the person chose the list last time on this browser.
+  const [mode, setMode] = useState<"review" | "list">(() => (typeof window !== "undefined" && window.localStorage?.getItem(modeKey) === "list" ? "list" : "review"));
+  const pickMode = (m: "review" | "list") => {
+    setMode(m);
+    try {
+      window.localStorage.setItem(modeKey, m);
+    } catch {}
+  };
 
   // A decision shows on its card at once and the queue reloads behind it. A
   // reload that began before a later decision was saved would bring that card
@@ -294,7 +317,7 @@ export function PortalQc() {
     }
   }
 
-  const reviews: Row[] = data?.reviews || [];
+  const reviews: Row[] = useMemo(() => data?.reviews || [], [data?.reviews]);
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return reviews.filter(
@@ -312,6 +335,23 @@ export function PortalQc() {
     return [...m.entries()];
   }, [filtered]);
   useEffect(() => setLimit(pageSize), [q, status, reviewer, provider]);
+  // Review mode's queue: the same search, provider and reviewer filters, the
+  // gigs this person decides, the students closest to graduation first.
+  const standings = useMemo(() => new Map<string, Standing>(workspaceStudents.map((s) => [String(s.id), s.portal || null])), [workspaceStudents]);
+  const standingOf = (r: Row) => standingFor(r, r.student_id ? standings.get(String(r.student_id)) : undefined);
+  const queue = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const narrowed = reviews.filter(
+      (r) =>
+        (reviewer === "All" || r.reviewer === reviewer) &&
+        (provider === "All" || r.provider === provider) &&
+        (!needle || [r.student_name, r.title, r.group_id, r.portal_student_id, r.url].some((v) => String(v || "").toLowerCase().includes(needle))),
+    );
+    return reviewQueue(narrowed as any[], { me: data?.me, lead: Boolean(data?.lead) }, standingOf) as Row[];
+    // standingOf reads only standings, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviews, q, reviewer, provider, data?.me, data?.lead, standings]);
+  const gigLane = useMemo(() => gigLaneStats(reviews, data?.reviewers || []), [reviews, data?.reviewers]);
 
   if (error) return <section className="panel"><p role="alert">{t(error)}</p><button className="small-btn" onClick={load}>{t("Try again")}</button></section>;
   if (!data) return <div className="dash-loading">{t("Loading…")}</div>;
@@ -320,6 +360,17 @@ export function PortalQc() {
 
   return (
     <div className="fr pqc">
+      {lanes && (
+        <QualityLanes
+          current="portal-qc"
+          lanes={lanes.tabs}
+          stats={{ quality: lanes.links, "portal-qc": gigLane }}
+          lead={Boolean(data.lead)}
+          open={lanes.open}
+          gapHref={data.lead ? "#pqc-gap" : undefined}
+          standing={lanes.standing}
+        />
+      )}
       <div className="fr-head">
         <div>
           <h2>{t("Portal gigs QC")}</h2>
@@ -343,6 +394,9 @@ export function PortalQc() {
               <Shuffle size={14} /> {t("Share students out again")}
             </button>
           )}
+          <button type="button" className="small-btn" onClick={() => pickMode(mode === "review" ? "list" : "review")}>
+            <Focus size={14} /> {mode === "review" ? t("Back to the list") : t("Review one at a time")}
+          </button>
           <button type="button" className="small-btn" onClick={load} disabled={loading}>
             <RefreshCw size={14} className={loading ? "spin" : ""} /> {t("Refresh")}
           </button>
@@ -366,14 +420,18 @@ export function PortalQc() {
           ))}
         </div>
       )}
-      {data.lead && <PortalGap open />}
+      {data.lead && (
+        <div id="pqc-gap">
+          <PortalGap open />
+        </div>
+      )}
 
       <div className="fr-filters">
         <label className="fr-date fr-search-field">
           {t("Search student, gig, group or link")}
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <SearchableSelect
+        {mode === "list" && <SearchableSelect
           label={t("Review")}
           value={status}
           onChange={setStatus}
@@ -384,7 +442,7 @@ export function PortalQc() {
             ...(data.lead ? [{ value: "Settled", label: t("Decided on the portal before our QC") }] : []),
             { value: "All", label: t("All") },
           ]}
-        />
+        />}
         {providers.length > 1 && (
           <SearchableSelect label={t("Provider")} value={provider} onChange={setProvider} options={[{ value: "All", label: t("All providers") }, ...providers.map((v) => ({ value: v, label: v }))]} />
         )}
@@ -398,7 +456,9 @@ export function PortalQc() {
         )}
       </div>
 
-      {!students.length ? (
+      {mode === "review" ? (
+        <PortalGigReview queue={queue} busy={busy} send={send} standingOf={standingOf} />
+      ) : !students.length ? (
         <section className="panel"><p className="footnote">{status === "Pending" ? t("Nothing waiting for your review.") : t("No gig matches these filters.")}</p></section>
       ) : (
         <>

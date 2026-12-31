@@ -38,6 +38,9 @@ import { FeedbackAlertCard, FeedbackScore, FeedbackView } from "./feedback-view"
 import { CoachProgress } from "./coach-progress";
 import { CoachGigs, CoachGigsNotice } from "./coach-gigs";
 import { QualityTabs } from "./quality-tabs";
+// The review lanes and the Lead desk strip (31 December 2026, the private version).
+import { QualityLanes } from "./quality-lanes";
+import { laneTabs, seesCoachStanding, serviceLaneStats } from "@/lib/domain/quality-lanes";
 import { oldProofsToAct, qualityTabs } from "@/lib/domain/quality-view";
 import { AccountsSheetUpload } from "./accounts-sheet";
 import { PortalCoaches } from "./portal-coaches";
@@ -3676,7 +3679,7 @@ See you there!`,
   } else if (module === "portal-qc") {
     content = (
       <Suspense fallback={<div className="dash-loading">{t("Loading…")}</div>}>
-        <PortalQc />
+        <PortalQc students={students} lanes={{ tabs: laneTabs(allowedModules), links: serviceLaneStats(null, serviceSubmissionStatus), open: goTo, standing: seesCoachStanding(user.roles, allowedModules) }} />
       </Suspense>
     );
   } else if (module === "coaches") {
@@ -5316,6 +5319,14 @@ See you there!`,
     // still in one of the three.
     content = (
       <>
+        <QualityLanes
+          current="quality"
+          lanes={laneTabs(allowedModules)}
+          stats={{ quality: serviceLaneStats(serviceListsReady ? serviceLinks : null, serviceSubmissionStatus, isQualityLead ? qualityReviewers : []) }}
+          lead={isQualityLead}
+          open={goTo}
+          standing={seesCoachStanding(user.roles, allowedModules)}
+        />
         <QualityTabs
           plan={qualityTabs({ seesQueue: canSeeServiceQueue, decides: canDecideServiceLinks })}
           labels={{ review: t("To review"), status: t("Students' status"), older: t("Older proofs") }}
