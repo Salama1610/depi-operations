@@ -3913,6 +3913,9 @@ export const ar: Record<string, string> = {
   "Actions and share": "الإجراءات ونسبتها",
   "Events and share": "الأحداث ونسبتها",
   // Staff evaluation (31 December 2026)
+  "Download the responses": "تنزيل الإجابات",
+  "Evaluation responses exported": "تصدير إجابات التقييم",
+  "Anything to add about this person (overall)": "هل تود إضافة شيء عن هذا الشخص (عام)",
   "People": "الأشخاص",
   "Evaluation answers read": "قراءة إجابات التقييم",
   "Evaluation bands set": "ضبط نطاقات درجات التقييم",

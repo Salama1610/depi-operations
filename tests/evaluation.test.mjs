@@ -358,3 +358,45 @@ test("the Management & ERP coaches' numbers come from the workbook's sessions an
   });
   assert.deepEqual(numbers.get("U-ERP").map((n) => [n.key, n.value]), [["sessions_held", 83.3], ["attendance", 33.3]]);
 });
+
+// --------------------------------------------------------- the two readings the 31 December audit corrected
+test("a coach who was replaced and whose account is now closed is still evaluated, but cannot rate", () => {
+  const withClosed = planEvaluation(
+    [...users, u("X2", ["Coach"], { active: 0 })],
+    groups,
+    [...assignments, { group_id: "g1", user_id: "X2", coach_type: "Outcome Coach", status: "Removed" }],
+    { projectManagers: ["pm"] },
+  );
+  const x2 = withClosed.ratees.find((r) => r.id === "X2");
+  assert.ok(x2 && x2.class === "coach" && x2.kind === "Outcome" && x2.groups.join() === "g1", "evaluated like any replaced coach");
+  const raterIds = new Set(withClosed.pairs.map((p) => p.rater_id));
+  assert.ok(!raterIds.has("X2"), "a closed account is never asked to rate");
+  assert.deepEqual(withClosed.pairs.filter((p) => p.ratee_id === "X2" && p.relation === "manager").map((p) => p.rater_id), ["cops"]);
+  assert.ok(withClosed.pairs.some((p) => p.ratee_id === "X2" && p.relation === "worked_with" && p.rater_id === "kor1"), "the coordinator of their group rates them");
+  // A closed account with no group of its own is still left out, and so is a closed lead or supervisor.
+  const others = planEvaluation([...users, u("oldpo", ["Project Operations"], { active: 0 }), u("oldsup", ["Team Supervisor"], { active: 0 })], groups, assignments, { projectManagers: ["pm"] });
+  assert.ok(!others.ratees.some((r) => ["gone", "oldpo", "oldsup"].includes(r.id)));
+});
+
+test("coordinators in the same team are those with the same Team field; the shared supervisor is the fallback", () => {
+  const team = (id, name) => u(id, ["Operations Coordinator"], { team: name });
+  const teamUsers = [
+    u("po", ["Project Operations"]), u("cops", ["Coach Operations"]), u("ql", ["Quality Lead"]), u("pm", ["Higher Board"]),
+    u("s1", ["Team Supervisor"]), u("s2", ["Team Supervisor"]),
+    team("k1", "Target Team"), team("k2", "Target Team"), team("k3", "Service Team"), team("k4", "Target Team"), u("k5", ["Operations Coordinator"]), u("k6", ["Operations Coordinator"]),
+    u("c1", ["Coach"]),
+  ];
+  const teamGroups = [
+    { id: "t1", track: "T", coach: "c1", coordinator: "k1", supervisor: "s1" },
+    { id: "t2", track: "T", coach: "c1", coordinator: "k2", supervisor: "s2" }, // another supervisor, same team as k1
+    { id: "t3", track: "T", coach: "c1", coordinator: "k3", supervisor: "s1" }, // the same supervisor, another team
+    { id: "t4", track: "T", coach: "c1", coordinator: "k4", supervisor: "s2" },
+    { id: "t5", track: "T", coach: "c1", coordinator: "k5", supervisor: "s1" }, // no team set: placed by supervisor
+    { id: "t6", track: "T", coach: "c1", coordinator: "k6", supervisor: "s1" },
+  ];
+  const pl = planEvaluation(teamUsers, teamGroups, [], { projectManagers: ["pm"] });
+  const peers = (id) => pl.pairs.filter((p) => p.ratee_id === id && p.relation === "team").map((p) => p.rater_id).sort();
+  assert.deepEqual(peers("k1"), ["k2", "k4"], "the Target Team, whoever supervises them; not k3 (Service Team) though they share a supervisor");
+  assert.deepEqual(peers("k3"), [], "alone in the Service Team");
+  assert.deepEqual(peers("k5"), ["k1", "k3", "k6"], "no team set: the coordinators who share a supervisor");
+});

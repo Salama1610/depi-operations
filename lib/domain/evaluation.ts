@@ -153,8 +153,9 @@ const isActive = (u: PlanUser) => u.active === undefined || u.active === null ||
  *    (worked with them); the other coaches of the same track (team). Backup
  *    coaches are left out; coaches replaced during the round stay in, because
  *    the lists read every assignment, whatever its status.
- *  - Coordinators: their supervisor; the coaches of their groups; coordinators
- *    who share a supervisor with them.
+ *  - Coordinators: their supervisor; the coaches of their groups; the
+ *    coordinators of the same team (the Team field; those who share a supervisor
+ *    where none is set).
  *  - Supervisors: Project Operations; the coaches of their groups (worked with
  *    them); their coordinators (team).
  *  - Quality members: the Quality Lead (manager) and the other Quality members
@@ -211,20 +212,28 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
 
   const ratees: Ratee[] = [];
   const skipped: { id: string; why: string }[] = [];
-  for (const u of [...byId.values()].filter(isActive).sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
+  const coachRatee = (u: PlanUser, own: string[]): Ratee => {
+    const kind = mostCommon([...coachGroups.get(u.id)!.values()], ["Outcome", "Support", "Management & ERP"]);
+    const track = options.coachTeam === "kind" ? kind : mostCommon(own.map((g) => String(group.get(g)?.track ?? "")), []);
+    return { id: u.id, class: "coach", kind, groups: own, team: track };
+  };
+  for (const u of [...byId.values()].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
     const held = u.roles ?? [];
     const own = [...(coachGroups.get(u.id)?.keys() ?? [])].sort();
+    // A coach who was replaced during the round and whose account has since been closed is still evaluated (the
+    // brief: include coaches who were replaced); they cannot rate anyone, and nobody else with a closed account is in the lists.
+    if (!isActive(u)) {
+      if (own.length) ratees.push(coachRatee(u, own));
+      continue;
+    }
     if (leadRoles.some((r) => held.includes(r))) ratees.push({ id: u.id, class: "lead", kind: null, groups: [], team: null });
     else if (held.includes("Team Supervisor")) {
       if (supervised.has(u.id)) ratees.push({ id: u.id, class: "supervisor", kind: null, groups: supervised.get(u.id)!.slice().sort(), team: null });
       else skipped.push({ id: u.id, why: "A supervisor with no group." });
     } else if (held.includes("Quality Member")) ratees.push({ id: u.id, class: "quality", kind: null, groups: [], team: null });
     else if (coordinated.has(u.id)) ratees.push({ id: u.id, class: "coordinator", kind: null, groups: coordinated.get(u.id)!.slice().sort(), team: null });
-    else if (own.length) {
-      const kind = mostCommon([...coachGroups.get(u.id)!.values()], ["Outcome", "Support", "Management & ERP"]);
-      const track = options.coachTeam === "kind" ? kind : mostCommon(own.map((g) => String(group.get(g)?.track ?? "")), []);
-      ratees.push({ id: u.id, class: "coach", kind, groups: own, team: track });
-    } else if (held.includes("Coach")) skipped.push({ id: u.id, why: "A coach with no group of their own (a backup only, or none)." });
+    else if (own.length) ratees.push(coachRatee(u, own));
+    else if (held.includes("Coach")) skipped.push({ id: u.id, why: "A coach with no group of their own (a backup only, or none)." });
     else if (held.includes("Operations Coordinator")) skipped.push({ id: u.id, why: "A coordinator with no group." });
   }
 
@@ -240,6 +249,7 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
   };
   const coachesOf = (groupIds: string[]) => groupIds.flatMap((g) => [...(groupCoaches.get(g) ?? [])]);
 
+  const teamOf = (id: string) => String(byId.get(id)?.team ?? "").trim();
   const supervisorsOf = (r: Ratee) => new Set(r.groups.map((g) => String(group.get(g)?.supervisor ?? "")).filter(Boolean));
   for (const r of ratees) {
     if (r.class === "coach") {
@@ -250,7 +260,12 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
       supervisorsOf(r).forEach((id) => pair(r, id, "manager"));
       coachesOf(r.groups).forEach((id) => pair(r, id, "worked_with"));
       const mine = supervisorsOf(r);
-      classOf("coordinator").filter((c) => [...supervisorsOf(c)].some((s) => mine.has(s))).forEach((c) => pair(r, c.id, "team"));
+      const team = teamOf(r.id);
+      // "Coordinators in the same team": those with the same Team field (Service Team, Target Team). A coordinator with
+      // no team set is placed with the coordinators who share a supervisor with them.
+      classOf("coordinator")
+        .filter((c) => (team ? teamOf(c.id) === team : [...supervisorsOf(c)].some((s) => mine.has(s))))
+        .forEach((c) => pair(r, c.id, "team"));
     } else if (r.class === "supervisor") {
       holders("Project Operations").forEach((id) => pair(r, id, "manager"));
       coachesOf(r.groups).forEach((id) => pair(r, id, "worked_with"));

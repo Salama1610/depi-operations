@@ -12,6 +12,7 @@ import {
   metrics,
   questions,
   questionsFor,
+  relationLabel,
   relations,
   serviceSupervisorOf,
   targetOf,
@@ -163,6 +164,42 @@ async function detailFor(cycle: CycleRow, rateeId: string) {
   }));
 }
 
+/**
+ * Every sent evaluation of the cycle, one row per answered question (and one for the overall comment), for the Quality
+ * Lead to take to the Google Sheet. Drafts are never in it. Read by managers only, and the read is logged (how many rows,
+ * never what they say).
+ */
+async function responsesFor(cycle: CycleRow) {
+  const rows = await all(
+    `SELECT a.id,a.relation,a.ratee_class,a.overall_comment,a.submitted_at,r.name rater_name,e.name ratee_name
+     FROM evaluation_assignments a JOIN users r ON r.id=a.rater_id JOIN users e ON e.id=a.ratee_id
+     WHERE a.cycle_id=? AND a.submitted_at IS NOT NULL ORDER BY e.name,a.relation,r.name`,
+    cycle.id,
+  );
+  const answers = await all(
+    `SELECT x.assignment_id,x.question_key,x.rating,x.comment FROM evaluation_answers x JOIN evaluation_assignments a ON a.id=x.assignment_id
+     WHERE a.cycle_id=? AND a.submitted_at IS NOT NULL`,
+    cycle.id,
+  );
+  const order = new Map(questions.map((q, i) => [q.key, i] as const));
+  const text = new Map(questions.map((q) => [q.key, q.text] as const));
+  const out: { cycle: string; sent_at: string; rater: string; ratee: string; kind_of_work: string; relation: string; question: string; rating: number | null; comment: string }[] = [];
+  for (const a of rows as any[]) {
+    const base = {
+      cycle: cycle.name,
+      sent_at: a.submitted_at ? String(a.submitted_at) : "",
+      rater: String(a.rater_name),
+      ratee: String(a.ratee_name),
+      kind_of_work: classLabel[a.ratee_class as EvalClass] ?? String(a.ratee_class),
+      relation: relationLabel[a.relation as Relation] ?? String(a.relation),
+    };
+    const mine = (answers as any[]).filter((x) => x.assignment_id === a.id).sort((x, y) => (order.get(String(x.question_key)) ?? 99) - (order.get(String(y.question_key)) ?? 99));
+    for (const x of mine) out.push({ ...base, question: text.get(String(x.question_key)) ?? String(x.question_key), rating: x.rating === null ? null : Number(x.rating), comment: x.comment ?? "" });
+    if (a.overall_comment) out.push({ ...base, question: "Anything to add about this person (overall)", rating: null, comment: String(a.overall_comment) });
+  }
+  return out;
+}
+
 export async function GET(req: Request) {
   try {
     const u = await actor();
@@ -177,6 +214,11 @@ export async function GET(req: Request) {
     const r: Req = { u, people, manages };
     if (cycle.status !== "Draft") out.mine = await mineFor(cycle, r);
     if (manages && url.searchParams.get("view") === "control") out.control = await controlFor(cycle, r);
+    if (manages && url.searchParams.get("view") === "responses") {
+      const responses = await responsesFor(cycle);
+      await db().batch([auditStmt(u, "Evaluation responses exported", cycle.id, { rows: responses.length })]);
+      out.responses = responses;
+    }
     if (manages && url.searchParams.get("person")) {
       const person = clean(url.searchParams.get("person"), 80);
       await db().batch([auditStmt(u, "Evaluation answers read", cycle.id, { ratee: person })]);

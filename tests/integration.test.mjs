@@ -6925,6 +6925,38 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   assert.ok((await dbRow("SELECT id FROM audit_events WHERE action='Evaluation answers read' AND entity_id=?", created.id)), "the read is logged");
   assert.equal((await get("EVT-kor1", "?person=EVT-kor1")).body.detail ?? null, null, "a person cannot read what was written about them");
   assert.ok(!JSON.stringify((await get("EVT-kor1")).body).includes("Missed the 4 Dec"));
+  // ---- each person sees only their own views (31 December 2026, the owner)
+  // What every signed-in member of staff is sent: their own list of forms, and nothing about anyone's answers or any score.
+  for (const id of ["EVT-a", "EVT-b", "EVT-x", "EVT-kor1", "EVT-kor2", "EVT-sup1", "EVT-sup2", "EVT-qm1", "EVT-cops", "EVT-po", "EVT-pm"]) {
+    const body = (await get(id)).body;
+    assert.deepEqual(Object.keys(body).sort(), ["control", "cycle", "me", "mine"], id + " is sent no detail part");
+    assert.equal(body.control, null, id + " has no control view");
+    for (const row of body.mine) assert.ok(control.assignments.some((a) => a.id === row.id && a.rater_id === id), id + " is shown only forms that are theirs");
+    assert.equal(body.mine.length, control.assignments.filter((a) => a.rater_id === id).length, id + " is shown every form that is theirs");
+    const text = JSON.stringify(body);
+    // The supervisor's own answers come back to the supervisor and to nobody else.
+    if (id !== "EVT-sup1") assert.ok(!/Missed the 4 Dec|Solid round|Draft thoughts/.test(text), id + " reads nothing another rater wrote");
+    assert.ok(!/"score"|"results"|"people"|"mean"|Excellent|Below standard|Needs improvement/.test(text), id + " is told no score, not even their own");
+  }
+  assert.equal((await get("EVT-sup1")).body.mine.find((m) => m.ratee_id === "EVT-kor1").overall_comment, "Solid round.", "a rater reads their own words back");
+  // Nobody sends, saves or reopens a form that is not theirs.
+  for (const [id, form] of [["EVT-b", aboutKor1ByA.id], ["EVT-kor2", aboutKor1ByA.id], ["EVT-a", aboutKor1.id], ["EVT-sup2", aboutKor1.id], ["EVT-kor1", aboutKor1.id]]) {
+    await refused(id, { action: "submit", assignment_id: form, answers: {} }, /not yours/);
+    await refused(id, { action: "save", assignment_id: form, answers: {} }, /not yours/);
+    await refused(id, { action: "reopen", assignment_id: form }, /Quality Lead/);
+  }
+  // Someone who was never asked to rate anyone is shown an empty list, not a refusal and not anyone else's.
+  assert.deepEqual((await get("EVT-z")).body.mine, []);
+  // The responses for the Google Sheet: the Quality Lead only, sent evaluations only, and the log says how many rows, not what they say.
+  const sheet = (await get("EVT-ql", "?view=responses")).body.responses;
+  const given = sheet.find((r) => r.rater === "Eval EVT-sup1" && r.ratee === "Eval EVT-kor1" && r.rating === 2);
+  assert.ok(given && /Missed the 4 Dec/.test(given.comment) && given.relation === "Manager" && given.kind_of_work === "Coordinator", "the sent rating and its comment are in");
+  assert.ok(sheet.some((r) => r.rating === null && r.comment === "Solid round."), "the overall comment is a row of its own");
+  assert.equal(sheet.filter((r) => r.rater === "Eval EVT-sup1" && r.ratee === "Eval EVT-kor1" && r.rating !== null).length, 11, "one row per question");
+  assert.ok(!sheet.some((r) => /Draft thoughts/.test(JSON.stringify(r))), "a draft is never exported");
+  for (const id of ["EVT-a", "EVT-sup1", "EVT-kor1", "EVT-cops", "EVT-po", "EVT-pm", "EVT-qm1"]) assert.equal((await get(id, "?view=responses")).body.responses ?? null, null, id + " cannot export the responses");
+  const exported = JSON.stringify(await dbRows("SELECT value FROM audit_events WHERE action='Evaluation responses exported'"));
+  assert.ok(exported.includes("rows") && !/Missed the 4 Dec|Solid round/.test(exported), "the log holds a count, not the words");
   // Reopening lets the rater change it, once.
   await refused("EVT-ql", { action: "remove_rater", assignment_id: aboutKor1.id }, /already sent/);
   const extra = control.assignments.find((a) => a.ratee_id === "EVT-a" && a.rater_id === "EVT-c");

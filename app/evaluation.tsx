@@ -749,6 +749,38 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
     }
   }
 
+  // The responses of every sent evaluation, in the columns of the Google Sheet the Quality Lead keeps them in.
+  async function downloadResponses() {
+    setBusy(true);
+    try {
+      const v = await call(undefined, "?view=responses");
+      const file = toWorkbook([
+        {
+          name: "Responses",
+          rows: (v.responses as Row[]).map((r) => ({
+            Cycle: r.cycle,
+            "Sent at": r.sent_at,
+            Rater: r.rater,
+            Person: r.ratee,
+            "Kind of work": r.kind_of_work,
+            "How they know them": r.relation,
+            Question: r.question,
+            Rating: r.rating ?? "",
+            Comment: r.comment,
+          })),
+        },
+      ]);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([file as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = `staff-evaluation-responses-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+    } catch (e) {
+      toast.error(t(failureText(e)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function download() {
     if (!c) return;
     const file = toWorkbook([
@@ -823,6 +855,9 @@ function Control({ cycle, reload }: { cycle: Row | null; reload: () => void }) {
           )}
           <button type="button" className="small-btn" onClick={download}>
             <Download size={14} /> {t("Download the results")}
+          </button>
+          <button type="button" className="small-btn" disabled={busy} onClick={downloadResponses}>
+            <Download size={14} /> {t("Download the responses")}
           </button>
         </div>
         {cycle.status === "Draft" && <small className="footnote">{t("Draft: raters see nothing until you open it. Name the Project Manager, set the bands and build the lists first.")}</small>}
