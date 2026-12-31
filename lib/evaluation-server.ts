@@ -21,7 +21,7 @@ import {
   relations,
 } from "@/lib/domain/evaluation";
 import { computeNumbers, erpRows, type Standing } from "@/lib/domain/evaluation-numbers";
-import { autoStartFrom, autoStartKey, autoStartValue, missingTable, startIsDue, type AutoStart } from "@/lib/domain/evaluation-start";
+import { autoStartFrom, autoStartKey, autoStartValue, focusKey, focusOn, missingTable, startIsDue, type AutoStart } from "@/lib/domain/evaluation-start";
 
 export type CycleRow = {
   id: string;
@@ -284,12 +284,47 @@ export const openNotices = (cycleId: string, rows: { rater_id: unknown; n: unkno
     ),
   );
 
-/** The schedule written back: switched off or on by a manager, or marked as used by the cycle it started. */
-export const saveAutoStart = (setting: AutoStart, patch: { off?: boolean; done?: string }, by: string, t: string) =>
+/** One setting of the evaluation written to system_configuration (a new row, or the old one replaced). */
+export const saveSetting = (key: string, value: unknown, by: string, t: string) =>
   stmt(
     "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,classification=excluded.classification,updated_by=excluded.updated_by,updated_at=excluded.updated_at",
-    autoStartKey, JSON.stringify(autoStartValue(setting, patch)), "Restricted", by, t,
+    key, JSON.stringify(value), "Restricted", by, t,
   );
+
+/** The schedule written back: switched off or on by a manager, or marked as used by the cycle it started. */
+export const saveAutoStart = (setting: AutoStart, patch: { off?: boolean; done?: string }, by: string, t: string) => saveSetting(autoStartKey, autoStartValue(setting, patch), by, t);
+
+/** Whether the hiding of the operations is switched on (it is, unless a manager switched it off). */
+export async function focusSetting(): Promise<boolean> {
+  const row = (await all("SELECT value FROM system_configuration WHERE key=?", focusKey))[0];
+  return focusOn(row?.value);
+}
+
+/**
+ * Whether the operations are hidden from everyone right now: an evaluation is open and the hiding has not been switched
+ * off. It is read for every load of the workspace, so it is one small query; and when the evaluation's time has come and
+ * nothing has started it yet, it starts it, so the hiding and the opening happen together. It never throws: if the
+ * evaluation's tables are not created yet, nothing is hidden.
+ */
+export async function evaluationFocus(nowMs = Date.now()): Promise<boolean> {
+  try {
+    const row: any = (
+      await all(
+        `SELECT (SELECT status FROM evaluation_cycles ORDER BY created_at DESC LIMIT 1) status,
+                (SELECT value FROM system_configuration WHERE key=?) auto,
+                (SELECT value FROM system_configuration WHERE key=?) focus`,
+        autoStartKey,
+        focusKey,
+      )
+    )[0];
+    let status: string | null = row?.status ?? null;
+    if ((!status || status === "Draft") && startIsDue(autoStartFrom(row?.auto), nowMs) && (await startDueEvaluation(nowMs)).started) status = "Open";
+    return status === "Open" && focusOn(row?.focus);
+  } catch (e: any) {
+    if (!missingTable(e)) console.error("evaluation focus check failed:", e?.message ?? e);
+    return false;
+  }
+}
 
 /**
  * Starts the evaluation if its time has come and nothing has started it yet: builds the lists from the group

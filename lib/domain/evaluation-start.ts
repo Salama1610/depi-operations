@@ -66,5 +66,14 @@ export function autoStartValue(s: AutoStart, patch: { off?: boolean; done?: stri
   return { opens_at: s.opensAtIso, name: s.name, off, ...(done ? { done } : {}) };
 }
 
+export const focusKey = "evaluation:focus";
+
+/**
+ * Whether the operations are hidden while an evaluation is open (the owner, 31 December 2026: "at 00:00 hide all operations
+ * from all users and start the feedbacks"). On unless the Quality Lead or an administrator switched it off; the setting
+ * holds { off?: boolean }. It only ever applies while a cycle is Open, so a closed or missing evaluation never hides anything.
+ */
+export const focusOn = (raw: unknown) => parse(raw).off !== true;
+
 /** Whether an error is the database saying a table does not exist (the evaluation's tables are not created yet). */
 export const missingTable = (e: unknown) => /no such table|does not exist|42P01|undefined_table|could not find the table/i.test(String((e as any)?.message ?? e ?? "") + " " + String((e as any)?.code ?? ""));

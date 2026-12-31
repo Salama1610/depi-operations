@@ -99,6 +99,36 @@ function AutoStart({ starts, notReady, act, busy }: { starts: Row | null; notRea
   );
 }
 
+/** Every other page is hidden from everyone while the evaluation is open; the Quality Lead and the administrators can switch that. */
+function FocusSwitch({ focus, act, busy }: { focus: Row | null; act: (b: Row) => Promise<boolean>; busy: boolean }) {
+  const t = useT();
+  if (!focus) return null;
+  // The pages everyone sees depend on this, so the page is loaded again once it is saved.
+  const go = async (on: boolean) => {
+    if (await act({ action: "focus", on })) window.location.reload();
+  };
+  return (
+    <section className="fr-panel ev-view">
+      <p className="footnote">
+        {focus.on
+          ? t("While the evaluation is open, every other page is hidden from everyone, so people see only this one. Closing the evaluation brings them back.")
+          : t("The other pages stay visible while the evaluation is open.")}
+      </p>
+      <div className="ev-actions">
+        {focus.on ? (
+          <button type="button" className="small-btn" disabled={busy} onClick={() => { if (window.confirm(t("Show the other pages to everyone again?"))) go(false); }}>
+            {t("Show the other pages again")}
+          </button>
+        ) : (
+          <button type="button" className="small-btn" disabled={busy} onClick={() => { if (window.confirm(t("Hide every other page from everyone while the evaluation is open?"))) go(true); }}>
+            {t("Hide the other pages while the evaluation is open")}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Bar({ done, total, text }: { done: number; total: number; text: string }) {
   const t = useT();
   const pct = total ? Math.round((100 * done) / total) : 0;
@@ -465,7 +495,8 @@ function Results({ c, act, busy }: { c: Row; act: (b: Row) => Promise<boolean>; 
                     <button type="button" className="text-link" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button>
                     <small className="footnote"> {t(kindLabel(p.class))}{p.kind ? ` · ${p.kind}` : ""}</small>
                   </td>
-                  <td className="num"><strong><Num>{p.score.score ?? "—"}</Num></strong></td>
+                  {/* Until the manager has rated, the only number is the system's own: it stays in the System column, not here as a score. */}
+                  <td className="num"><strong><Num>{p.score.status === "waiting" ? "—" : p.score.score ?? "—"}</Num></strong></td>
                   <td>{p.score.label && p.score.status !== "waiting" ? t(p.score.label) : "—"}</td>
                   <td><span className={"cue " + cueOf[p.score.status]}>{t(statusLabel[p.score.status])}</span></td>
                   <td className="num ev-opt"><Num>{p.score.system.score ?? "—"}</Num></td>
@@ -756,7 +787,7 @@ function How() {
   );
 }
 
-function Control({ cycle, starts, notReady, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; reload: () => void }) {
+function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; focus: Row | null; reload: () => void }) {
   const t = useT();
   const [c, setC] = useState<Row | null>(null);
   const [error, setError] = useState("");
@@ -830,7 +861,7 @@ function Control({ cycle, starts, notReady, reload }: { cycle: Row | null; start
         rows: (c.people as Row[]).map((p) => ({
           Person: p.name,
           "Kind of work": p.class,
-          Score: p.score.score,
+          Score: p.score.status === "waiting" ? null : p.score.score,
           Result: p.score.label,
           Status: statusLabel[p.score.status],
           "System score": p.score.system.score,
@@ -859,6 +890,7 @@ function Control({ cycle, starts, notReady, reload }: { cycle: Row | null; start
     return (
       <div className="ev-control">
       <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />
+      <FocusSwitch focus={focus} act={act} busy={busy} />
       <section className="fr-panel ev-view">
         <h3>{t("Start the staff evaluation")}</h3>
         <p className="footnote">{t("You run the evaluation: build the lists, open it for the raters, follow who has answered, and close it to freeze the results.")}</p>
@@ -882,6 +914,7 @@ function Control({ cycle, starts, notReady, reload }: { cycle: Row | null; start
   return (
     <div className="ev-control">
       {cycle.status === "Draft" && <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />}
+      {cycle.status !== "Closed" && <FocusSwitch focus={focus} act={act} busy={busy} />}
       <section className="fr-panel">
         <header>
           <h3>{cycle.name}</h3>
@@ -972,7 +1005,7 @@ export function Evaluation() {
           </button>
         </div>
       )}
-      {tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} reload={load} />}
+      {tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} focus={data.focus ?? null} reload={load} />}
     </div>
   );
 }

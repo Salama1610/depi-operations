@@ -938,8 +938,13 @@ export default function Operations({ module: initialModule }: { module: string }
     !demoAccount &&
     (can(user.roles, ["Operations Systems / Admin"]) ||
       (Array.isArray(user.scopes) && (user.scopes.includes("account-owner") || user.scopes.includes("revoke-students"))));
+  // While a staff evaluation is open every real account sees only that page (31 December 2026); the Quality Lead and the
+  // administrators can switch this off from the evaluation page, and closing the evaluation ends it. Demo accounts are left as they are.
+  const focus = Boolean(d.evaluationFocus) && !demoAccount;
   const shownNav = nav.filter(([m]) =>
-    qualityOnly
+    focus
+      ? m === "evaluation"
+      : qualityOnly
       ? m === "home" || m === "quality" || m === "feedback-review" || m === "attendance-check" || (m === "quality-reports" && !demoAccount) || ((m === "portal" || m === "portal-qc") && !demoAccount) || (m === "evaluation" && !demoAccount)
       : m === "evaluation"
         ? // The staff evaluation (31 December 2026): every member of staff with a real account, because every one of them
@@ -1079,7 +1084,7 @@ export default function Operations({ module: initialModule }: { module: string }
     // forbidden, and a refresh or a shared link would bounce to Overview.
     // The quality team starts on their review queue.
     if (!data?.user) return;
-    if (allowedModules.length && !allowedModules.includes(module)) goTo(qualityOnly ? "quality" : allowedModules[0]);
+    if (allowedModules.length && !allowedModules.includes(module)) goTo(focus ? "evaluation" : qualityOnly ? "quality" : allowedModules[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [module, allowedModules.join(","), Boolean(data?.user)]);
   function open(action: string, row: Row = {}) {

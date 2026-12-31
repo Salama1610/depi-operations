@@ -1,4 +1,5 @@
 import { failure } from "@/lib/errors";
+import { evaluationFocus } from "@/lib/evaluation-server";
 import { Refusal } from "@/lib/domain/rules";
 import { notify, policyChecks } from "@/lib/automation";
 import { distributeEvenly, spread } from "@/lib/domain/qc-assignment";
@@ -535,6 +536,8 @@ export async function GET(req?: Request) {
     for (const s of data.students) delete s.policy;
     for (const e of data.evidence) delete e.applied_policy;
     slimForBrowser(data);
+    // While a staff evaluation is open every other page is hidden (31 December 2026); the shell reads this one flag.
+    data.evaluationFocus = await evaluationFocus();
     return jsonResponse(data, timings);
   } catch (e: any) {
     return failure(e, "operations", { refusalStatus: 403 });

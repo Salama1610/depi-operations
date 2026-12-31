@@ -22,8 +22,8 @@ import {
   type EvaluationConfig,
   type Relation,
 } from "@/lib/domain/evaluation";
-import { missingTable } from "@/lib/domain/evaluation-start";
-import { autoStartSetting, cycleById, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, scoreCycle, startDueEvaluation, type CycleRow, type People } from "@/lib/evaluation-server";
+import { focusKey, missingTable } from "@/lib/domain/evaluation-start";
+import { autoStartSetting, cycleById, focusSetting, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, saveSetting, scoreCycle, startDueEvaluation, type CycleRow, type People } from "@/lib/evaluation-server";
 
 export const dynamic = "force-dynamic";
 
@@ -233,6 +233,8 @@ export async function GET(req: Request) {
       control: null,
       starts: waiting?.on ? { at: waiting.opensAtIso, name: waiting.name } : null,
       ...(manages && !ready ? { not_ready: true } : {}),
+      // Whether every other page is hidden while the evaluation is open: the managers see it, and can switch it.
+      ...(manages ? { focus: { on: await focusSetting().catch(() => true) } } : {}),
     };
     if (!cycle) return Response.json(out, noStore);
     const people = await loadPeople();
@@ -330,6 +332,16 @@ export async function POST(req: Request) {
       await db().batch([
         saveAutoStart(setting, { off: !x.on }, u.id, t),
         auditStmt(u, "Evaluation automatic start changed", "evaluation-auto-start", { on: x.on === true, opens_at: setting.opensAtIso }),
+      ]);
+      return Response.json({ ok: true });
+    }
+
+    // Hide the other pages from everyone while the evaluation is open, or show them again (the owner, 31 December 2026).
+    if (action === "focus") {
+      ensure(typeof x.on === "boolean", "Choose on or off.");
+      await db().batch([
+        saveSetting(focusKey, { off: !x.on }, u.id, t),
+        auditStmt(u, "Evaluation hiding of the other pages changed", "evaluation-focus", { on: x.on === true }),
       ]);
       return Response.json({ ok: true });
     }

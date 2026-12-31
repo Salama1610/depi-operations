@@ -5,7 +5,7 @@ import {
   scorePerson, scoreValue, validBands, weightsFor,
 } from "../lib/domain/evaluation.ts";
 import { computeNumbers } from "../lib/domain/evaluation-numbers.ts";
-import { autoStartFrom, autoStartValue, defaultAutoStart, missingTable, startIsDue } from "../lib/domain/evaluation-start.ts";
+import { autoStartFrom, autoStartValue, defaultAutoStart, focusOn, missingTable, startIsDue } from "../lib/domain/evaluation-start.ts";
 
 // ---------------------------------------------------------------- questions
 test("everyone answers six questions, then those of their kind of work", () => {
@@ -446,4 +446,14 @@ test("a table that does not exist yet is recognised in SQLite and PostgreSQL, an
   assert.equal(missingTable(new Error("syntax error at or near SELECT")), false);
   assert.equal(missingTable(new Error("connection refused")), false);
   assert.equal(missingTable(null), false);
+});
+
+test("the other pages are hidden while an evaluation is open, unless a manager switched that off", () => {
+  assert.equal(focusOn(null), true, "on by default");
+  assert.equal(focusOn(undefined), true);
+  assert.equal(focusOn({}), true);
+  assert.equal(focusOn("not json"), true);
+  assert.equal(focusOn(JSON.stringify({ off: false })), true);
+  assert.equal(focusOn({ off: true }), false);
+  assert.equal(focusOn(JSON.stringify({ off: true })), false);
 });

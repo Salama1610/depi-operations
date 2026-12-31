@@ -7109,3 +7109,79 @@ test("The staff evaluation opens by itself at its time, from the group assignmen
   await schedule({ off: true });
   current = { id: "owner", email: "owner@example.com" };
 });
+
+test("While the staff evaluation is open every other page is hidden from everyone, and only a manager can show them again (31 Dec 2026)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const evaluation = await route("evaluation");
+  const operations = await route("operations");
+  const as = (id) => {
+    current = { id, email: id.toLowerCase() + "@example.invalid" };
+  };
+  const focusFor = async (id) => {
+    as(id);
+    const response = await operations.GET(new Request("https://test.local/api/operations?lite=1"));
+    assert.equal(response.status, 200, id);
+    return (await response.json()).evaluationFocus;
+  };
+  const post = async (id, body) => {
+    as(id);
+    const response = await evaluation.POST(new Request("https://test.local/api/evaluation", { method: "POST", body: JSON.stringify(body) }));
+    return { status: response.status, body: await response.json() };
+  };
+  const getEval = async (id) => {
+    as(id);
+    return (await (await evaluation.GET(new Request("https://test.local/api/evaluation"))).json());
+  };
+  const setting = (key, value) =>
+    dbExec(
+      "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      key, JSON.stringify(value), "Restricted", "owner", new Date().toISOString(),
+    );
+  const clear = async () => {
+    for (const t of ["evaluation_answers", "evaluation_numbers", "evaluation_decisions", "evaluation_assignments", "evaluation_cycles"]) await dbExec("DELETE FROM " + t);
+    await dbExec("DELETE FROM notifications WHERE source LIKE 'evaluation-open:%'");
+  };
+  const everyone = ["owner", "EVT-ql", "EVT-a", "EVT-kor1", "EVT-sup1", "EVT-cops"];
+
+  // ---- nothing is hidden before an evaluation is open
+  await clear();
+  await setting("evaluation:auto-start", { off: true });
+  await setting("evaluation:focus", {});
+  for (const id of everyone) assert.equal(await focusFor(id), false, id + ": nothing hidden with no evaluation");
+  await post("EVT-ql", { action: "cycle_create", name: "A draft hides nothing" });
+  for (const id of everyone) assert.equal(await focusFor(id), false, id + ": nothing hidden by a draft");
+
+  // ---- open: everyone is told to see only the evaluation, the managers included
+  await post("EVT-ql", { action: "build_lists" });
+  await post("EVT-ql", { action: "cycle_open" });
+  for (const id of everyone) assert.equal(await focusFor(id), true, id + ": other pages are hidden while it is open");
+  assert.equal((await getEval("EVT-ql")).focus.on, true, "a manager is shown the switch");
+  assert.equal((await getEval("EVT-a")).focus, undefined, "a rater is not");
+
+  // ---- only a manager can switch it
+  assert.equal((await post("EVT-a", { action: "focus", on: false })).status, 403);
+  assert.equal((await post("EVT-sup1", { action: "focus", on: false })).status, 403);
+  assert.equal((await post("EVT-ql", { action: "focus", on: "no" })).status, 400);
+  assert.equal((await post("EVT-ql", { action: "focus", on: false })).status, 200);
+  for (const id of everyone) assert.equal(await focusFor(id), false, id + ": shown again once a manager says so");
+  assert.equal((await getEval("EVT-ql")).focus.on, false);
+  assert.ok((await dbRows("SELECT action FROM audit_events WHERE entity_id='evaluation-focus'")).length >= 1, "the change is logged");
+  assert.equal((await post("EVT-ql", { action: "focus", on: true })).status, 200);
+  for (const id of everyone) assert.equal(await focusFor(id), true, id + ": hidden again");
+
+  // ---- closing the evaluation brings every page back
+  await post("EVT-ql", { action: "cycle_close" });
+  for (const id of everyone) assert.equal(await focusFor(id), false, id + ": everything is back once it is closed");
+
+  // ---- its own start hides the pages at the same moment, even if the first request is a normal page load
+  await clear();
+  await setting("evaluation:auto-start", { opens_at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal(await focusFor("EVT-a"), true, "the first load after the time starts it and hides the other pages");
+  assert.equal((await getEval("EVT-a")).cycle.status, "Open");
+
+  // ---- the test leaves nothing running
+  await clear();
+  await setting("evaluation:auto-start", { off: true });
+  await setting("evaluation:focus", {});
+  current = { id: "owner", email: "owner@example.com" };
+});
