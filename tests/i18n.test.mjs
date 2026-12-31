@@ -44,6 +44,8 @@ const pages = [
   "app/filter-fold.tsx",
   "app/sheet-upload-button.tsx",
   "app/shell-nav.tsx",
+  "app/why-chip.tsx",
+  "app/who-sees-what.tsx",
   "components/state-view.tsx",
   "components/file-picker.tsx",
   "app/followup-ui.tsx",

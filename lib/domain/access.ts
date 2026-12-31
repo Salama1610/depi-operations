@@ -89,7 +89,18 @@ export function isOnlyCoach(user: AccessUser) {
  * own copy.
  */
 export function keepsAccounts(user: AccessUser) {
-  return holds(user, [HigherBoard, ProjectOperations, Admin]) || (holds(user, [TeamSupervisor]) && user.team === "Service Team");
+  return keepsAccountsBecause(user) !== null;
+}
+
+/**
+ * How a person comes to keep the accounts: by role alone, or as the Service
+ * Team's supervisor. One place for the rule, so the chip that says why a person
+ * sees the Accounts tab (whyThisTab, 31 December 2026) cannot drift from it.
+ */
+function keepsAccountsBecause(user: AccessUser): "role" | "service-team" | null {
+  if (holds(user, [HigherBoard, ProjectOperations, Admin])) return "role";
+  if (holds(user, [TeamSupervisor]) && user.team === "Service Team") return "service-team";
+  return null;
 }
 
 /**
@@ -184,6 +195,43 @@ export type TabContext = {
   groups?: readonly { coordinator?: unknown; supervisor_team?: unknown }[] | null;
 };
 
+/**
+ * The conditions behind a tab, as the "why you see this" chip names them
+ * (31 December 2026). A stable key each; the sentence is the screen's
+ * (app/why-chip.tsx).
+ */
+export const tabReasons = ["service-team", "service-group", "written-on-account", "sent-account", "target-team"] as const;
+export type TabReason = (typeof tabReasons)[number];
+
+/**
+ * Who works the client accounts and the orders bought through them, and why:
+ * "role" for the people who see the tabs whoever they are (Higher Board,
+ * Project Operations, administrators), otherwise the first condition that
+ * holds, or null. seesTab asks whether it is null; whyThisTab reads the reason.
+ */
+function accountsAccess(user: AccessUser, context: TabContext): "role" | TabReason | null {
+  const keeps = keepsAccountsBecause(user);
+  if (keeps) return keeps;
+  const accounts = context.accounts || [];
+  const groups = context.groups || [];
+  if (holds(user, [OperationsCoordinator])) {
+    if (groups.some((g) => g.coordinator === user.id && g.supervisor_team === "Service Team")) return "service-group";
+    if (accounts.some((a) => a.coordinator_id === user.id || a.coordinator_2_id === user.id)) return "written-on-account";
+  }
+  if (holds(user, [TeamSupervisor]) && accounts.length > 0) return "sent-account";
+  return null;
+}
+
+/**
+ * Who sees the Opportunities tab, and why: every supervisor, coach, Project
+ * Operations and administrator by role; a coordinator only on the Target Team.
+ */
+function opportunitiesAccess(user: AccessUser): "role" | "target-team" | null {
+  if (holds(user, [TeamSupervisor, Coach, ProjectOperations, Admin])) return "role";
+  if (holds(user, [OperationsCoordinator]) && user.team === "Target Team") return "target-team";
+  return null;
+}
+
 function seesTab(tab: TabId, user: AccessUser, context: TabContext): boolean {
   const demo = isDemoAccount(user);
   const has = (...allowed: Role[]) => holds(user, allowed);
@@ -204,18 +252,12 @@ function seesTab(tab: TabId, user: AccessUser, context: TabContext): boolean {
     }
   }
   const onlyCoach = isOnlyCoach(user);
-  const accounts = context.accounts || [];
-  const groups = context.groups || [];
   // Client accounts and the orders bought through them: the people who keep
   // the accounts (Higher Board, Project Operations and administrators among
   // them), a supervisor who was sent any account, and a coordinator who runs a
-  // group under the Service Team or is written on an account.
-  const worksAccounts = () =>
-    keepsAccounts(user) ||
-    (has(TeamSupervisor) && accounts.length > 0) ||
-    (has(OperationsCoordinator) &&
-      (groups.some((g) => g.coordinator === user.id && g.supervisor_team === "Service Team") ||
-        accounts.some((a) => a.coordinator_id === user.id || a.coordinator_2_id === user.id)));
+  // group under the Service Team or is written on an account. The rule is
+  // accountsAccess, above, so the "why you see this" chip reads the same one.
+  const worksAccounts = () => accountsAccess(user, context) !== null;
   switch (tab) {
     // Everyone on the staff has these.
     case "home":
@@ -271,7 +313,7 @@ function seesTab(tab: TabId, user: AccessUser, context: TabContext): boolean {
     // Jobs found for a track's students: the Target Team's coordinators, every
     // supervisor, the coaches and Project Operations post and read them.
     case "opportunities":
-      return has(TeamSupervisor, Coach, ProjectOperations, Admin) || (has(OperationsCoordinator) && user.team === "Target Team");
+      return opportunitiesAccess(user) !== null;
     // A coach's read-only view of their own students' gigs. A coach-only
     // account has it as its Students page instead.
     case "progress":
@@ -307,18 +349,25 @@ export function tabsFor(user: AccessUser, context: TabContext = {}): TabId[] {
 export type TabSection = { id: string; label: string; tabs: readonly TabId[] };
 
 /**
- * The sidebar's headings (25 December 2026): the tabs used to sit in one flat
- * list of twenty-six. Every tab belongs to exactly one section; a section with
- * nothing in it for this person is not shown. `label` is the English key of
- * the heading (its Arabic is in lib/i18n/ar.ts).
+ * The sidebar's headings. Every tab belongs to exactly one section; a section
+ * with nothing in it for this person is not shown. `label` is the English key
+ * of the heading (its Arabic is in lib/i18n/ar.ts).
+ *
+ * Six headings on 25 December 2026 (the tabs had sat in one flat list of
+ * twenty-six); eight on 31 December 2026, the v2 design's menu: Quality is its
+ * own section again, and Inbox, Delivery and Data are new. Only the grouping
+ * moved. Who sees a tab is seesTab above and did not change; no tab was
+ * renamed and no address changed.
  */
 export const tabSections: readonly TabSection[] = [
-  { id: "my-day", label: "My day", tabs: ["home", "work"] },
-  { id: "people", label: "People", tabs: ["students", "progress", "groups", "sessions", "coaches"] },
-  { id: "services", label: "Services and accounts", tabs: ["gigs", "service-operations", "accounts", "opportunities", "coach-gigs"] },
-  { id: "quality", label: "Quality", tabs: ["quality", "portal", "portal-qc", "feedback-review", "attendance-check", "quality-reports"] },
-  { id: "follow-up", label: "Follow-up", tabs: ["dashboard", "program", "weekly", "cases", "reports"] },
-  { id: "administration", label: "Administration", tabs: ["administration", "round-report", "round-payments", "team-activity"] },
+  { id: "today", label: "Today", tabs: ["home", "weekly", "coach-gigs"] },
+  { id: "inbox", label: "Inbox", tabs: ["work", "cases"] },
+  { id: "people", label: "People", tabs: ["students", "progress", "groups", "coaches", "portal"] },
+  { id: "delivery", label: "Delivery", tabs: ["sessions", "attendance-check", "feedback-review", "quality-reports"] },
+  { id: "services", label: "Services", tabs: ["gigs", "service-operations", "accounts", "opportunities"] },
+  { id: "quality", label: "Quality", tabs: ["quality", "portal-qc"] },
+  { id: "data", label: "Data", tabs: ["reports"] },
+  { id: "management", label: "Management", tabs: ["dashboard", "program", "round-report", "round-payments", "team-activity", "administration"] },
 ];
 
 /** The sections that have at least one of these tabs, each with its visible tabs in the section's own order. */
@@ -327,4 +376,23 @@ export function sectionsFor(tabs: readonly TabId[]): TabSection[] {
   return tabSections
     .map((section) => ({ ...section, tabs: section.tabs.filter((tab) => shown.has(tab)) }))
     .filter((section) => section.tabs.length > 0);
+}
+
+/**
+ * Why this person sees a tab that not everyone with their role sees (31
+ * December 2026). Nothing on screen said why the Accounts, Service operations
+ * and Opportunities tabs were there for one coordinator and not for another;
+ * the tab now shows a small "Shown because ..." chip, and this is its answer.
+ *
+ * A reason key, or null: when the person does not see the tab at all, when
+ * they see it by role alone (Project Operations, Higher Board and
+ * administrators for the accounts; supervisors, coaches, Project Operations
+ * and administrators for Opportunities), and for every other tab. It reads
+ * the same rule as seesTab (accountsAccess and opportunitiesAccess), so the
+ * chip cannot say something the sidebar does not do.
+ */
+export function whyThisTab(tab: string, user: AccessUser, context: TabContext = {}): TabReason | null {
+  if (!tabIds.includes(tab as TabId) || !seesTab(tab as TabId, user, context)) return null;
+  const why = tab === "accounts" || tab === "service-operations" ? accountsAccess(user, context) : tab === "opportunities" ? opportunitiesAccess(user) : null;
+  return why === "role" ? null : why;
 }

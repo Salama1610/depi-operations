@@ -56,6 +56,8 @@ import { checklistState, confirmOpensAt, confirmWindowOpen, sessionChecklist, ty
 import { Suspense, lazy, startTransition, useDeferredValue, useMemo, useRef, useState, useEffect } from "react";
 import { safeHref } from "@/lib/safe-href";
 import { ShellNav, SkipLink, useTabChange } from "./shell-nav";
+import { WhyChip } from "./why-chip";
+import { WhoSeesWhat } from "./who-sees-what";
 import { exportModuleFor, mainContentId, showsPageToolbar, toastPosition } from "@/lib/ui/shell";
 import { StateView } from "@/components/state-view";
 import { FilePicker } from "@/components/file-picker";
@@ -958,8 +960,8 @@ export default function Operations({ module: initialModule }: { module: string }
   // and proves the answer is the same for every combination of roles.
   const shownTabs = tabsFor(user, { accounts: d.accounts, groups });
   const shownNav = nav.filter(([m]) => shownTabs.includes(m));
-  // The sidebar lists the tabs under six headings; one with nothing in it for
-  // this person is left out.
+  // The sidebar lists the tabs under eight headings (six until 31 December
+  // 2026); one with nothing in it for this person is left out.
   const shownSections = sectionsFor(shownTabs).map((section) => ({
     ...section,
     items: section.tabs.flatMap((tab) => nav.filter(([m]) => m === tab)),
@@ -5700,6 +5702,7 @@ See you there!`,
       <Tabs defaultValue="staff">
         <TabsList>
           <TabsTrigger value="staff">{t("Staff & access")}</TabsTrigger>
+          <TabsTrigger value="who-sees-what">{t("Who sees what")}</TabsTrigger>
           <TabsTrigger value="logins">{t("Session logins")}</TabsTrigger>
           <TabsTrigger value="policy">{t("Policy versions")}</TabsTrigger>
           <TabsTrigger value="fx">{t("FX rates")}</TabsTrigger>
@@ -5771,6 +5774,10 @@ See you there!`,
           <p className="footnote">
             {t("A person signs in with the email listed here and their national ID as the first password. Whole teams are added from a sheet: the import workspace has a staff template with name, email and roles. Groups are then handed over by naming the person — their email or their name is enough, and the coordinator of a group reviews that group’s students.")}
           </p>
+        </TabsContent>
+        <TabsContent value="who-sees-what">
+          {/* Which role sees which tab, read from the same rule the sidebar uses (31 December 2026). */}
+          <WhoSeesWhat tabLabel={(id) => String(nav.find(([m]) => m === id)?.[1] || id)} />
         </TabsContent>
         <TabsContent value="policy">
           {panel(
@@ -6205,6 +6212,8 @@ See you there!`,
                           )[module] || "",
                         )}
                       </p>
+                      {/* Why this person sees Accounts, Service operations or Opportunities, when it is not their role alone (31 December 2026). */}
+                      <WhyChip tab={module} user={user} accounts={d.accounts} groups={groups} />
                     </div>
                     {module === "administration" && (
                       <div className="detail-actions">

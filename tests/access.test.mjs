@@ -251,18 +251,23 @@ test("a demo sign-in is told apart the way lib/demo does", () => {
   for (const id of ["DEMO-PO", "DEMO-", "demo-po", "staff-1", "", null, undefined]) assert.equal(isDemoAccount({ id }), isDemo({ id }), String(id));
 });
 
-test("every tab belongs to exactly one section, and the sections are the six agreed", () => {
+test("every tab belongs to exactly one section, and the sections are the eight agreed (31 Dec 2026)", () => {
+  // Six sections from 25 December 2026; eight from 31 December 2026 (the v2 menu). Only the grouping changed, not who sees a tab.
   assert.deepEqual(
-    tabSections.map((s) => [s.label, [...s.tabs]]),
+    tabSections.map((s) => [s.id, s.label, [...s.tabs]]),
     [
-      ["My day", ["home", "work"]],
-      ["People", ["students", "progress", "groups", "sessions", "coaches"]],
-      ["Services and accounts", ["gigs", "service-operations", "accounts", "opportunities", "coach-gigs"]],
-      ["Quality", ["quality", "portal", "portal-qc", "feedback-review", "attendance-check", "quality-reports"]],
-      ["Follow-up", ["dashboard", "program", "weekly", "cases", "reports"]],
-      ["Administration", ["administration", "round-report", "round-payments", "team-activity"]],
+      ["today", "Today", ["home", "weekly", "coach-gigs"]],
+      ["inbox", "Inbox", ["work", "cases"]],
+      ["people", "People", ["students", "progress", "groups", "coaches", "portal"]],
+      ["delivery", "Delivery", ["sessions", "attendance-check", "feedback-review", "quality-reports"]],
+      ["services", "Services", ["gigs", "service-operations", "accounts", "opportunities"]],
+      ["quality", "Quality", ["quality", "portal-qc"]],
+      ["data", "Data", ["reports"]],
+      ["management", "Management", ["dashboard", "program", "round-report", "round-payments", "team-activity", "administration"]],
     ],
   );
+  assert.equal(tabSections.length, 8);
+  assert.equal(tabSections.flatMap((s) => s.tabs).length, 27, "all 27 tabs have a home");
   for (const id of navIds()) {
     const homes = tabSections.filter((s) => s.tabs.includes(id));
     assert.equal(homes.length, 1, `${id} is in ${homes.length} sections`);
@@ -281,10 +286,12 @@ test("the sidebar's sections hold exactly the person's tabs, and an empty sectio
     if (listed.length !== tabs.length || !listed.every((id) => tabs.includes(id)) || sections.some((s) => s.tabs.length === 0))
       assert.fail(`sections differ from tabs for ${JSON.stringify(user)}`);
   }
-  // A coach-only account: no Follow-up but Cases, and no Administration at all.
+  // A coach-only account: no Quality, Data or Management at all, and in Inbox only Cases.
   const coach = sectionsFor(tabsFor({ id: "coach-1", roles: ["Coach"] }));
-  assert.deepEqual(coach.map((s) => s.label), ["My day", "People", "Services and accounts", "Quality", "Follow-up"]);
-  assert.deepEqual(coach.find((s) => s.label === "Services and accounts").tabs, ["opportunities", "coach-gigs"]);
+  assert.deepEqual(coach.map((s) => s.label), ["Today", "Inbox", "People", "Delivery", "Services"]);
+  assert.deepEqual(coach.find((s) => s.label === "Today").tabs, ["home", "coach-gigs"]);
+  assert.deepEqual(coach.find((s) => s.label === "Inbox").tabs, ["cases"]);
+  assert.deepEqual(coach.find((s) => s.label === "Services").tabs, ["opportunities"]);
   const admin = sectionsFor(tabsFor({ id: "admin-1", roles: ["Operations Systems / Admin"] }));
   assert.deepEqual(admin.map((s) => s.label), tabSections.map((s) => s.label));
   // An administrator has every tab but the two that are a coach's own.
