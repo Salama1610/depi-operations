@@ -20,11 +20,14 @@ import { PortalGap } from "./portal-gap";
 import { coachStatusOf } from "@/lib/domain/portal-figures";
 import { safeHref } from "@/lib/safe-href";
 import { proofHref } from "@/lib/portal-proof-link";
+// One rule for the QC numbers, the strip that tells them, and the proof-replaced mark (31 December 2026).
+import { queueCounts, queueState } from "@/lib/domain/qc-numbers";
+import { ProofReplacedChip, QcAgreementPanel, QcReconcileStrip } from "./qc-reconcile";
 
 type Row = Record<string, any>;
 const pageSize = 25;
-/** A review the portal moved past before our verdict stands apart from those waiting. */
-const stateOf = (r: Row) => (r.settled ? "Settled" : r.status);
+/** A review the portal moved past before our verdict, or gone from the sheet, stands apart from those waiting. */
+const stateOf = (r: Row) => queueState(r);
 
 /** One gig: what the portal says, and our verdict or the form to give it. */
 function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; busy: boolean; send: (v: Row) => Promise<boolean> }) {
@@ -111,6 +114,7 @@ function GigCheck({ g, canDecide, busy, send }: { g: Row; canDecide: boolean; bu
         )}
         {g.portal_comment && <small className="wrap-text">{g.portal_comment}</small>}
       </div>
+      <ProofReplacedChip notes={g.notes} status={g.status} />
       <QcThread notes={g.notes} />
       {editing && canDecide ? (
         <div className="pqc-decide">
@@ -314,7 +318,9 @@ export function PortalQc() {
 
   if (error) return <section className="panel"><p role="alert">{t(error)}</p><button className="small-btn" onClick={load}>{t("Try again")}</button></section>;
   if (!data) return <div className="dash-loading">{t("Loading…")}</div>;
-  const count = (s: string) => reviews.filter((r) => stateOf(r) === s).length;
+  // The counters, from the same rule as the strip, the lane chip and review mode.
+  const counts = queueCounts(reviews);
+  const count = (s: string) => ({ Pending: counts.waiting, Approved: counts.approved, Rejected: counts.rejected, Settled: counts.settled, NotInSheet: counts.notInSheet })[s] ?? 0;
   const providers = [...new Set(reviews.map((r) => r.provider).filter(Boolean))].sort();
 
   return (
@@ -355,8 +361,11 @@ export function PortalQc() {
         <div><span>{t("Approved")}</span><strong><bdi dir="ltr">{count("Approved")}</bdi></strong></div>
         <div className={count("Rejected") ? "is-bad" : ""}><span>{t("Rejected")}</span><strong><bdi dir="ltr">{count("Rejected")}</bdi></strong></div>
         {count("Settled") > 0 && <div><span>{t("Decided on the portal before our QC")}</span><strong><bdi dir="ltr">{count("Settled")}</bdi></strong></div>}
-        <div><span>{t("Students")}</span><strong><bdi dir="ltr">{new Set(reviews.map((r) => r.portal_student_id)).size}</bdi></strong></div>
+        {count("NotInSheet") > 0 && <div><span>{t("No longer in the latest gigs sheet")}</span><strong><bdi dir="ltr">{count("NotInSheet")}</bdi></strong></div>}
+        <div><span>{t("Students")}</span><strong><bdi dir="ltr">{counts.students}</bdi></strong></div>
       </div>
+      <QcReconcileStrip numbers={data.reconcile} />
+      {data.lead && <QcAgreementPanel agreement={data.agreement} />}
       {data.lead && (data.reviewers || []).length > 0 && (
         <div className="pqc-load">
           {(data.reviewers || []).map((p: Row) => (
@@ -377,6 +386,7 @@ export function PortalQc() {
             { value: "Approved", label: t("Approved") },
             { value: "Rejected", label: t("Rejected") },
             ...(data.lead ? [{ value: "Settled", label: t("Decided on the portal before our QC") }] : []),
+            ...(count("NotInSheet") > 0 ? [{ value: "NotInSheet", label: t("No longer in the latest gigs sheet") }] : []),
             { value: "All", label: t("All") },
           ]}
         />

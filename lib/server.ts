@@ -5,7 +5,7 @@ import { objectStore } from "./data/storage";
 import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
 import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
-import { proofKeySql } from "./domain/portal-review";
+import { reviewOfGigSql } from "./domain/portal-review";
 import {
   ensure,
   can,
@@ -944,7 +944,7 @@ export async function loadData(u: any, { lite = false }: { lite?: boolean } = {}
        JOIN portal_students p ON p.portal_id=z.portal_student_id
        JOIN portal_uploads sb ON sb.batch_id=p.batch_id AND sb.sheet='students' AND sb.status='Active'
        JOIN students s ON s.id=p.student_id JOIN groups g ON g.id=s.group_id
-       LEFT JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")}
+       LEFT JOIN portal_gig_reviews r ON r.portal_gig_id=${reviewOfGigSql("z")}
        WHERE ${q.sql}`,
       ...q.args,
     ),

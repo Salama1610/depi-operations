@@ -2,7 +2,7 @@ import { failure } from "@/lib/errors";
 import { actor, all, permit, rateLimit, refuseDemo, revokesStudents } from "@/lib/server";
 import { portalWaitsForCoachSql, coachStatusSql } from "@/lib/domain/portal-figures";
 import { portalCoachGap, portalGapRoles } from "@/lib/domain/portal-gap";
-import { proofKeySql } from "@/lib/domain/portal-review";
+import { reviewOfGigSql } from "@/lib/domain/portal-review";
 import { portalCoachSql } from "@/lib/portal-coaches";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +38,7 @@ export async function GET() {
          FROM portal_gigs z
          LEFT JOIN portal_students p ON p.batch_id=? AND p.portal_id=z.portal_student_id
          ${ours("p.student_id")}
-         LEFT JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")}
+         LEFT JOIN portal_gig_reviews r ON r.portal_gig_id=${reviewOfGigSql("z")}
          WHERE z.batch_id=? AND ${portalWaitsForCoachSql("z")}${hidden}`,
         studentsBatch,
         gigsBatch,
@@ -57,7 +57,7 @@ export async function GET() {
       all(
         `SELECT z.portal_gig_id,z.portal_student_id,z.student_name,z.title,z.url,z.proof_url,z.created_on,z.updated_on,z.status,z.trainer_status,z.provider_status,r.status qc,r.reviewed_at qc_at,${ourColumns("p.student_id")}
          FROM portal_gigs z
-         JOIN portal_gig_reviews r ON r.proof_key=${proofKeySql("z")} AND r.status IN ('Approved','Rejected')
+         JOIN portal_gig_reviews r ON r.portal_gig_id=${reviewOfGigSql("z")} AND r.status IN ('Approved','Rejected')
          LEFT JOIN portal_students p ON p.batch_id=? AND p.portal_id=z.portal_student_id
          ${ours("p.student_id")}
          WHERE z.batch_id=? AND lower(trim(${coachStatusSql("z")})) IN ('approved','rejected')${hidden}`,

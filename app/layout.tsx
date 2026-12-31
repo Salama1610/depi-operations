@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./qc-reconcile.css";
 import { LocaleProvider } from "@/lib/i18n/context";
 import { dirFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/server";
