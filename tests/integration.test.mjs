@@ -6981,6 +6981,23 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   await ok("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "everyone.reliable": { rating: 4, comment: "" } } });
   await ok("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: full(4) });
 
+  // ---- forms nobody has started that the rules no longer make can be checked, then removed: never a sent, started or hand-added one
+  await dbExec(
+    "INSERT INTO evaluation_assignments(id,cycle_id,ratee_id,rater_id,relation,ratee_class,created_at) VALUES(?,?,?,?,?,?,?)",
+    "EVR-STALE-1", created.id, "EVT-kor1", "EVT-qm2", "team", "coordinator", new Date().toISOString(),
+  );
+  const stale = (await get("EVT-ql", "?view=tidy")).body.tidy;
+  assert.deepEqual(stale.map((s) => s.id), ["EVR-STALE-1"], "only the form the rules do not make, not the one a manager added by hand");
+  assert.ok(stale[0].rater_name && stale[0].ratee_name, "it is shown by name");
+  await refused("EVT-a", { action: "tidy_lists", ids: ["EVR-STALE-1"] }, /Quality Lead/);
+  await refused("EVT-ql", { action: "tidy_lists", ids: [] }, /nothing to remove/i);
+  const planned = await dbRow("SELECT id FROM evaluation_assignments WHERE cycle_id=? AND submitted_at IS NULL AND id<>?", created.id, "EVR-STALE-1");
+  assert.equal((await ok("EVT-ql", { action: "tidy_lists", ids: ["EVR-STALE-1", planned.id] })).removed, 1, "a form the rules do make is never removed, even if it is asked for");
+  assert.equal(Number((await dbRow("SELECT count(*) n FROM evaluation_assignments WHERE id=?", "EVR-STALE-1")).n), 0);
+  assert.equal(Number((await dbRow("SELECT count(*) n FROM evaluation_assignments WHERE id=?", planned.id)).n), 1);
+  assert.deepEqual((await get("EVT-ql", "?view=tidy")).body.tidy, []);
+  assert.ok(Number((await dbRow("SELECT count(*) n FROM audit_events WHERE action=?", "Evaluation forms removed by the rules")).n) >= 1, "it is logged");
+
   // ---- who may read the ratings (1 January 2027): the Quality Lead runs it, and only the people an administrator names read them
   const kor1Of = (body) => body.control.people.find((p) => p.id === "EVT-kor1");
   const readerView = (await get("EVT-ql", "?view=control")).body;

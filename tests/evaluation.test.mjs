@@ -498,3 +498,15 @@ test("someone who may not read the ratings still sees how far it has got and the
   assert.notEqual(person.score.score, null, "the original is not changed");
   assert.equal(JSON.stringify(masked).includes(String(full.score)), false, "the score appears nowhere in what is sent");
 });
+
+// ---------------------------------------------------------------- the supervisors' manager (1 January 2027)
+test("the supervisors are under Project Operations, never under an administrator who also holds that role", () => {
+  const both = planEvaluation([...users, u("poadm", ["Project Operations", "Operations Systems / Admin"])], groups, assignments, { projectManagers: ["pm"] });
+  const of = (ratee, relation) => both.pairs.filter((p) => p.ratee_id === ratee && p.relation === relation).map((p) => p.rater_id).sort();
+  assert.deepEqual(of("sup1", "manager"), ["po"], "only Project Operations who is not an administrator manages the supervisors");
+  assert.deepEqual(of("sup2", "manager"), ["po"]);
+  assert.ok(!both.pairs.some((p) => p.rater_id === "poadm" && ["sup1", "sup2"].includes(p.ratee_id)), "the administrator rates no supervisor");
+  assert.ok(!both.pairs.some((p) => p.ratee_id === "poadm" && ["sup1", "sup2"].includes(p.rater_id)), "no supervisor rates the administrator as their Project Operations");
+  assert.ok(both.pairs.some((p) => p.ratee_id === "po" && p.rater_id === "sup1" && p.relation === "team"), "the supervisors still rate Project Operations");
+  assert.ok(both.pairs.some((p) => p.ratee_id === "poadm" && p.rater_id === "po" && p.relation === "worked_with"), "the administrator is still a lead, rated by the other leads");
+});

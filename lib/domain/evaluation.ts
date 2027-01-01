@@ -156,8 +156,10 @@ const isActive = (u: PlanUser) => u.active === undefined || u.active === null ||
  *  - Coordinators: their supervisor; the coaches of their groups; the
  *    coordinators of the same team (the Team field; those who share a supervisor
  *    where none is set).
- *  - Supervisors: Project Operations; the coaches of their groups (worked with
- *    them); their coordinators (team).
+ *  - Supervisors: Project Operations (an account that is an administrator does
+ *    not count as Project Operations here, even if it also holds that role: the
+ *    supervisors are under Project Operations, not under the administrator); the
+ *    coaches of their groups (worked with them); their coordinators (team).
  *  - Quality members: the Quality Lead (manager) and the other Quality members
  *    (team), only the Quality team.
  *  - Leads: the Project Manager (manager); the other leads (worked with them);
@@ -238,6 +240,11 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
   }
 
   const holders = (role: string) => [...byId.values()].filter((u) => isActive(u) && (u.roles ?? []).includes(role)).map((u) => u.id);
+  // The supervisors are under Project Operations, not under the administrator (the owner, 1 January 2027: "supervisors are only
+  // for Project Operations, Taha, they are under him not under me"): an administrator's account is not Project Operations here,
+  // even when it also holds that role.
+  const isAdminAccount = (u?: PlanUser) => (u?.roles ?? []).some((role) => evaluationAdminRoles.includes(role));
+  const projectOperations = () => [...byId.values()].filter((u) => isActive(u) && (u.roles ?? []).includes("Project Operations") && !isAdminAccount(u)).map((u) => u.id);
   const classOf = (c: EvalClass) => ratees.filter((r) => r.class === c);
   const pairs = new Map<string, Pairing>();
   const pair = (ratee: Ratee, rater: unknown, relation: Relation) => {
@@ -267,7 +274,7 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
         .filter((c) => (team ? teamOf(c.id) === team : [...supervisorsOf(c)].some((s) => mine.has(s))))
         .forEach((c) => pair(r, c.id, "team"));
     } else if (r.class === "supervisor") {
-      holders("Project Operations").forEach((id) => pair(r, id, "manager"));
+      projectOperations().forEach((id) => pair(r, id, "manager"));
       coachesOf(r.groups).forEach((id) => pair(r, id, "worked_with"));
       r.groups.forEach((g) => pair(r, group.get(g)?.coordinator, "team"));
     } else if (r.class === "quality") {
@@ -278,7 +285,7 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
       classOf("lead").forEach((l) => pair(r, l.id, "worked_with"));
       const held = byId.get(r.id)?.roles ?? [];
       if (held.includes("Coach Operations")) classOf("coach").forEach((c) => pair(r, c.id, "team"));
-      if (held.includes("Project Operations")) classOf("supervisor").forEach((c) => pair(r, c.id, "team"));
+      if (held.includes("Project Operations") && !isAdminAccount(byId.get(r.id))) classOf("supervisor").forEach((c) => pair(r, c.id, "team"));
       if (held.includes("Quality Lead")) holders("Quality Member").forEach((id) => pair(r, id, "team"));
     }
   }

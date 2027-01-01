@@ -105,6 +105,37 @@ function readersFor(u: any, ids: string[], people: People) {
   };
 }
 
+/**
+ * Forms nobody has started that the rules no longer make: a rule changed after the lists were built (the supervisors'
+ * manager, 1 January 2027). A form that is sent, or has answers saved, or that a manager added by hand, is never in it.
+ */
+async function staleFor(cycle: CycleRow, people: People) {
+  const plan = planFor(people, cycle.config);
+  const key = (ratee: unknown, rater: unknown) => `${ratee}\u0000${rater}`;
+  const wanted = new Set(plan.pairs.map((p) => key(p.ratee_id, p.rater_id)));
+  const rows = await all(
+    `SELECT a.id,a.ratee_id,a.rater_id,a.relation,(SELECT COUNT(*) FROM evaluation_answers x WHERE x.assignment_id=a.id) n
+     FROM evaluation_assignments a WHERE a.cycle_id=? AND a.submitted_at IS NULL`,
+    cycle.id,
+  );
+  const added = await all("SELECT value FROM audit_events WHERE action='Evaluation rater added' AND entity_id=?", cycle.id);
+  const byHand = new Set(
+    (added as any[]).map((r) => {
+      try {
+        const v = typeof r.value === "string" ? JSON.parse(r.value) : r.value;
+        return key(v?.ratee, v?.rater);
+      } catch {
+        return "";
+      }
+    }),
+  );
+  const names = new Map(people.users.map((p) => [p.id, p.name] as const));
+  return (rows as any[])
+    .filter((a) => Number(a.n) === 0 && !wanted.has(key(a.ratee_id, a.rater_id)) && !byHand.has(key(a.ratee_id, a.rater_id)))
+    .map((a) => ({ id: String(a.id), ratee_id: String(a.ratee_id), rater_id: String(a.rater_id), relation: a.relation as Relation, ratee_name: names.get(a.ratee_id) ?? String(a.ratee_id), rater_name: names.get(a.rater_id) ?? String(a.rater_id) }))
+    .sort((a, b) => a.rater_name.localeCompare(b.rater_name) || a.ratee_name.localeCompare(b.ratee_name));
+}
+
 const publicCycle = (c: CycleRow) => ({ id: c.id, name: c.name, status: c.status, audience: adminsOnly(c.config) ? "admins" : "everyone", opened_at: c.opened_at, closed_at: c.closed_at });
 
 /** Everything the Quality Lead sees: settings, lists, progress, and each person's score. */
@@ -279,6 +310,7 @@ export async function GET(req: Request) {
     const r: Req = { u, people, manages, reads };
     if (cycle.status !== "Draft" && takesPart(cycle.config, u.roles)) out.mine = await mineFor(cycle, r);
     if (manages && url.searchParams.get("view") === "control") out.control = await controlFor(cycle, r);
+    if (manages && url.searchParams.get("view") === "tidy") out.tidy = cycle.status === "Open" ? await staleFor(cycle, people) : [];
     if (manages && url.searchParams.get("view") === "responses") {
       if (!reads) throw new Refusal("Only the people chosen to read the ratings can download them.", 403);
       const responses = await responsesFor(cycle);
@@ -493,6 +525,19 @@ export async function POST(req: Request) {
         auditStmt(u, "Evaluation lists built", cycle.id, { people: plan.ratees.length, pairs: rows.length, skipped: plan.skipped.length }),
       ]);
       return Response.json({ ok: true, people: plan.ratees.length, added: rows.length, skipped: plan.skipped.length, notes: plan.notes });
+    }
+
+    // Take out the forms nobody has started that the rules no longer make. The client sends what it was shown; only those that are still stale go.
+    if (action === "tidy_lists") {
+      const cycle = needCycle(cycle0, "Open");
+      const wanted = new Set((Array.isArray(x.ids) ? x.ids : []).map((v: unknown) => clean(v, 80)));
+      const gone = (await staleFor(cycle, await loadPeople())).filter((s) => wanted.has(s.id));
+      ensure(gone.length > 0, "There is nothing to remove.");
+      await db().batch([
+        ...gone.map((s) => stmt("DELETE FROM evaluation_assignments WHERE id=? AND submitted_at IS NULL", s.id)),
+        auditStmt(u, "Evaluation forms removed by the rules", cycle.id, { removed: gone.length, pairs: gone.map((s) => ({ ratee: s.ratee_id, rater: s.rater_id })) }),
+      ]);
+      return Response.json({ ok: true, removed: gone.length });
     }
 
     if (action === "add_rater") {

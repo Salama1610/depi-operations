@@ -625,6 +625,58 @@ function Progress({ c }: { c: Row }) {
   );
 }
 
+/** Forms nobody has started that the rules no longer make: shown first, removed only when the manager says so. */
+function Tidy({ act, busy }: { act: (b: Row) => Promise<boolean>; busy: boolean }) {
+  const t = useT();
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  async function check() {
+    setChecking(true);
+    setError("");
+    try {
+      setRows((await call(undefined, "?view=tidy")).tidy);
+    } catch (e) {
+      setError(failureText(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+  return (
+    <div className="ev-tidy">
+      <div className="ev-actions">
+        <button type="button" className="small-btn" disabled={busy || checking} onClick={check}>
+          <RefreshCw size={14} /> {t("Check for forms the rules no longer make")}
+        </button>
+        <small className="footnote">{t("Forms nobody has started that the rules no longer make. Forms added by hand, started or sent stay.")}</small>
+      </div>
+      {error && <small className="ev-error" role="alert">{t(error)}</small>}
+      {rows && !rows.length && <small className="footnote">{t("Nothing to remove: every form nobody has started is one the rules make.")}</small>}
+      {rows && rows.length > 0 && (
+        <>
+          <ul className="ev-plain">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <strong>{r.rater_name}</strong> → {r.ratee_name} <small className="footnote">{t(relationLabel[r.relation as keyof typeof relationLabel])}</small>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="small-btn step-primary"
+            disabled={busy}
+            onClick={async () => {
+              if (window.confirm(t("Remove these {v0} forms? Nobody has started them.", { v0: rows.length })) && (await act({ action: "tidy_lists", ids: rows.map((r) => r.id) }))) setRows(null);
+            }}
+          >
+            <Trash2 size={14} /> {t("Remove these {v0} forms", { v0: rows.length })}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Lists({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) => Promise<boolean>; busy: boolean }) {
   const t = useT();
   const [q, setQ] = useState("");
@@ -644,6 +696,7 @@ function Lists({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) => P
             <small className="footnote">{t(cycle.status === "Draft" ? "This starts the lists again from the group assignments." : "Nobody who is already in the lists is changed.")}</small>
           </div>
         )}
+        {editable && cycle.status === "Open" && <Tidy act={act} busy={busy} />}
         {c.notes.map((n: string) => <p key={n} className="footnote" role="alert">{t(n)}</p>)}
         {c.skipped.length > 0 && (
           <details>

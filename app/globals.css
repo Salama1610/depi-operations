@@ -1653,6 +1653,7 @@ td .searchable-select,td .pick-inline{max-width:240px;min-width:0}
 .ev-add{align-items:flex-end}
 .ev-add>*{flex:0 1 220px}
 .ev-plain{margin:6px 0 0;padding-inline-start:18px}
+.ev-tidy{display:grid;gap:8px;margin-top:10px;justify-items:start}
 .ev-person{gap:6px}
 .ev-person .chip-x{border:0;background:none;color:inherit;font:inherit;cursor:pointer;min-width:24px;min-height:24px}
 .ev-answer{padding-block:8px;border-block-start:1px solid #e4e9f2}
