@@ -359,13 +359,14 @@ export async function evaluationFocus(nowMs = Date.now()): Promise<boolean> {
 /**
  * Starts the evaluation if its time has come and nothing has started it yet: builds the lists from the group
  * assignments (demo accounts are never in them), opens the cycle and tells each rater once. A draft the Quality Lead
- * made before the time is opened as she left it; a draft made after is left alone. Safe to call as often as you
- * like: once a cycle exists, or the schedule is used or switched off, it does nothing.
+ * made is opened as she left it, and a trial for the administrators only opens to everyone, whenever they were made:
+ * the owner, 1 January 2027, "start now for everyone". Safe to call as often as you like: once the schedule is used
+ * or switched off, or the evaluation is open to everyone or closed, it does nothing, and it says which in its reason.
  */
 export async function startDueEvaluation(nowMs = Date.now()): Promise<{ started: boolean; reason: string }> {
   const no = (reason: string) => ({ started: false, reason });
   const setting = await autoStartSetting();
-  if (!startIsDue(setting, nowMs)) return no(setting.on ? "not yet" : "off");
+  if (!startIsDue(setting, nowMs)) return no(setting.done ? "the schedule is already used" : setting.on ? "not yet" : "switched off");
   let cycle: CycleRow | null;
   try {
     cycle = await latestCycle();
@@ -373,18 +374,16 @@ export async function startDueEvaluation(nowMs = Date.now()): Promise<{ started:
     if (missingTable(e)) return no("the evaluation's tables are not created yet");
     throw e;
   }
-  // A trial for the administrators only opens to everyone at the time, and the schedule is used up by it. A trial that
-  // was opened after the time is left as its manager made it, like a draft made after the time.
+  // A trial for the administrators only opens to everyone at the time, and the schedule is used up by it. Until the
+  // schedule is used, a trial waiting after the time opens at the next request, however late it was opened.
   if (cycle && cycle.status === "Open" && adminsOnly(cycle.config)) {
-    if (Date.parse(cycle.opened_at ?? cycle.created_at) > setting.opensAt) return no("a trial opened after the time is left alone");
     const t = new Date(nowMs).toISOString();
     const how = { automatic: true, scheduled_for: setting.opensAtIso };
     const wide = await widenStatements(cycle, { id: "system" }, t, how);
     await db().batch([...wide.statements, saveAutoStart(setting, { done: cycle.id }, cycle.created_by, t)]);
     return { started: true, reason: "opened to everyone" };
   }
-  if (cycle && cycle.status !== "Draft") return no("an evaluation is already running or finished");
-  if (cycle && Date.parse(cycle.created_at) > setting.opensAt) return no("a draft made after the time is left alone");
+  if (cycle && cycle.status !== "Draft") return no(cycle.status === "Open" ? "it is already open to everyone" : "the evaluation is closed");
 
   const people = await loadPeople();
   const plan = planFor(people, cycle?.config ?? {});

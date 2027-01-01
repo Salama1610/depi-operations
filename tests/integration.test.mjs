@@ -7065,7 +7065,8 @@ test("The staff evaluation opens by itself at its time, from the group assignmen
   };
   const callStart = async () => {
     const response = await starting.GET(new Request("https://test.local/api/evaluation/start"));
-    return { status: response.status, body: await response.json() };
+    const { reason, ...body } = await response.json();
+    return { status: response.status, body, reason };
   };
   const count = async (sql, ...args) => Number((await dbRow(sql, ...args)).n);
   const hours = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
@@ -7128,7 +7129,7 @@ test("The staff evaluation opens by itself at its time, from the group assignmen
   const used = await post("EVT-ql", { action: "auto_start", on: false });
   assert.ok(used.status >= 400 && /already been used/.test(used.body.error));
 
-  // ---- a draft the Quality Lead made before the time is opened as she left it; one made after is left alone
+  // ---- a draft the Quality Lead made is opened as she left it, whenever she made it (1 Jan 2027: "start now for everyone")
   await clear();
   await schedule({ opens_at: hours(5) });
   const draft = (await post("EVT-ql", { action: "cycle_create", name: "Quality Lead's own draft" })).body;
@@ -7149,8 +7150,10 @@ test("The staff evaluation opens by itself at its time, from the group assignmen
   const later = (await post("EVT-ql", { action: "cycle_create", name: "A draft made after the time" })).body;
   await schedule({ opens_at: hours(-1) });
   await dbExec("UPDATE evaluation_cycles SET created_at=? WHERE id=?", new Date().toISOString(), later.id);
-  const left = await get("EVT-sup1");
-  assert.equal(left.body.cycle.status, "Draft", "a draft made after the time is never opened for her");
+  const lateOpened = await get("EVT-sup1");
+  assert.equal(lateOpened.body.cycle.status, "Open", "a draft made after the time opens too: the owner asked for it to start now");
+  assert.equal(lateOpened.body.cycle.id, later.id);
+  assert.equal((await callStart()).reason, "the schedule is already used", "the start says why it does nothing");
 
   // ---- switched off, nothing starts; switched back on, it does
   await clear();
@@ -7367,7 +7370,7 @@ test("The staff evaluation can open for the administrators only first, then to e
   await focusFor("EVT-sup1");
   assert.equal((await dbRows("SELECT action FROM audit_events WHERE entity_id=? AND action='Evaluation opened to all staff'", b.id)).length, logged, "it is not repeated");
 
-  // ---- switched off, or opened after the time, a trial stays as its manager made it
+  // ---- switched off, a trial stays as its manager made it; opened after the time it still opens to everyone at the next request
   const c = await draft("Trial, schedule switched off");
   await setting("evaluation:auto-start", { opens_at: hours(-1), off: true });
   await post("EVT-ql", { action: "cycle_open", audience: "admins" });
@@ -7377,9 +7380,9 @@ test("The staff evaluation can open for the administrators only first, then to e
   const d = await draft("Trial, opened after the time");
   await setting("evaluation:auto-start", { opens_at: hours(-1) });
   await post("EVT-ql", { action: "cycle_open", audience: "admins" });
-  assert.equal((await get("EVT-a")).body.cycle, null, "a trial opened after the time is left alone");
-  assert.equal(await focusFor("EVT-a"), false);
-  assert.equal(await told(d.id), d.admins);
+  assert.equal((await get("EVT-a")).body.cycle.status, "Open", "a trial opened after the time opens to everyone at the next request");
+  assert.equal(await focusFor("EVT-a"), true);
+  assert.ok((await told(d.id)) > d.admins, "everyone else is told once");
 
   // ---- the test leaves nothing running
   await clear();

@@ -15,7 +15,8 @@ export async function GET() {
     await rateLimit("evaluation-start", 60, 60);
     const done = await startDueEvaluation();
     if (!done.started) console.log("evaluation automatic start: nothing to do (" + done.reason + ")");
-    return Response.json({ ok: true, started: done.started }, { headers: { "Cache-Control": "no-store" } });
+    // The reason is a few plain words (not yet, already open, closed, switched off): it says why nothing started, and nothing about anyone.
+    return Response.json({ ok: true, started: done.started, reason: done.reason }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return failure(e, "evaluation-start");
   }
