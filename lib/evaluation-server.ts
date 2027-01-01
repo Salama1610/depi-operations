@@ -22,7 +22,7 @@ import {
   relations,
 } from "@/lib/domain/evaluation";
 import { computeNumbers, erpRows, type Standing } from "@/lib/domain/evaluation-numbers";
-import { autoStartFrom, autoStartKey, autoStartValue, focusKey, focusOn, missingTable, startIsDue, type AutoStart } from "@/lib/domain/evaluation-start";
+import { autoStartFrom, autoStartKey, autoStartValue, focusKey, focusOn, missingTable, startIsDue, viewersFrom, viewersKey, type AutoStart } from "@/lib/domain/evaluation-start";
 
 export type CycleRow = {
   id: string;
@@ -317,6 +317,12 @@ export const saveAutoStart = (setting: AutoStart, patch: { off?: boolean; done?:
 export async function focusSetting(): Promise<boolean> {
   const row = (await all("SELECT value FROM system_configuration WHERE key=?", focusKey))[0];
   return focusOn(row?.value);
+}
+
+/** The accounts that may read the ratings: the ones an administrator named. Nobody until then. */
+export async function viewersSetting(): Promise<string[]> {
+  const row = (await all("SELECT value FROM system_configuration WHERE key=?", viewersKey))[0];
+  return viewersFrom(row?.value);
 }
 
 /**

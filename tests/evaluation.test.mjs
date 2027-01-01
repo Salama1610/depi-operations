@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   adminsOnly, bandsFromTarget, bandsOf, checkAnswers, effectiveWeights, metricByKey, metricsFor, minExampleLength, planEvaluation, questions, questionsFor, resultLabel,
-  scorePerson, scoreValue, takesPart, validBands, weightsFor,
+  scorePerson, scoreValue, takesPart, validBands, weightsFor, withoutRatings,
 } from "../lib/domain/evaluation.ts";
 import { computeNumbers } from "../lib/domain/evaluation-numbers.ts";
-import { autoStartFrom, autoStartValue, defaultAutoStart, focusOn, missingTable, startIsDue } from "../lib/domain/evaluation-start.ts";
+import { autoStartFrom, autoStartValue, defaultAutoStart, focusOn, maxViewers, missingTable, startIsDue, viewersFrom } from "../lib/domain/evaluation-start.ts";
 
 // ---------------------------------------------------------------- questions
 test("everyone answers six questions, then those of their kind of work", () => {
@@ -470,4 +470,31 @@ test("a trial is open to the administrators only; anything else is open to every
   assert.equal(takesPart({ audience: "admins" }, admin), true);
   assert.equal(takesPart({ audience: "admins" }, ["Coach", "Operations Systems / Admin"]), true, "an administrator who is also a coach takes part");
   for (const roles of staff) assert.equal(takesPart({ audience: "admins" }, roles), false, roles.join("+") + " waits for the real start");
+});
+
+// ---------------------------------------------------------------- who reads the ratings (1 January 2027)
+test("the ratings can be read only by the people named, and by nobody until someone is named", () => {
+  assert.deepEqual(viewersFrom(undefined), []);
+  assert.deepEqual(viewersFrom("not json"), []);
+  assert.deepEqual(viewersFrom({ ids: "U1" }), [], "a list that is not a list names nobody");
+  assert.deepEqual(viewersFrom(JSON.stringify({ ids: ["U1", "U2", "U1", "", 7, null] })), ["U1", "U2"], "stored as text, without repeats or junk");
+  assert.equal(viewersFrom({ ids: Array.from({ length: 20 }, (_, i) => "U" + i) }).length, maxViewers, "a short list");
+});
+
+test("someone who may not read the ratings still sees how far it has got and the system numbers, but no score or average", () => {
+  const full = scorePerson({ cls: "coach", kind: "Support", config: {}, numbers: [system("graduation_support", 80)], ratings: { manager: [4, 5], worked_with: [3], team: [] } });
+  assert.ok(full.score !== null && full.ratings.manager.mean !== null, "the person has a score to hide");
+  const person = { id: "U1", name: "Someone", score: full };
+  const masked = withoutRatings(person);
+  assert.equal(masked.score.score, null);
+  assert.equal(masked.score.label, null);
+  for (const r of ["manager", "worked_with", "team"]) assert.equal(masked.score.ratings[r].mean, null, r + " average is hidden");
+  assert.equal(masked.score.ratings.manager.count, 2, "how many have answered stays");
+  assert.equal(masked.score.ratings.manager.weight, full.ratings.manager.weight, "the weights stay");
+  assert.equal(masked.score.status, full.status);
+  assert.equal(masked.score.system.score, full.system.score, "a system number is not a rating");
+  assert.deepEqual(masked.score.system.items, full.system.items);
+  assert.equal(masked.name, "Someone");
+  assert.notEqual(person.score.score, null, "the original is not changed");
+  assert.equal(JSON.stringify(masked).includes(String(full.score)), false, "the score appears nowhere in what is sent");
 });

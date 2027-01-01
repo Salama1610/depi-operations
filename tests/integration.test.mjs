@@ -6752,6 +6752,15 @@ test("an account shows its student's gigs on the portal, and a students sheet th
 
 test("The staff evaluation: who may run it, the lists, the comment rule, the services question, the score and the frozen results (31 Dec 2026)", async () => {
   await dbExec("DELETE FROM rate_limits");
+  // Who reads the ratings is a setting (1 Jan 2027) and nobody does until an administrator names them: the Quality Lead of
+  // this test is named, and the block before the close checks the rest.
+  await dbExec(
+    "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    "evaluation:viewers", JSON.stringify({ ids: ["EVT-ql"] }), "Restricted", "owner", new Date().toISOString(),
+  );
+  // This test starts from no evaluation at all. Once the clock passes 1 January 2027 the evaluation's own start fires in any
+  // earlier test that opens the workspace, and would leave a running evaluation behind.
+  for (const table of ["evaluation_answers", "evaluation_assignments", "evaluation_decisions", "evaluation_numbers", "evaluation_cycles"]) await dbExec("DELETE FROM " + table);
   // The evaluation opens by itself from 1 January 2027; this test runs it by hand, so the automatic start is off here.
   await dbExec(
     "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -6971,6 +6980,55 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   await ok("EVT-ql", { action: "reopen", assignment_id: aboutKor1.id });
   await ok("EVT-sup1", { action: "save", assignment_id: aboutKor1.id, answers: { "everyone.reliable": { rating: 4, comment: "" } } });
   await ok("EVT-sup1", { action: "submit", assignment_id: aboutKor1.id, answers: full(4) });
+
+  // ---- who may read the ratings (1 January 2027): the Quality Lead runs it, and only the people an administrator names read them
+  const kor1Of = (body) => body.control.people.find((p) => p.id === "EVT-kor1");
+  const readerView = (await get("EVT-ql", "?view=control")).body;
+  assert.equal(readerView.me.reads, true);
+  assert.equal(readerView.control.reads, true);
+  assert.equal(typeof kor1Of(readerView).score.score, "number", "a reader sees the score");
+  assert.equal(readerView.readers.can_choose, true, "a reader can change who reads");
+  await dbExec("DELETE FROM system_configuration WHERE key=?", "evaluation:viewers");
+  {
+    const closedOff = (await get("EVT-ql", "?view=control")).body;
+    assert.equal(closedOff.me.reads, false, "until an administrator names the readers nobody reads");
+    assert.equal(closedOff.control.reads, false);
+    const k = kor1Of(closedOff);
+    assert.equal(k.score.score, null);
+    assert.equal(k.score.label, null);
+    for (const rel of ["manager", "worked_with", "team"]) assert.equal(k.score.ratings[rel].mean, null, rel + " average is hidden");
+    assert.equal(typeof k.score.system.score, "number", "a system number is not a rating: it stays");
+    assert.ok(k.raters.manager.sent >= 1, "how far it has got stays");
+    assert.equal(typeof k.score.ratings.manager.weight, "number");
+    assert.ok(!JSON.stringify(closedOff.control.people).includes('"mean":3'), "no average reaches the page");
+    assert.equal((await get("EVT-ql", "?person=EVT-kor1")).status, 403, "the answers stay closed");
+    assert.equal((await get("EVT-ql", "?view=responses")).status, 403, "so does the download");
+    assert.deepEqual(closedOff.readers.people, []);
+    assert.equal(closedOff.readers.can_choose, false, "the Quality Lead is not an administrator");
+  }
+  await refused("EVT-ql", { action: "readers_set", ids: ["EVT-ql"] }, /choose who else/);
+  await refused("EVT-a", { action: "readers_set", ids: ["EVT-a"] }, /Quality Lead/);
+  await refused("owner", { action: "readers_set", ids: [] }, /between 1 and 6/);
+  await refused("owner", { action: "readers_set", ids: ["EVT-a"] }, /runs the evaluation/);
+  await refused("owner", { action: "readers_set", ids: ["nobody-here"] }, /runs the evaluation/);
+  await ok("owner", { action: "readers_set", ids: ["owner"] });
+  assert.equal((await get("EVT-ql", "?view=control")).body.me.reads, false, "naming the administrator does not name the Quality Lead");
+  await refused("EVT-ql", { action: "readers_set", ids: ["EVT-ql"] }, /choose who else/);
+  const ownerView = (await get("owner", "?view=control")).body;
+  assert.equal(ownerView.me.reads, true);
+  assert.equal(typeof kor1Of(ownerView).score.score, "number");
+  assert.ok((await get("owner", "?person=EVT-kor1")).body.detail.length >= 1, "a reader reads the answers");
+  assert.ok((await get("owner", "?view=responses")).body.responses.length >= 1, "and takes the download");
+  // A person who was rated sees neither who rated them nor what they said.
+  const rated = (await get("EVT-kor1", "?view=control&person=EVT-kor1")).body;
+  assert.equal(rated.control ?? null, null);
+  assert.equal(rated.detail ?? null, null);
+  assert.equal(rated.readers ?? null, null);
+  assert.equal(rated.me.reads, false);
+  await ok("owner", { action: "readers_set", ids: ["owner", "EVT-ql"] });
+  assert.equal((await get("EVT-ql", "?view=control")).body.me.reads, true, "a reader an administrator names reads");
+  await ok("EVT-ql", { action: "readers_set", ids: ["EVT-ql", "owner"] });
+  assert.ok(Number((await dbRow("SELECT count(*) n FROM audit_events WHERE action=?", "Evaluation readers changed")).n) >= 3, "every change of readers is logged");
 
   // ---- closing freezes the results
   await ok("EVT-ql", { action: "cycle_close" });

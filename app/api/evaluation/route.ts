@@ -6,6 +6,7 @@ import {
   adminsOnly,
   bandsOf,
   checkAnswers,
+  evaluationAdminRoles,
   classLabel,
   maxOverallLength,
   managesEvaluation,
@@ -19,13 +20,14 @@ import {
   takesPart,
   targetOf,
   validBands,
+  withoutRatings,
   type Answer,
   type EvalClass,
   type EvaluationConfig,
   type Relation,
 } from "@/lib/domain/evaluation";
-import { focusKey, missingTable } from "@/lib/domain/evaluation-start";
-import { autoStartSetting, cycleById, focusSetting, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, saveSetting, scoreCycle, startDueEvaluation, widenStatements, type CycleRow, type People } from "@/lib/evaluation-server";
+import { focusKey, maxViewers, missingTable, viewersKey } from "@/lib/domain/evaluation-start";
+import { autoStartSetting, cycleById, focusSetting, latestCycle, loadPeople, openNotices, planFor, saveAutoStart, saveSetting, scoreCycle, startDueEvaluation, viewersSetting, widenStatements, type CycleRow, type People } from "@/lib/evaluation-server";
 
 export const dynamic = "force-dynamic";
 
@@ -39,10 +41,14 @@ export const dynamic = "force-dynamic";
 // the results and each rater's answers. A person never sees their own result
 // here. The rules are in lib/domain/evaluation; the answers are never written to
 // the audit log, only that someone answered.
+//
+// Who reads the ratings is narrower still (the owner, 1 January 2027): the Quality Lead and the administrators run the
+// evaluation and see who has answered, but only the people named in the readers setting see the scores, the averages,
+// each person's answers and comments, and the download. Nobody is named until an administrator names them.
 const noStore = { headers: { "Cache-Control": "private, no-store" } };
 const clean = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
-type Req = { u: any; people: People; manages: boolean };
+type Req = { u: any; people: People; manages: boolean; reads: boolean };
 
 /** The questions this rater is asked about this person. */
 function shownFor(a: { ratee_id: string; ratee_class: string }, rater: { id: string; roles: string[] }, people: People) {
@@ -82,6 +88,23 @@ async function mineFor(cycle: CycleRow, r: Req) {
   });
 }
 
+/**
+ * For the managers: who reads the ratings, whether the signed-in person may change that list, and who could be added.
+ * With no list yet an administrator names the first readers; after that only the readers change it.
+ */
+function readersFor(u: any, ids: string[], people: People) {
+  const names = new Map(people.users.map((p) => [p.id, p.name] as const));
+  const admin = evaluationAdminRoles.some((role) => (u.roles ?? []).includes(role));
+  return {
+    people: ids.map((id) => ({ id, name: names.get(id) ?? id })),
+    can_choose: ids.length ? ids.includes(u.id) : admin,
+    choices: people.users
+      .filter((p) => (Number(p.active) === 1 || (p.active as unknown) === true) && managesEvaluation(p.roles ?? []))
+      .map((p) => ({ id: p.id, name: p.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
 const publicCycle = (c: CycleRow) => ({ id: c.id, name: c.name, status: c.status, audience: adminsOnly(c.config) ? "admins" : "everyone", opened_at: c.opened_at, closed_at: c.closed_at });
 
 /** Everything the Quality Lead sees: settings, lists, progress, and each person's score. */
@@ -117,7 +140,9 @@ async function controlFor(cycle: CycleRow, r: Req) {
       suggested: m.suggested ?? null,
       bands: bandsOf(m, cycle.config),
     })),
-    people: scored.people,
+    // Whoever is not a reader sees how far it has got and the system numbers, never the ratings or what they average to.
+    people: r.reads ? scored.people : (scored.people as any[]).map(withoutRatings),
+    reads: r.reads,
     raters: [...sent.entries()]
       .map(([id, v]) => ({ id, name: names.get(id) ?? id, ...v }))
       .sort((a, b) => b.assigned - b.sent - (a.assigned - a.sent) || a.name.localeCompare(b.name)),
@@ -210,6 +235,13 @@ export async function GET(req: Request) {
     await rateLimit("evaluation:" + u.id, 40, 60);
     const url = new URL(req.url);
     const manages = managesEvaluation(u.roles);
+    const readerIds = manages ? await viewersSetting().catch(() => [] as string[]) : [];
+    const reads = manages && readerIds.includes(u.id);
+    let loaded: Promise<People> | null = null;
+    const peopleOnce = () => {
+      loaded = loaded ?? loadPeople();
+      return loaded;
+    };
     let cycle: CycleRow | null = null;
     let ready = true;
     try {
@@ -232,7 +264,7 @@ export async function GET(req: Request) {
     if (cycle && !manages && !takesPart(cycle.config, u.roles)) cycle = null;
     const waiting = !cycle || cycle.status === "Draft" || trial ? await autoStartSetting().catch(() => null) : null;
     const out: Record<string, unknown> = {
-      me: { id: u.id, manages },
+      me: { id: u.id, manages, reads },
       cycle: cycle ? publicCycle(cycle) : null,
       mine: [],
       control: null,
@@ -240,18 +272,21 @@ export async function GET(req: Request) {
       ...(manages && !ready ? { not_ready: true } : {}),
       // Whether every other page is hidden while the evaluation is open: the managers see it, and can switch it.
       ...(manages ? { focus: { on: await focusSetting().catch(() => true) } } : {}),
+      ...(manages ? { readers: readersFor(u, readerIds, await peopleOnce()) } : {}),
     };
     if (!cycle) return Response.json(out, noStore);
-    const people = await loadPeople();
-    const r: Req = { u, people, manages };
+    const people = await peopleOnce();
+    const r: Req = { u, people, manages, reads };
     if (cycle.status !== "Draft" && takesPart(cycle.config, u.roles)) out.mine = await mineFor(cycle, r);
     if (manages && url.searchParams.get("view") === "control") out.control = await controlFor(cycle, r);
     if (manages && url.searchParams.get("view") === "responses") {
+      if (!reads) throw new Refusal("Only the people chosen to read the ratings can download them.", 403);
       const responses = await responsesFor(cycle);
       await db().batch([auditStmt(u, "Evaluation responses exported", cycle.id, { rows: responses.length })]);
       out.responses = responses;
     }
     if (manages && url.searchParams.get("person")) {
+      if (!reads) throw new Refusal("Only the people chosen to read the ratings can open the answers.", 403);
       const person = clean(url.searchParams.get("person"), 80);
       await db().batch([auditStmt(u, "Evaluation answers read", cycle.id, { ratee: person })]);
       out.detail = await detailFor(cycle, person);
@@ -349,6 +384,26 @@ export async function POST(req: Request) {
         saveSetting(focusKey, { off: !x.on }, u.id, t),
         auditStmt(u, "Evaluation hiding of the other pages changed", "evaluation-focus", { on: x.on === true }),
       ]);
+      return Response.json({ ok: true });
+    }
+
+    // Who may read the ratings. With no list yet an administrator names the first readers; after that only the readers
+    // change the list. The people chosen must be accounts that run the evaluation, so a reader can also run it.
+    if (action === "readers_set") {
+      const current = await viewersSetting();
+      const admin = evaluationAdminRoles.some((role) => u.roles.includes(role));
+      if (!(current.length ? current.includes(u.id) : admin)) throw new Refusal("Only the people who can read the ratings choose who else can.", 403);
+      const ids = [...new Set((Array.isArray(x.ids) ? x.ids : []).map((v: unknown) => clean(v, 80)).filter(Boolean))] as string[];
+      ensure(ids.length >= 1 && ids.length <= maxViewers, `Choose between 1 and ${maxViewers} people.`);
+      const everyone = await loadPeople();
+      for (const id of ids) {
+        const p = everyone.users.find((q) => q.id === id);
+        ensure(
+          p && (Number(p.active) === 1 || (p.active as unknown) === true) && managesEvaluation(p.roles ?? []),
+          "Each person chosen must be an active account that runs the evaluation (the Quality Lead or an administrator).",
+        );
+      }
+      await db().batch([saveSetting(viewersKey, { ids }, u.id, t), auditStmt(u, "Evaluation readers changed", "evaluation-readers", { ids })]);
       return Response.json({ ok: true });
     }
 

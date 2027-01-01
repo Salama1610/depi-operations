@@ -75,5 +75,19 @@ export const focusKey = "evaluation:focus";
  */
 export const focusOn = (raw: unknown) => parse(raw).off !== true;
 
+/**
+ * Who may read the ratings (the owner, 1 January 2027: "the ratings should be anonymous for the rated person, only me and
+ * Salama can see them for now"). The setting holds { ids: string[] }: staff accounts that run the evaluation. With nothing
+ * saved nobody can read them, so the scores, the averages, each person's answers and comments, and the download of the
+ * responses stay closed until someone is named. Whoever else runs the evaluation still sees who has answered.
+ */
+export const viewersKey = "evaluation:viewers";
+export const maxViewers = 6;
+export function viewersFrom(raw: unknown): string[] {
+  const ids = parse(raw).ids;
+  if (!Array.isArray(ids)) return [];
+  return [...new Set(ids.filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 80))].slice(0, maxViewers);
+}
+
 /** Whether an error is the database saying a table does not exist (the evaluation's tables are not created yet). */
 export const missingTable = (e: unknown) => /no such table|does not exist|42P01|undefined_table|could not find the table/i.test(String((e as any)?.message ?? e ?? "") + " " + String((e as any)?.code ?? ""));

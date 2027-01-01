@@ -516,6 +516,16 @@ export function scorePerson(input: ScoreInput): PersonScore {
 /** Whether this person may run the evaluation (build the lists, open and close it, set bands, decide). */
 export const managesEvaluation = (roles: string[]) => can(roles, evaluationManagers);
 
+/**
+ * A person as someone who may not read the ratings sees them: the score, the result and the three averages are taken out.
+ * What stays is how far the evaluation has got (who has sent, the status, the weights) and the system numbers, which are
+ * not ratings, so the Quality Lead can still run it and decide for people with no system number.
+ */
+export function withoutRatings<T extends { score: PersonScore }>(p: T): T {
+  const ratings = Object.fromEntries(relations.map((r) => [r, { ...p.score.ratings[r], mean: null }])) as PersonScore["ratings"];
+  return { ...p, score: { ...p.score, score: null, label: null, ratings } };
+}
+
 /** The people who take part in an evaluation that is open to the administrators only. */
 export const evaluationAdminRoles = ["Operations Systems / Admin"];
 /** Whether an evaluation is a trial, open to the administrators only, before it opens to everyone (31 December 2026). */

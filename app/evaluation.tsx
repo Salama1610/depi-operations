@@ -458,7 +458,7 @@ function PersonDetail({ p, c, act, busy }: { p: Row; c: Row; act: (b: Row) => Pr
           <tr>
             <th>{t("Who rated")}</th>
             <th className="num">{t("Sent")}</th>
-            <th className="num">{t("Average")}</th>
+            {c.reads && <th className="num">{t("Average")}</th>}
             <th className="num">{t("Weight")}</th>
           </tr>
         </thead>
@@ -467,14 +467,14 @@ function PersonDetail({ p, c, act, busy }: { p: Row; c: Row; act: (b: Row) => Pr
             <tr key={r}>
               <td>{t(relationLabel[r])}</td>
               <td className="num"><Num>{p.raters[r].sent} / {p.raters[r].assigned}</Num></td>
-              <td className="num"><Num>{s.ratings[r].mean ?? "—"}</Num></td>
+              {c.reads && <td className="num"><Num>{s.ratings[r].mean ?? "—"}</Num></td>}
               <td className="num"><Num>{s.ratings[r].weight}%</Num></td>
             </tr>
           ))}
           <tr>
             <td>{t("System numbers")}</td>
             <td className="num">—</td>
-            <td className="num"><Num>{s.system.score ?? "—"}</Num></td>
+            {c.reads && <td className="num"><Num>{s.system.score ?? "—"}</Num></td>}
             <td className="num"><Num>{s.system.weight}%</Num></td>
           </tr>
         </tbody>
@@ -497,10 +497,12 @@ function PersonDetail({ p, c, act, busy }: { p: Row; c: Row; act: (b: Row) => Pr
           )}
         </div>
       )}
-      <button type="button" className="small-btn" onClick={() => setReading(!reading)}>
-        <Eye size={14} /> {t(reading ? "Hide the answers" : "Read the answers")}
-      </button>
-      {reading && <Answers person={p.id} />}
+      {c.reads && (
+        <button type="button" className="small-btn" onClick={() => setReading(!reading)}>
+          <Eye size={14} /> {t(reading ? "Hide the answers" : "Read the answers")}
+        </button>
+      )}
+      {c.reads && reading && <Answers person={p.id} />}
     </div>
   );
 }
@@ -518,8 +520,11 @@ function Results({ c, act, busy }: { c: Row; act: (b: Row) => Promise<boolean>; 
     [c.people, q, cls],
   );
   const count = (k: string) => (c.people as Row[]).filter((p) => p.score.status === k).length;
+  const reads = Boolean(c.reads);
+  const cols = reads ? 8 : 6;
   return (
     <div className="ev-view">
+      {!reads && <p className="footnote">{t("The scores, averages, answers and comments are hidden from you. The people who can read them are named under Settings.")}</p>}
       <div className="fr-kpis">
         <div><span>{t("People")}</span><strong><Num>{c.people.length}</Num></strong></div>
         <div className="is-ok"><span>{t(statusLabel.complete)}</span><strong><Num>{count("complete")}</Num></strong></div>
@@ -545,8 +550,8 @@ function Results({ c, act, busy }: { c: Row; act: (b: Row) => Promise<boolean>; 
           <thead>
             <tr>
               <th>{t("Person")}</th>
-              <th className="num">{t("Score")}</th>
-              <th>{t("Result")}</th>
+              {reads && <th className="num">{t("Score")}</th>}
+              {reads && <th>{t("Result")}</th>}
               <th>{t("Status")}</th>
               <th className="num ev-opt">{t("System")}</th>
               <th className="num ev-opt">{t("Manager")}</th>
@@ -563,22 +568,22 @@ function Results({ c, act, busy }: { c: Row; act: (b: Row) => Promise<boolean>; 
                     <small className="footnote"> {t(kindLabel(p.class))}{p.kind ? ` · ${p.kind}` : ""}</small>
                   </td>
                   {/* Until the manager has rated, the only number is the system's own: it stays in the System column, not here as a score. */}
-                  <td className="num"><strong><Num>{p.score.status === "waiting" ? "—" : p.score.score ?? "—"}</Num></strong></td>
-                  <td>{p.score.label && p.score.status !== "waiting" ? t(p.score.label) : "—"}</td>
+                  {reads && <td className="num"><strong><Num>{p.score.status === "waiting" ? "—" : p.score.score ?? "—"}</Num></strong></td>}
+                  {reads && <td>{p.score.label && p.score.status !== "waiting" ? t(p.score.label) : "—"}</td>}
                   <td><span className={"cue " + cueOf[p.score.status]}>{t(statusLabel[p.score.status])}</span></td>
                   <td className="num ev-opt"><Num>{p.score.system.score ?? "—"}</Num></td>
                   {relations.map((r) => (
-                    <td key={r} className="num ev-opt"><Num>{p.score.ratings[r].mean ?? "—"}</Num><small className="footnote"> <bdi dir="ltr">{p.raters[r].sent}/{p.raters[r].assigned}</bdi></small></td>
+                    <td key={r} className="num ev-opt">{reads && <Num>{p.score.ratings[r].mean ?? "—"}</Num>}<small className="footnote"> <bdi dir="ltr">{p.raters[r].sent}/{p.raters[r].assigned}</bdi></small></td>
                   ))}
                 </tr>
                 {open === p.id && (
                   <tr className="ev-detail-row">
-                    <td colSpan={8}><PersonDetail p={p} c={c} act={act} busy={busy} /></td>
+                    <td colSpan={cols}><PersonDetail p={p} c={c} act={act} busy={busy} /></td>
                   </tr>
                 )}
               </Fragment>
             ))}
-            {!rows.length && <tr><td colSpan={8}><small className="footnote">{t("No one matches.")}</small></td></tr>}
+            {!rows.length && <tr><td colSpan={cols}><small className="footnote">{t("No one matches.")}</small></td></tr>}
           </tbody>
         </table>
       </div>
@@ -836,6 +841,58 @@ function Settings({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) =
   );
 }
 
+/** Who may read the ratings. Everyone else who runs the evaluation sees only how far it has got. */
+function Readers({ readers, act, busy }: { readers: Row | null; act: (b: Row) => Promise<boolean>; busy: boolean }) {
+  const t = useT();
+  const [pick, setPick] = useState("");
+  if (!readers) return null;
+  const chosen: Row[] = readers.people;
+  const ids: string[] = chosen.map((p) => p.id);
+  return (
+    <section className="fr-panel ev-view">
+      <h3>{t("Who can read the ratings")}</h3>
+      <p className="footnote">{t("Only the people named here can read the scores, the averages, each person's answers and comments, and download the responses. Everyone else who runs the evaluation sees only who has answered. The person rated never sees who rated them.")}</p>
+      <div className="chip-row">
+        {chosen.map((p) => (
+          <span key={p.id} className="cue is-info ev-person">
+            {p.name}
+            {readers.can_choose && ids.length > 1 && (
+              <button
+                type="button"
+                className="chip-x"
+                aria-label={t("Remove")}
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(t("Remove {v0} from the people who can read the ratings?", { v0: p.name }))) act({ action: "readers_set", ids: ids.filter((i) => i !== p.id) });
+                }}
+              >
+                ×
+              </button>
+            )}
+          </span>
+        ))}
+        {!chosen.length && <small className="footnote">{t("Nobody can read the ratings yet. An administrator chooses who.")}</small>}
+      </div>
+      {readers.can_choose ? (
+        <div className="qr-form-row ev-add">
+          <SearchableSelect
+            value={pick}
+            onChange={setPick}
+            options={(readers.choices as Row[]).filter((p) => !ids.includes(p.id)).map((p) => ({ value: p.id, label: p.name }))}
+            placeholder={t("Choose a person")}
+            label={t("Choose a person")}
+          />
+          <button type="button" className="small-btn" disabled={busy || !pick} onClick={async () => { if (await act({ action: "readers_set", ids: [...ids, pick] })) setPick(""); }}>
+            <Plus size={14} /> {t("Add")}
+          </button>
+        </div>
+      ) : chosen.length ? (
+        <small className="footnote">{t("Only the people named here can change this list.")}</small>
+      ) : null}
+    </section>
+  );
+}
+
 function How() {
   const t = useT();
   return (
@@ -849,12 +906,13 @@ function How() {
         <li>{t("4.5 to 5 Excellent; 3.5 to 4.4 Good; 2.5 to 3.4 Needs improvement; under 2.5 Below standard.")}</li>
         <li>{t("Backup coaches are not evaluated. Coaches who were replaced during the round are.")}</li>
         <li>{t("Nobody rates themselves, and nobody sees their own result here.")}</li>
+        <li>{t("Only the people the administrators name can read the ratings and who gave them. The person rated never sees who rated them.")}</li>
       </ul>
     </section>
   );
 }
 
-function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; focus: Row | null; reload: () => void }) {
+function Control({ cycle, starts, notReady, focus, readers, reload }: { cycle: Row | null; starts: Row | null; notReady: boolean; focus: Row | null; readers: Row | null; reload: () => void }) {
   const t = useT();
   const when = useWhen();
   const [c, setC] = useState<Row | null>(null);
@@ -879,7 +937,7 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
       if (body.action === "build_lists") toast.success(t("Lists built: {v0} people, {v1} raters added.", { v0: v.people, v1: v.added }));
       else toast.success(t("Done."));
       load();
-      if (["cycle_create", "cycle_open", "cycle_widen", "cycle_close", "auto_start"].includes(body.action)) reload();
+      if (["cycle_create", "cycle_open", "cycle_widen", "cycle_close", "auto_start", "readers_set"].includes(body.action)) reload();
       return true;
     } catch (e) {
       toast.error(t(failureText(e)));
@@ -929,13 +987,10 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
         rows: (c.people as Row[]).map((p) => ({
           Person: p.name,
           "Kind of work": p.class,
-          Score: p.score.status === "waiting" ? null : p.score.score,
-          Result: p.score.label,
+          ...(c.reads ? { Score: p.score.status === "waiting" ? null : p.score.score, Result: p.score.label } : {}),
           Status: statusLabel[p.score.status],
           "System score": p.score.system.score,
-          "Manager average": p.score.ratings.manager.mean,
-          "Worked with them average": p.score.ratings.worked_with.mean,
-          "Team average": p.score.ratings.team.mean,
+          ...(c.reads ? { "Manager average": p.score.ratings.manager.mean, "Worked with them average": p.score.ratings.worked_with.mean, "Team average": p.score.ratings.team.mean } : {}),
           "Manager sent": `${p.raters.manager.sent}/${p.raters.manager.assigned}`,
           "Worked with them sent": `${p.raters.worked_with.sent}/${p.raters.worked_with.assigned}`,
           "Team sent": `${p.raters.team.sent}/${p.raters.team.assigned}`,
@@ -959,6 +1014,7 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
       <div className="ev-control">
       <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />
       <FocusSwitch focus={focus} act={act} busy={busy} />
+      <Readers readers={readers} act={act} busy={busy} />
       <section className="fr-panel ev-view">
         <h3>{t("Start the staff evaluation")}</h3>
         <p className="footnote">{t("You run the evaluation: build the lists, open it for the raters, follow who has answered, and close it to freeze the results.")}</p>
@@ -983,6 +1039,7 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
     <div className="ev-control">
       {cycle.status === "Draft" && <AutoStart starts={starts} notReady={notReady} act={act} busy={busy} />}
       {cycle.status !== "Closed" && <FocusSwitch focus={focus} act={act} busy={busy} />}
+      {readers && !readers.people.length && tab !== "settings" && <Readers readers={readers} act={act} busy={busy} />}
       <section className="fr-panel">
         <header>
           <h3>{cycle.name}</h3>
@@ -1022,9 +1079,11 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
           <button type="button" className="small-btn" onClick={download}>
             <Download size={14} /> {t("Download the results")}
           </button>
-          <button type="button" className="small-btn" disabled={busy} onClick={downloadResponses}>
-            <Download size={14} /> {t("Download the responses")}
-          </button>
+          {c.reads && (
+            <button type="button" className="small-btn" disabled={busy} onClick={downloadResponses}>
+              <Download size={14} /> {t("Download the responses")}
+            </button>
+          )}
         </div>
         {cycle.status === "Open" && cycle.audience === "admins" && (
           <small className="footnote">
@@ -1048,6 +1107,7 @@ function Control({ cycle, starts, notReady, focus, reload }: { cycle: Row | null
       {tab === "progress" && <Progress c={c} />}
       {tab === "lists" && <Lists c={c} cycle={cycle} act={act} busy={busy} />}
       {tab === "numbers" && <Numbers c={c} cycle={cycle} act={act} busy={busy} />}
+      {tab === "settings" && <Readers readers={readers} act={act} busy={busy} />}
       {tab === "settings" && <Settings c={c} cycle={cycle} act={act} busy={busy} />}
       {tab === "how" && <How />}
     </div>
@@ -1103,7 +1163,7 @@ export function Evaluation() {
           </button>
         </div>
       )}
-      {manages && tab === "questions" ? <QuestionPreview /> : tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} focus={data.focus ?? null} reload={load} />}
+      {manages && tab === "questions" ? <QuestionPreview /> : tab === "mine" || !manages ? <Mine cycle={data.cycle} mine={data.mine} starts={data.starts ?? null} reload={load} /> : <Control cycle={data.cycle} starts={data.starts ?? null} notReady={Boolean(data.not_ready)} focus={data.focus ?? null} readers={data.readers ?? null} reload={load} />}
     </div>
   );
 }
