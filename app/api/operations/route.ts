@@ -1,5 +1,6 @@
 import { failure } from "@/lib/errors";
 import { evaluationFocus } from "@/lib/evaluation-server";
+import { blankWorkspace, lockedMessage } from "@/lib/domain/evaluation-lock";
 import { Refusal } from "@/lib/domain/rules";
 import { notify, policyChecks } from "@/lib/automation";
 import { distributeEvenly, spread } from "@/lib/domain/qc-assignment";
@@ -23,6 +24,7 @@ import {
   keepsAccounts,
   auditStmt,
   loadData,
+  lockedFor,
   graduationStmt,
   appliedPolicy,
   rateLimit,
@@ -488,7 +490,8 @@ export async function GET(req?: Request) {
     // database round trip from every ordinary request.
     let u: any;
     try {
-      u = await actor();
+      // Allowed while the staff evaluation locks the rest: what it sends then carries no records (below).
+      u = await actor({ whileLocked: true });
     } catch (error) {
       // Somebody not signed in at all is told so, before anything else.
       await identity();
@@ -504,6 +507,8 @@ export async function GET(req?: Request) {
     }
     lap("actor");
     const student = params.get("student");
+    // While the staff evaluation is open to everyone, a real account is sent no record of any kind.
+    if (student || params.get("part")) ensure(!(await lockedFor(u)), lockedMessage);
     if (student) {
       const records: any = await studentRecords(u, student);
       slimForBrowser(records);
@@ -526,7 +531,9 @@ export async function GET(req?: Request) {
       lap("load");
       return jsonResponse(lists, timings);
     }
-    const data: any = await loadData(u, { lite: params.get("lite") === "1" });
+    const focus = await evaluationFocus();
+    let data: any = await loadData(u, { lite: params.get("lite") === "1" });
+    if (focus && !isDemo(u)) data = blankWorkspace(data);
     lap("load");
     timings.db = loadTimings.db;
     timings.enrich = loadTimings.enrich;
@@ -537,7 +544,7 @@ export async function GET(req?: Request) {
     for (const e of data.evidence) delete e.applied_policy;
     slimForBrowser(data);
     // While a staff evaluation is open every other page is hidden (31 December 2026); the shell reads this one flag.
-    data.evaluationFocus = await evaluationFocus();
+    data.evaluationFocus = focus;
     return jsonResponse(data, timings);
   } catch (e: any) {
     return failure(e, "operations", { refusalStatus: 403 });

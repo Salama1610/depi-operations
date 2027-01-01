@@ -111,7 +111,7 @@ function FocusSwitch({ focus, act, busy }: { focus: Row | null; act: (b: Row) =>
     <section className="fr-panel ev-view">
       <p className="footnote">
         {focus.on
-          ? t("While the evaluation is open, every other page is hidden from everyone, so people see only this one. Closing the evaluation brings them back.")
+          ? t("While the evaluation is open, every other page is hidden from everyone and the server refuses every other request, so people can see only this one. Closing the evaluation, or showing the other pages again, brings them back.")
           : t("The other pages stay visible while the evaluation is open.")}
       </p>
       <div className="ev-actions">

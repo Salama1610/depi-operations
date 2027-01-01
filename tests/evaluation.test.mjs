@@ -5,6 +5,7 @@ import {
   scorePerson, scoreValue, takesPart, validBands, weightsFor, withoutRatings,
 } from "../lib/domain/evaluation.ts";
 import { computeNumbers } from "../lib/domain/evaluation-numbers.ts";
+import { blankWorkspace, lockKeeps, lockedMessage } from "../lib/domain/evaluation-lock.ts";
 import { autoStartFrom, autoStartValue, defaultAutoStart, focusOn, maxViewers, missingTable, startIsDue, viewersFrom } from "../lib/domain/evaluation-start.ts";
 
 // ---------------------------------------------------------------- questions
@@ -529,4 +530,21 @@ test("a named supervisors' manager is the only one: another Project Operations a
   assert.deepEqual(of(empty, "sup1", "manager"), ["po", "po2"], "nobody named: the Project Operations accounts that are not administrators");
   const gone = plan(["nobody-here"]);
   assert.deepEqual(of(gone, "sup1", "manager"), ["po", "po2"], "a name that is not an account is ignored");
+});
+
+// ---------------------------------------------------------------- the stronger lock (1 January 2027)
+test("a locked workspace carries the account and the programme's settings, and no record of any kind", () => {
+  const full = {
+    user: { id: "u1" }, lite: true, workspaceMode: "production", serverTime: "now", teamCoordinators: null,
+    students: [{ id: "S1" }], groups: [{ id: "G1" }], tasks: [1], audit: [1], staff: [1], accounts: [1], purchasedStudents: ["S1"], aListAddedLater: [1],
+    tracks: [{ id: "T" }], taskBank: [1], gates: [1], fxRates: [1], policies: [1], roles: ["Coach"],
+  };
+  const blank = blankWorkspace(full);
+  for (const key of ["students", "groups", "tasks", "audit", "staff", "accounts", "purchasedStudents", "aListAddedLater"]) assert.deepEqual(blank[key], [], key + " is emptied, a list added later included");
+  for (const key of lockKeeps) assert.deepEqual(blank[key], full[key], key + " is the programme's setting, so it stays");
+  assert.deepEqual(blank.user, { id: "u1" });
+  assert.equal(blank.lite, true);
+  assert.equal(blank.teamCoordinators, null);
+  assert.equal(full.students.length, 1, "the original is not changed");
+  assert.match(lockedMessage, /Everything else is closed/);
 });

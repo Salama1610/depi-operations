@@ -6,6 +6,9 @@ import { DEMO_PASSWORD, isDemo, sameSide } from "./demo";
 import { cairoDay, programmeWeekStart } from "./domain/programme-week";
 import { portalFiguresByStudent, portalGraduation, withTrackGraduates } from "./domain/portal-figures";
 import { reviewOfGigSql } from "./domain/portal-review";
+import { adminsOnly } from "./domain/evaluation";
+import { focusKey, focusOn, missingTable } from "./domain/evaluation-start";
+import { lockedMessage } from "./domain/evaluation-lock";
 import {
   ensure,
   can,
@@ -67,17 +70,59 @@ export async function identity() {
     email;
   return { id: user.id, email, name };
 }
-export async function actor() {
+/**
+ * Whether the server is closed to everything but the staff evaluation right now: the latest evaluation is open to
+ * everyone (not an administrators-only trial) and the hiding of the other pages has not been switched off. It is read
+ * together with the account lookup, in one trip, and it never throws: if the evaluation's tables are missing or the read
+ * fails, nothing is closed.
+ */
+export async function focusLocked(): Promise<boolean> {
+  try {
+    const row: any = (
+      await all(
+        `SELECT (SELECT status FROM evaluation_cycles ORDER BY created_at DESC LIMIT 1) status,
+                (SELECT config FROM evaluation_cycles ORDER BY created_at DESC LIMIT 1) config,
+                (SELECT value FROM system_configuration WHERE key=?) focus`,
+        focusKey,
+      )
+    )[0];
+    let config: any = row?.config;
+    if (typeof config === "string") {
+      try {
+        config = JSON.parse(config);
+      } catch {
+        config = null;
+      }
+    }
+    return row?.status === "Open" && !adminsOnly(config) && focusOn(row?.focus);
+  } catch (e: any) {
+    if (!missingTable(e)) console.error("evaluation lock check failed:", e?.message ?? e);
+    return false;
+  }
+}
+/** The account is a real one and the server is closed to everything but the evaluation. */
+export const lockedFor = async (u: { id?: string } | null | undefined) => !isDemo(u) && (await focusLocked());
+
+/**
+ * The member of staff making the request. While the staff evaluation is open to everyone (see `focusLocked`) a real
+ * account is refused here, so every route is closed by default; the few that must keep working pass `whileLocked`:
+ * the evaluation itself, the workspace load (which then carries no records) and the evaluation's notices.
+ */
+export async function actor(options: { whileLocked?: boolean } = {}) {
   const i = await identity();
-  const u: any = await stmt(
-    "SELECT * FROM users WHERE (id=? OR email=?) AND active=1",
-    i.id,
-    i.email,
-  ).first();
+  const [u, locked]: any = await Promise.all([
+    stmt(
+      "SELECT * FROM users WHERE (id=? OR email=?) AND active=1",
+      i.id,
+      i.email,
+    ).first(),
+    options.whileLocked ? false : focusLocked(),
+  ]);
   ensure(
     u,
     "Your account has not been added to this staff workspace. Ask an administrator for access.",
   );
+  ensure(!(locked && !isDemo(u)), lockedMessage);
   return { ...u, roles: JSON.parse(u.roles), scopes: JSON.parse(u.scopes) };
 }
 export async function studentByIdentity(i: { id: string; email: string }) {

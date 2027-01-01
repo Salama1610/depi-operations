@@ -222,6 +222,13 @@ const importPost = async (payload) => {
 };
 test("full seeded backend workflow and permission gates", async () => {
   await check("setup", { mode: "production" });
+  // The staff evaluation opens by itself at its time (1 January 2027) and then closes the server to everything else, so on
+  // today's real date it would start inside the first test that loads the workspace and lock every test after it. The
+  // evaluation's own tests set the schedule themselves; every other test runs with it switched off.
+  await dbExec(
+    "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    "evaluation:auto-start", JSON.stringify({ off: true }), "Restricted", "owner", new Date().toISOString(),
+  );
   assert.equal((await dbRow("SELECT count(*) n FROM students")).n, 0);
   await check("load_demo_data", { request_id: "load-synthetic-pilot-once" });
   await check("load_demo_data", { request_id: "load-synthetic-pilot-once" });
@@ -7266,6 +7273,108 @@ test("While the staff evaluation is open every other page is hidden from everyon
   await clear();
   await setting("evaluation:auto-start", { off: true });
   await setting("evaluation:focus", {});
+  current = { id: "owner", email: "owner@example.com" };
+});
+
+test("While the staff evaluation is open to everyone the server refuses everything else to real accounts (1 Jan 2027)", async () => {
+  await dbExec("DELETE FROM rate_limits");
+  const evaluation = await route("evaluation");
+  const operations = await route("operations");
+  const notifications = await route("notifications");
+  const dashboard = await route("dashboard");
+  const as = (id) => {
+    current = { id, email: id.toLowerCase() + "@example.invalid" };
+  };
+  const call = async (handler, id, path = "/api/x", init) => {
+    as(id);
+    const response = await handler(new Request("https://test.local" + path, init));
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  const post = (id, body) => call(evaluation.POST, id, "/api/evaluation", { method: "POST", body: JSON.stringify(body) });
+  const closed = (r) => r.status >= 400 && /Everything else is closed/.test(String(r.body.error ?? ""));
+  const setting = (key, value) =>
+    dbExec(
+      "INSERT INTO system_configuration(key,value,classification,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      key, JSON.stringify(value), "Restricted", "owner", new Date().toISOString(),
+    );
+  const clear = async () => {
+    for (const t of ["evaluation_answers", "evaluation_numbers", "evaluation_decisions", "evaluation_assignments", "evaluation_cycles"]) await dbExec("DELETE FROM " + t);
+    await dbExec("DELETE FROM notifications WHERE source LIKE 'evaluation-open:%' OR source LIKE 'lock-test:%'");
+  };
+  const notice = (id, recipient, kind) =>
+    dbExec("INSERT INTO notifications VALUES(?,?,?,?,?,?,?,?,?)", id, recipient, "A " + kind + " notice", kind, "X-1", "Info", "lock-test:" + id, new Date().toISOString(), null);
+  assert.ok(await dbRow("SELECT id FROM users WHERE id='EVT-ql'"), "this test follows the evaluation tests");
+  await dbExec("INSERT OR IGNORE INTO users(id,email,name,roles,scopes,active) VALUES(?,?,?,?,?,1)", "DEMO-EVT-1", "demo-evt-1@example.invalid", "Demo EVT", JSON.stringify(["Coach"]), "[]");
+  await clear();
+  await setting("evaluation:auto-start", { off: true });
+  await setting("evaluation:focus", {});
+  await notice("LOCK-N1", "EVT-a", "quality");
+  await notice("LOCK-N2", "DEMO-EVT-1", "quality");
+  const payload = async (id, query = "?lite=1") => {
+    const r = await call(operations.GET, id, "/api/operations" + query);
+    assert.equal(r.status, 200, id + " " + JSON.stringify(r.body).slice(0, 120));
+    return r.body;
+  };
+
+  // ---- before it is open nothing is closed, and a real workspace carries records
+  assert.ok((await payload("owner")).groups.length > 0, "an administrator's workspace carries groups before the evaluation is open");
+  assert.equal(closed(await call(dashboard.GET, "owner")), false);
+  await post("EVT-ql", { action: "cycle_create", name: "Lock test" });
+  await post("EVT-ql", { action: "build_lists" });
+  assert.equal(closed(await call(dashboard.GET, "owner")), false, "a draft closes nothing");
+
+  // ---- open to everyone: a real account is refused everything but the evaluation
+  assert.equal((await post("EVT-ql", { action: "cycle_open" })).status, 200);
+  for (const id of ["owner", "EVT-ql", "EVT-a", "EVT-sup1", "EVT-cops"]) {
+    assert.ok(closed(await call(dashboard.GET, id)), id + ": another route is refused");
+    assert.ok(closed(await call(operations.POST, id, "/api/operations", { method: "POST", body: JSON.stringify({ action: "complete_task", id: "T-1" }) })), id + ": no change is accepted");
+    assert.ok(closed(await call(operations.GET, id, "/api/operations?student=S-1")), id + ": no student record");
+    assert.ok(closed(await call(operations.GET, id, "/api/operations?part=sessions")), id + ": no sessions list");
+    const blank = await payload(id);
+    assert.equal(blank.evaluationFocus, true, id);
+    assert.equal(blank.user.id, id, "the shell still knows who is signed in");
+    for (const key of ["students", "groups", "tasks", "sessions", "attendance", "reviews", "staff", "audit", "accounts", "gigs", "evidence", "contacts"]) {
+      assert.equal(Array.isArray(blank[key]) ? blank[key].length : 0, 0, id + ": " + key + " is empty");
+    }
+  }
+  // the evaluation itself keeps working, for a rater and for a manager
+  assert.equal((await call(evaluation.GET, "EVT-a", "/api/evaluation")).status, 200);
+  assert.equal((await call(evaluation.GET, "EVT-ql", "/api/evaluation?view=control")).status, 200);
+  // the notices: only the evaluation's own are read while it lasts
+  const kinds = async (id) => [...new Set(((await call(notifications.GET, id, "/api/notifications")).body.notifications ?? []).map((n) => n.entity_type))].sort();
+  assert.deepEqual(await kinds("EVT-a"), ["evaluation"], "a real account reads only the evaluation's notices");
+  // demo accounts are not affected
+  assert.ok((await kinds("DEMO-EVT-1")).includes("quality"), "a demo account still reads its notices");
+  assert.equal(closed(await call(dashboard.GET, "DEMO-EVT-1")), false, "and is not refused");
+
+  // ---- a manager shows the other pages again: the server opens with them
+  assert.equal((await post("EVT-ql", { action: "focus", on: false })).status, 200);
+  assert.equal(closed(await call(dashboard.GET, "owner")), false, "shown again, nothing is refused");
+  assert.ok((await payload("owner")).groups.length > 0, "and the workspace carries its records again");
+  assert.ok((await kinds("EVT-a")).includes("quality"), "and every notice is read again");
+  assert.equal((await post("EVT-ql", { action: "focus", on: true })).status, 200);
+  assert.ok(closed(await call(dashboard.GET, "owner")), "switched on again, it is refused again");
+
+  // ---- closing the evaluation opens everything
+  assert.equal((await post("EVT-ql", { action: "cycle_close" })).status, 200);
+  assert.equal(closed(await call(dashboard.GET, "owner")), false, "closed: everything is back");
+  assert.ok((await payload("owner")).groups.length > 0);
+
+  // ---- an administrators-only trial closes nothing
+  await clear();
+  await notice("LOCK-N1", "EVT-a", "quality");
+  await post("EVT-ql", { action: "cycle_create", name: "Lock test trial" });
+  await post("EVT-ql", { action: "build_lists" });
+  assert.equal((await post("EVT-ql", { action: "cycle_open", audience: "admins" })).status, 200);
+  assert.equal(closed(await call(dashboard.GET, "owner")), false, "a trial closes nothing");
+  assert.equal(closed(await call(operations.GET, "EVT-a", "/api/operations?part=sessions")), false);
+
+  // ---- the test leaves nothing running
+  await clear();
+  await setting("evaluation:auto-start", { off: true });
+  await setting("evaluation:focus", {});
+  await dbExec("DELETE FROM notifications WHERE recipient='DEMO-EVT-1'");
+  await dbExec("DELETE FROM users WHERE id='DEMO-EVT-1'");
   current = { id: "owner", email: "owner@example.com" };
 });
 

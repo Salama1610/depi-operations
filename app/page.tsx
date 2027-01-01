@@ -51,7 +51,8 @@ export default async function Page(){
     const i = await identity();
     // Staff, student and the first-run check read together, in one trip.
     const [staff, pupil, userCount] = await Promise.all([
-      actor().then(() => true, () => false),
+      // Staff stay staff while the evaluation locks the rest: this only asks who they are.
+      actor({ whileLocked: true }).then(() => true, () => false),
       studentByIdentity(i).catch(() => null),
       stmt("SELECT count(*) n FROM users WHERE id NOT LIKE 'system-unassigned-%'").first<{ n: number }>(),
     ]);

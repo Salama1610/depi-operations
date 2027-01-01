@@ -261,7 +261,7 @@ async function responsesFor(cycle: CycleRow) {
 
 export async function GET(req: Request) {
   try {
-    const u = await actor();
+    const u = await actor({ whileLocked: true });
     refuseDemo(u);
     await rateLimit("evaluation:" + u.id, 40, 60);
     const url = new URL(req.url);
@@ -348,7 +348,7 @@ function answersOf(raw: unknown): Record<string, Answer> {
 
 export async function POST(req: Request) {
   try {
-    const u = await actor();
+    const u = await actor({ whileLocked: true });
     refuseDemo(u);
     await rateLimit("evaluation-write:" + u.id, 90, 60);
     ensure(!req.headers.get("origin") || req.headers.get("origin") === new URL(req.url).origin, "Cross-site requests are not allowed.");
