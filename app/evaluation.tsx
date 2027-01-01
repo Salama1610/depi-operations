@@ -851,8 +851,10 @@ function Numbers({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) =>
 function Settings({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) => Promise<boolean>; busy: boolean }) {
   const t = useT();
   const [pm, setPm] = useState("");
+  const [sm, setSm] = useState("");
   const editable = cycle.status !== "Closed";
   const managers: string[] = c.config.projectManagers ?? [];
+  const supervisorManagers: string[] = c.config.supervisorManagers ?? [];
   const name = (id: string) => c.users.find((u: Row) => u.id === id)?.name ?? id;
   return (
     <section className="fr-panel ev-view">
@@ -871,6 +873,25 @@ function Settings({ c, cycle, act, busy }: { c: Row; cycle: Row; act: (b: Row) =
         <div className="qr-form-row ev-add">
           <SearchableSelect value={pm} onChange={setPm} options={c.users.map((u: Row) => ({ value: u.id, label: u.name }))} placeholder={t("Choose a person")} label={t("Choose a person")} />
           <button type="button" className="small-btn" disabled={busy || !pm || managers.includes(pm)} onClick={async () => { if (await act({ action: "settings", project_managers: [...managers, pm] })) setPm(""); }}>
+            <Plus size={14} /> {t("Add")}
+          </button>
+        </div>
+      )}
+      <h3>{t("Who manages the supervisors")}</h3>
+      <p className="footnote">{t("Name the person who manages the supervisors: they rate the supervisors, and the supervisors rate them. Nobody else counts, whatever role they hold. In a running evaluation, then use Add anyone the lists missed and Check for forms the rules no longer make under Who rates whom.")}</p>
+      <div className="chip-row">
+        {supervisorManagers.map((id) => (
+          <span key={id} className="cue is-info ev-person">
+            {name(id)}
+            {editable && <button type="button" className="chip-x" aria-label={t("Remove")} onClick={() => act({ action: "settings", supervisor_managers: supervisorManagers.filter((m) => m !== id) })}>×</button>}
+          </span>
+        ))}
+        {!supervisorManagers.length && <small className="footnote">{t("Not named: the Project Operations accounts that are not administrators manage them.")}</small>}
+      </div>
+      {editable && (
+        <div className="qr-form-row ev-add">
+          <SearchableSelect value={sm} onChange={setSm} options={c.users.map((u: Row) => ({ value: u.id, label: u.name }))} placeholder={t("Choose a person")} label={t("Choose a person")} />
+          <button type="button" className="small-btn" disabled={busy || !sm || supervisorManagers.includes(sm)} onClick={async () => { if (await act({ action: "settings", supervisor_managers: [...supervisorManagers, sm] })) setSm(""); }}>
             <Plus size={14} /> {t("Add")}
           </button>
         </div>

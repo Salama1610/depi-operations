@@ -463,6 +463,14 @@ export async function POST(req: Request) {
         ensure(ids.every((id) => live.has(id)), "Choose people with an active account.");
         config.projectManagers = ids;
       }
+      if (x.supervisor_managers !== undefined) {
+        const ids = [...new Set((Array.isArray(x.supervisor_managers) ? x.supervisor_managers : []).map((v: unknown) => clean(v, 80)).filter(Boolean))] as string[];
+        ensure(ids.length <= 5, "Name at most 5 people.");
+        const people = await loadPeople();
+        const live = new Set(people.users.filter((p) => Number(p.active) === 1).map((p) => p.id));
+        ensure(ids.every((id) => live.has(id)), "Choose people with an active account.");
+        config.supervisorManagers = ids;
+      }
       if (x.ceiling_top !== undefined) config.ceilingTop = x.ceiling_top === true;
       if (x.coach_team !== undefined) {
         ensure(x.coach_team === "track" || x.coach_team === "kind", "Choose track or kind.");
@@ -470,7 +478,7 @@ export async function POST(req: Request) {
       }
       await db().batch([
         stmt("UPDATE evaluation_cycles SET config=? WHERE id=?", JSON.stringify(config), cycle.id),
-        auditStmt(u, "Evaluation settings changed", cycle.id, { project_managers: config.projectManagers?.length ?? 0, ceiling_top: Boolean(config.ceilingTop), coach_team: config.coachTeam ?? "track" }, { config: cycle.config }),
+        auditStmt(u, "Evaluation settings changed", cycle.id, { project_managers: config.projectManagers?.length ?? 0, supervisor_managers: config.supervisorManagers?.length ?? 0, ceiling_top: Boolean(config.ceilingTop), coach_team: config.coachTeam ?? "track" }, { config: cycle.config }),
       ]);
       return Response.json({ ok: true });
     }

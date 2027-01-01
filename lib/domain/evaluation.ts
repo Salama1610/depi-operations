@@ -131,6 +131,12 @@ export type PlanOptions = {
   projectManagers?: string[];
   /** What "coaches in the same track" means: the groups' programme track (default) or the coach's kind (Outcome, Support, Management & ERP). */
   coachTeam?: "track" | "kind";
+  /**
+   * Who manages the supervisors, named by the process owner (1 January 2027: "supervisors are only for Project Operations,
+   * Taha"). Named, they are the supervisors' manager and the supervisors rate them; nobody else counts, whatever role they
+   * hold. Left empty, it is the Project Operations accounts that are not administrators.
+   */
+  supervisorManagers?: string[];
 };
 export type Ratee = { id: string; class: EvalClass; kind: CoachKind | null; groups: string[]; team: string | null };
 export type Pairing = { ratee_id: string; rater_id: string; relation: Relation };
@@ -245,6 +251,10 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
   // even when it also holds that role.
   const isAdminAccount = (u?: PlanUser) => (u?.roles ?? []).some((role) => evaluationAdminRoles.includes(role));
   const projectOperations = () => [...byId.values()].filter((u) => isActive(u) && (u.roles ?? []).includes("Project Operations") && !isAdminAccount(u)).map((u) => u.id);
+  // Named, the supervisors' managers are exactly the people named; otherwise the Project Operations accounts above.
+  const named = (options.supervisorManagers ?? []).map(String).filter((id) => live(id));
+  const supervisorManagers = () => (named.length ? named : projectOperations());
+  const managesSupervisors = (id: string) => (named.length ? named.includes(id) : projectOperations().includes(id));
   const classOf = (c: EvalClass) => ratees.filter((r) => r.class === c);
   const pairs = new Map<string, Pairing>();
   const pair = (ratee: Ratee, rater: unknown, relation: Relation) => {
@@ -274,7 +284,7 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
         .filter((c) => (team ? teamOf(c.id) === team : [...supervisorsOf(c)].some((s) => mine.has(s))))
         .forEach((c) => pair(r, c.id, "team"));
     } else if (r.class === "supervisor") {
-      projectOperations().forEach((id) => pair(r, id, "manager"));
+      supervisorManagers().forEach((id) => pair(r, id, "manager"));
       coachesOf(r.groups).forEach((id) => pair(r, id, "worked_with"));
       r.groups.forEach((g) => pair(r, group.get(g)?.coordinator, "team"));
     } else if (r.class === "quality") {
@@ -285,7 +295,7 @@ export function planEvaluation(users: PlanUser[], groups: PlanGroup[], assignmen
       classOf("lead").forEach((l) => pair(r, l.id, "worked_with"));
       const held = byId.get(r.id)?.roles ?? [];
       if (held.includes("Coach Operations")) classOf("coach").forEach((c) => pair(r, c.id, "team"));
-      if (held.includes("Project Operations") && !isAdminAccount(byId.get(r.id))) classOf("supervisor").forEach((c) => pair(r, c.id, "team"));
+      if (managesSupervisors(r.id)) classOf("supervisor").forEach((c) => pair(r, c.id, "team"));
       if (held.includes("Quality Lead")) holders("Quality Member").forEach((id) => pair(r, id, "team"));
     }
   }
@@ -378,6 +388,7 @@ export type EvaluationConfig = {
   /** Whether reaching a 100% target scores 5 (see bandsFromTarget). Off follows the brief to the letter. */
   ceilingTop?: boolean;
   projectManagers?: string[];
+  supervisorManagers?: string[];
   coachTeam?: "track" | "kind";
   /** "admins": a trial before the real start, open to the administrators only. Anything else (or nothing) is everyone. */
   audience?: "admins";

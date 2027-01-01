@@ -510,3 +510,23 @@ test("the supervisors are under Project Operations, never under an administrator
   assert.ok(both.pairs.some((p) => p.ratee_id === "po" && p.rater_id === "sup1" && p.relation === "team"), "the supervisors still rate Project Operations");
   assert.ok(both.pairs.some((p) => p.ratee_id === "poadm" && p.rater_id === "po" && p.relation === "worked_with"), "the administrator is still a lead, rated by the other leads");
 });
+
+test("a named supervisors' manager is the only one: another Project Operations account neither rates them nor is rated by them", () => {
+  const more = [...users, u("po2", ["Project Operations"]), u("taha", ["Higher Board"])];
+  const plan = (names) => planEvaluation(more, groups, assignments, { projectManagers: ["pm"], supervisorManagers: names });
+  const of = (p, ratee, relation) => p.pairs.filter((x) => x.ratee_id === ratee && x.relation === relation).map((x) => x.rater_id).sort();
+  const named = plan(["po2"]);
+  assert.deepEqual(of(named, "sup1", "manager"), ["po2"], "only the named person manages them");
+  assert.deepEqual(of(named, "sup2", "manager"), ["po2"]);
+  assert.ok(!named.pairs.some((x) => x.rater_id === "po" && ["sup1", "sup2"].includes(x.ratee_id)), "Project Operations who is not named does not manage them");
+  assert.ok(named.pairs.some((x) => x.rater_id === "sup1" && x.ratee_id === "po2" && x.relation === "team"), "the supervisors rate the named person, a lead");
+  assert.ok(!named.pairs.some((x) => ["sup1", "sup2"].includes(x.rater_id) && x.ratee_id === "po"), "and not the Project Operations account that is not named");
+  const outsider = plan(["taha"]);
+  assert.deepEqual(of(outsider, "sup1", "manager"), ["taha"], "whoever is named, whatever role they hold");
+  assert.ok(!outsider.pairs.some((x) => ["po", "po2"].includes(x.rater_id) && ["sup1", "sup2"].includes(x.ratee_id)), "and no Project Operations account beside them");
+  assert.ok(!outsider.pairs.some((x) => x.ratee_id === "taha"), "someone who is not a lead only rates, as the Project Manager does");
+  const empty = plan([]);
+  assert.deepEqual(of(empty, "sup1", "manager"), ["po", "po2"], "nobody named: the Project Operations accounts that are not administrators");
+  const gone = plan(["nobody-here"]);
+  assert.deepEqual(of(gone, "sup1", "manager"), ["po", "po2"], "a name that is not an account is ignored");
+});

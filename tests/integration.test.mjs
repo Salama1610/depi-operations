@@ -6840,6 +6840,10 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   assert.equal((await get("EVT-a")).body.mine.length, 0, "a draft shows raters nothing");
   await ok("EVT-ql", { action: "settings", project_managers: ["EVT-pm"], coach_team: "track" });
   await refused("EVT-ql", { action: "settings", project_managers: ["nobody-here"] }, /active account/);
+  await refused("EVT-ql", { action: "settings", supervisor_managers: ["nobody-here"] }, /active account/);
+  await refused("EVT-ql", { action: "settings", supervisor_managers: ["EVT-a", "EVT-b", "EVT-c", "EVT-x", "EVT-kor1", "EVT-kor2"] }, /at most 5/i);
+  await ok("EVT-ql", { action: "settings", supervisor_managers: ["EVT-po"] });
+  assert.deepEqual((await get("EVT-ql", "?view=control")).body.control.config.supervisorManagers, ["EVT-po"], "the named manager is kept in the cycle's settings");
   await ok("EVT-ql", { action: "build_lists" });
   let control = (await get("EVT-ql", "?view=control")).body.control;
   const names = control.people.map((p) => p.id);
@@ -6852,6 +6856,7 @@ test("The staff evaluation: who may run it, the lists, the comment rule, the ser
   for (const id of ["EVT-b", "EVT-x"]) assert.ok(pairs("EVT-a", "team").includes(id), id + " coaches the same track");
   assert.ok(!pairs("EVT-a", "team").includes("EVT-c") && !pairs("EVT-a", "team").includes("EVT-a"), "another track, and not themselves");
   assert.deepEqual(pairs("EVT-kor1", "manager"), ["EVT-sup1"]);
+  assert.deepEqual(pairs("EVT-sup1", "manager"), ["EVT-po"], "the supervisors are under the named manager");
   assert.deepEqual(pairs("EVT-kor1", "worked_with"), ["EVT-a", "EVT-b", "EVT-x"]);
   assert.deepEqual(pairs("EVT-cops", "manager"), ["EVT-pm"]);
   assert.ok(control.assignments.every((a) => a.ratee_id !== a.rater_id), "nobody rates themselves");

@@ -96,7 +96,7 @@ export async function loadPeople(): Promise<People> {
 }
 
 export const planFor = (people: People, config: EvaluationConfig): Plan =>
-  planEvaluation(people.users, people.groups, people.assignments, { projectManagers: config.projectManagers, coachTeam: config.coachTeam });
+  planEvaluation(people.users, people.groups, people.assignments, { projectManagers: config.projectManagers, supervisorManagers: config.supervisorManagers, coachTeam: config.coachTeam });
 
 /** The system numbers of everyone in the plan, worked out from the records as they are now. */
 export async function loadNumbers(plan: Plan, people: People): Promise<Map<string, NumberValue[]>> {
